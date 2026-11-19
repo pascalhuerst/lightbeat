@@ -173,3 +173,27 @@ Through subgraphs and portals
 
 Known limits: the Desk does not zoom, the selected page is not remembered
 between sessions, selecting a Desk item does not drive the inspector.
+
+## Zoom and Desk sizes
+
+- [ ] Zoom the canvas from far out to far in with a Fader, Button, XY Pad,
+      Color Mixer, Gain, Envelope, Step Sequencer, Scope, a Value Display and
+      an Effect Stack on it: the content always stays inside its node and
+      grows and shrinks with it (fonts, drag values, buttons, strokes).
+- [ ] Zoomed far out (below about 45%) only the state picture is left: fader
+      fill, lit button, meter level, swatch, scope trace, LED; no text, and
+      nothing answers to a click where a small control was.
+- [ ] Between about 45% and 70% the main control stays and the captions,
+      value read-outs and small buttons are gone (Gain value, Clock Divider
+      buttons, Envelope label and handles, gauge numbers).
+- [ ] A Subgraph with a front panel at several zooms: cells scale and thin out
+      the same way; the open arrow shows only at full detail.
+- [ ] Put a Fader Group (many cells), a Scope with many inputs and a Constant
+      on the Desk: each item is the size of what it shows, not of its ports.
+- [ ] Resize a Desk item bigger: the control grows (Constant, Palette to
+      Gradient, Gradient Source), no empty margin.
+- [ ] Right-click a Desk item, "Fit to content": it goes back to the default
+      size on the grid and keeps its place. A project saved earlier keeps its
+      item sizes until then.
+- [ ] A node resized on the canvas and put on a front panel: the cell has the
+      size the node was given; one never resized has the content's size.

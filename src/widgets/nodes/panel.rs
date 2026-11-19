@@ -4,7 +4,7 @@
 
 use egui::{Pos2, Rect, Vec2};
 
-use super::node::NodeLayout;
+use super::node::{NodeLayout, NodeWidget, node_size};
 use crate::engine::types::NodeId;
 use crate::widgets::setup_ui::Move;
 
@@ -40,6 +40,18 @@ pub fn param_layout() -> NodeLayout {
 /// room its ports would need under the title, which a panel has none of.
 pub fn cell_size(layout: &NodeLayout, node_size: Vec2) -> Vec2 {
     Vec2::new(node_size.x, node_size.y - (layout.content_top - layout.title_h).max(0.0))
+}
+
+/// The cell a node gets on a panel: the size of its content, unless the user
+/// resized the node on the canvas, which is then the size they asked for. The
+/// canvas size on its own would carry the room the ports need (a Fader Group
+/// has one per fader), which a panel has none of.
+pub fn surface_cell(node: &dyn NodeWidget, size_override: Option<Vec2>) -> Vec2 {
+    let own = node.surface_size();
+    match size_override {
+        Some(_) => cell_size(&node.layout(), node_size(node, size_override)).max(own),
+        None => own,
+    }
 }
 
 /// Where the widget draws inside its cell, in the cell's own scale `zoom`.

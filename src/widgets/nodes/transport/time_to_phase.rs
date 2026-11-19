@@ -30,15 +30,15 @@ impl NodeWidget for TimeToPhaseWidget {
     fn min_width(&self) -> f32 { 110.0 }
     fn min_content_height(&self) -> f32 { 18.0 }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let (phase, running) = {
             let s = self.shared.lock();
             (s.outputs.first().copied().unwrap_or(0.0), s.outputs.get(1).copied().unwrap_or(0.0) > 0.5)
         };
-        let (resp, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), 10.0), Sense::hover());
+        let (resp, painter) = ui.allocate_painter(Vec2::new(ui.available_width(), 10.0 * zoom), Sense::hover());
         let r = resp.rect;
-        painter.rect_filled(r, 2.0, theme::BG_GRID);
+        painter.rect_filled(r, 2.0 * zoom, theme::BG_GRID);
         let fill = egui::Rect::from_min_max(r.min, egui::pos2(r.min.x + r.width() * phase.clamp(0.0, 1.0), r.max.y));
-        painter.rect_filled(fill, 2.0, if running { theme::SEM_PRIMARY } else { theme::TEXT_DIM });
+        painter.rect_filled(fill, 2.0 * zoom, if running { theme::SEM_PRIMARY } else { theme::TEXT_DIM });
     }
 }

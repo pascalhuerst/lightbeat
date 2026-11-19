@@ -44,7 +44,7 @@ impl NodeWidget for StepSequencerWidget {
         let num_steps = values.len();
         let available_width = ui.available_width();
         let step_width = available_width / num_steps as f32;
-        let height = ui.available_height().max(60.0);
+        let height = ui.available_height().max(1.0);
 
         let (response, painter) =
             ui.allocate_painter(Vec2::new(available_width, height), Sense::click_and_drag());

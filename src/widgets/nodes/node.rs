@@ -130,6 +130,67 @@ impl LinkJump {
 }
 
 // ---------------------------------------------------------------------------
+// Zoom: style scaling and level of detail
+// ---------------------------------------------------------------------------
+
+/// The ui style a node's content is drawn with: everything that sizes a stock
+/// egui widget scaled by `zoom`, so DragValues, buttons, combos and labels
+/// shrink and grow with the canvas like the nodes do, and text that does not
+/// fit is cut off instead of wrapping into a second line that would spill out
+/// of the node. The graph applies it to every node's content ui; panel cells
+/// and the Desk draw at zoom 1 through the same function.
+pub fn zoomed_style(base: &egui::Style, zoom: f32) -> std::sync::Arc<egui::Style> {
+    let mut style = base.clone();
+    style.wrap_mode = Some(egui::TextWrapMode::Truncate);
+    for font_id in style.text_styles.values_mut() {
+        font_id.size *= zoom;
+    }
+    let sp = &mut style.spacing;
+    sp.item_spacing *= zoom;
+    sp.button_padding *= zoom;
+    sp.interact_size *= zoom;
+    sp.icon_width *= zoom;
+    sp.icon_width_inner *= zoom;
+    sp.icon_spacing *= zoom;
+    sp.slider_width *= zoom;
+    sp.slider_rail_height *= zoom;
+    sp.combo_width *= zoom;
+    sp.combo_height *= zoom;
+    sp.text_edit_width *= zoom;
+    sp.indent *= zoom;
+    sp.menu_margin *= zoom;
+    std::sync::Arc::new(style)
+}
+
+/// How much a widget shows at the canvas zoom it is drawn at. Text under about
+/// 6 px on screen is noise and a control under about 8 px cannot be hit, so:
+/// below `REDUCED_BELOW` only the picture that tells the state from afar
+/// (`Minimal`), below `FULL_FROM` the main control without captions, read-outs
+/// and small controls (`Reduced`), from there on everything. Front-panel cells
+/// and the Desk draw at zoom 1 and are always `Full`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Detail {
+    Minimal,
+    Reduced,
+    Full,
+}
+
+impl Detail {
+    pub const REDUCED_BELOW: f32 = 0.45;
+    pub const FULL_FROM: f32 = 0.7;
+
+    pub fn of(zoom: f32) -> Self {
+        if zoom < Self::REDUCED_BELOW {
+            Detail::Minimal
+        } else if zoom < Self::FULL_FROM {
+            Detail::Reduced
+        } else {
+            Detail::Full
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // NodeWidget trait (UI-only)
 // ---------------------------------------------------------------------------
 
@@ -281,6 +342,19 @@ pub trait NodeWidget: Any {
     /// A body that only echoes a value as a convenience says false. The
     /// single settings of any node can still be pinned.
     fn shows_on_surfaces(&self) -> bool { false }
+
+    /// The size of the node's content with no ports and no canvas chrome
+    /// around it: what a front-panel cell or a Desk item gets when it is first
+    /// made, in unzoomed pixels. By default the room the widget asks for
+    /// (`min_width`, `min_content_height`) under the layout's title strip; a
+    /// widget whose content is not what those say overrides it.
+    fn surface_size(&self) -> Vec2 {
+        let l = self.layout();
+        Vec2::new(
+            self.min_width() + l.gutter_left + l.gutter_right,
+            l.title_h + self.min_content_height() + l.bottom_pad,
+        )
+    }
 
     /// Short human-readable description of what this node does.
     /// Shown in the inspector and as a tooltip in the context menu.

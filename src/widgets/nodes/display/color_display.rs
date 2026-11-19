@@ -7,7 +7,7 @@ use crate::engine::nodes::display::color_display::{
 use crate::engine::types::*;
 use crate::objects::color_palette::PALETTE_SIZE;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct ColorDisplayWidget {
@@ -62,10 +62,12 @@ impl NodeWidget for ColorDisplayWidget {
         self.mode = mode;
 
         let w = ui.available_width();
-        let h = ui.available_height().max(4.0);
+        let h = ui.available_height().max(1.0);
 
         if mode == MODE_NEUTRAL {
-            ui.colored_label(theme::TEXT_DIM, "Connect a color, palette, or gradient");
+            if Detail::of(zoom) >= Detail::Reduced {
+                ui.colored_label(theme::TEXT_DIM, "Connect a color, palette, or gradient");
+            }
             return;
         }
 
@@ -94,12 +96,12 @@ impl NodeWidget for ColorDisplayWidget {
                 let (response, painter) = ui.allocate_painter(Vec2::new(w, h), Sense::hover());
                 let rect = response.rect;
 
-                theme::draw_checkerboard(&painter, rect, 6.0);
+                theme::draw_checkerboard(&painter, rect, (6.0 * zoom).max(3.0));
 
                 let gradient = Gradient::from_channels(&channels);
                 let stops = gradient.stops();
                 if stops.is_empty() {
-                    painter.rect_filled(rect, 2.0, theme::BG);
+                    painter.rect_filled(rect, 2.0 * zoom, theme::BG);
                 } else {
                     let samples = (rect.width() as usize).clamp(16, 512);
                     for i in 0..samples {
@@ -118,13 +120,14 @@ impl NodeWidget for ColorDisplayWidget {
                         );
                     }
 
-                    for s in stops {
+                    // The markers are the small print of a gradient.
+                    for s in stops.iter().filter(|_| Detail::of(zoom) >= Detail::Reduced) {
                         let x = rect.min.x + s.position.clamp(0.0, 1.0) * rect.width();
                         let y = rect.min.y;
                         let tri = [
                             Pos2::new(x, y),
-                            Pos2::new(x - 3.0, y - 5.0),
-                            Pos2::new(x + 3.0, y - 5.0),
+                            Pos2::new(x - 3.0 * zoom, y - 5.0 * zoom),
+                            Pos2::new(x + 3.0 * zoom, y - 5.0 * zoom),
                         ];
                         let marker_col = Color32::from_rgb(
                             (s.color.r.clamp(0.0, 1.0) * 255.0) as u8,
@@ -137,7 +140,7 @@ impl NodeWidget for ColorDisplayWidget {
                     }
                 }
 
-                painter.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, theme::STROKE), StrokeKind::Inside);
+                painter.rect_stroke(rect, 2.0 * zoom, Stroke::new(1.0_f32, theme::STROKE), StrokeKind::Inside);
             }
             _ => {
                 // Single color mode.
@@ -150,17 +153,19 @@ impl NodeWidget for ColorDisplayWidget {
 
                 let (response, painter) = ui.allocate_painter(Vec2::new(w, h), Sense::hover());
                 let rect = response.rect;
-                painter.rect_filled(rect, 4.0, color);
+                painter.rect_filled(rect, 4.0 * zoom, color);
 
                 let luma = r * 0.299 + g * 0.587 + b * 0.114;
                 let text_color = if luma > 0.5 { theme::ON_LIGHT } else { theme::TEXT_BRIGHT };
-                painter.text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("#{:02X}{:02X}{:02X}", (r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8),
-                    egui::FontId::monospace(11.0 * zoom),
-                    text_color,
-                );
+                if Detail::of(zoom) == Detail::Full {
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("#{:02X}{:02X}{:02X}", (r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8),
+                        egui::FontId::monospace(11.0 * zoom),
+                        text_color,
+                    );
+                }
             }
         }
     }

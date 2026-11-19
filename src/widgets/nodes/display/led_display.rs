@@ -3,7 +3,7 @@ use egui::{self, Color32, Sense, Ui, Vec2};
 use crate::engine::nodes::display::led_display::LedDisplayData;
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, PORT_RADIUS, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, PORT_RADIUS, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 const NAME_GAP: f32 = 2.0;
@@ -45,7 +45,8 @@ impl NodeWidget for LedDisplayWidget {
     fn min_content_height(&self) -> f32 { 25.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
         let (name, value) = {
             let shared = self.shared.lock();
             let display = shared.display.as_ref()
@@ -62,10 +63,11 @@ impl NodeWidget for LedDisplayWidget {
         let (resp, painter) = ui.allocate_painter(avail, Sense::hover());
         let mut rect = resp.rect;
 
-        if !name.is_empty() {
-            let label_h = (rect.height() * 0.25).clamp(10.0, 18.0);
+        // The name is a caption: only when there is room to read it.
+        if !name.is_empty() && detail == Detail::Full {
+            let label_h = (rect.height() * 0.25).clamp(10.0 * zoom, 18.0 * zoom);
             let label_rect = egui::Rect::from_min_size(rect.min, Vec2::new(rect.width(), label_h));
-            let label_size = fit_label_size(ui, &name, label_rect.size());
+            let label_size = fit_label_size(ui, &name, label_rect.size(), zoom);
             painter.text(
                 label_rect.center(),
                 egui::Align2::CENTER_CENTER,
@@ -74,14 +76,14 @@ impl NodeWidget for LedDisplayWidget {
                 theme::TEXT_MUTED,
             );
             rect = egui::Rect::from_min_max(
-                egui::pos2(rect.min.x, label_rect.max.y + NAME_GAP),
+                egui::pos2(rect.min.x, label_rect.max.y + NAME_GAP * zoom),
                 rect.max,
             );
         }
 
         let brightness = value.clamp(0.0, 1.0);
         let center = rect.center();
-        let radius = (rect.width().min(rect.height()) * 0.45).max(2.0);
+        let radius = (rect.width().min(rect.height()) * 0.45).max(2.0 * zoom);
 
         if brightness > 0.01 {
             let glow_radius = radius * (1.0 + brightness * 0.5);
@@ -112,13 +114,13 @@ impl NodeWidget for LedDisplayWidget {
     }
 }
 
-fn fit_label_size(ui: &Ui, text: &str, area: Vec2) -> f32 {
-    let pad_x = 6.0;
-    let pad_y = 4.0;
+fn fit_label_size(ui: &Ui, text: &str, area: Vec2, zoom: f32) -> f32 {
+    let pad_x = 6.0 * zoom;
+    let pad_y = 4.0 * zoom;
     let target_w = (area.x - pad_x).max(4.0);
     let target_h = (area.y - pad_y).max(4.0);
-    let mut lo = 6.0_f32;
-    let mut hi = target_h.max(8.0);
+    let mut lo = 1.0_f32;
+    let mut hi = target_h.max(2.0);
     for _ in 0..14 {
         let mid = 0.5 * (lo + hi);
         let galley = ui.fonts(|f| {
@@ -131,5 +133,5 @@ fn fit_label_size(ui: &Ui, text: &str, area: Vec2) -> f32 {
             hi = mid;
         }
     }
-    lo.max(6.0)
+    lo
 }

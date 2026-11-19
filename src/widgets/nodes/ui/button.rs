@@ -5,7 +5,7 @@ use crate::engine::nodes::ui::common::MouseOverrideMode;
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::fader::highlight_alpha;
-use crate::widgets::nodes::node::{param_usize, NodeLayout, NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, param_usize, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 const HIGHLIGHT_DURATION: f64 = 0.5;
@@ -160,7 +160,7 @@ impl NodeWidget for ButtonWidget {
         let sense = if interactive { egui::Sense::click() } else { egui::Sense::hover() };
         let (rect, resp) = ui.allocate_exact_size(avail, sense);
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 3.0, fill);
+        painter.rect_filled(rect, 3.0 * zoom, fill);
         let border = if self.override_active {
             // Bright orange border to indicate override is active.
             theme::SEM_WARNING
@@ -169,24 +169,27 @@ impl NodeWidget for ButtonWidget {
         } else {
             theme::PLOT_FRAME
         };
-        let border_width = if self.override_active { 2.0 } else { 1.0_f32 };
+        let border_width = if self.override_active { 2.0 * zoom.max(0.5) } else { 1.0_f32 };
         painter.rect_stroke(
-            rect, 3.0,
+            rect, 3.0 * zoom,
             egui::Stroke::new(border_width, border),
             egui::StrokeKind::Inside,
         );
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            &self.label,
-            egui::FontId::proportional(13.0 * zoom),
-            text_color,
-        );
+        // The lit state is what reads from afar; the name is noise there.
+        if Detail::of(zoom) >= Detail::Reduced {
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                &self.label,
+                egui::FontId::proportional(13.0 * zoom),
+                text_color,
+            );
+        }
 
         // Show the underlying input state in the corner when overridden.
         if self.inputs_enabled && self.override_active {
             let dot_r = 4.0 * zoom;
-            let dot_pos = egui::pos2(rect.max.x - dot_r - 3.0, rect.min.y + dot_r + 3.0);
+            let dot_pos = egui::pos2(rect.max.x - dot_r - 3.0 * zoom, rect.min.y + dot_r + 3.0 * zoom);
             let in_color = if self.input_value >= 0.5 {
                 theme::SEM_PRIMARY
             } else {

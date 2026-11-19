@@ -735,6 +735,11 @@ declarations named below.
   Placement is never copied (duplicate, paste, macros) and is per instance.
   The whole node is offered only when `shows_on_surfaces()` (see Front
   panels); the snapshot row is offered for every node.
+  A new item (and a panel cell of a node never resized on the canvas) gets
+  `NodeWidget::surface_size()`: the content's own size (`min_width`,
+  `min_content_height`, no ports), never the canvas size; a saved size is
+  kept, and the item's right-click "Fit to content" goes back to it
+  (`fit_desk_item`). The content fills the cell it is given.
   A single setting of any node can be an item too: the second pin next to
   `in` in the inspector (`DeskItem::params`, drawn with
   `inspector::param_control` under a strip "<node>: <setting>"); like the
@@ -824,6 +829,18 @@ declarations named below.
   use the layout constants directly in the canvas; go through `node_size`,
   `port_pos_in`, `content_rect` and `title_bar_rect`, so a new layout works
   everywhere (drawing, hit-testing, wires, resizing).
+- **Zoom**: `show_content(ui, zoom)` gets a ui whose style is already scaled
+  (`node::zoomed_style`: fonts, spacing, interact size, and text truncates
+  instead of wrapping); applied once by the graph, the panel cells and the
+  Desk. Anything a widget paints itself (sizes, radii, strokes, fonts, gaps)
+  is multiplied by `zoom`, and `min_content_height` states what the content
+  really needs at zoom 1 (count the rows). Never clamp an `available_*()` with
+  a fixed pixel minimum. **Level of detail**: `Detail::of(zoom)`
+  (`Minimal` below 0.45, `Reduced` below 0.7, else `Full`): Reduced drops
+  captions, read-outs and small controls, Minimal keeps only the picture of
+  the state (fill, lit state, level, swatch, trace); a hidden control is not
+  drawn and so does not react. Two registry tests draw every widget at
+  zooms 0.25 to 3 and in its Desk cell and fail when the content leaves its rect.
 - **Comments** describe *why*, not what. Don't narrate steps. Don't add
   comments that just restate the next line.
 - **No backward-compat aliases** and no tolerance for old formats in loading

@@ -2,7 +2,7 @@ use egui::{self, Ui};
 
 use crate::engine::nodes::ui::color_mixer::{ColorMixerDisplay, MixerConfig, MixerMode, MIXER_MODE_NAMES};
 use crate::engine::types::*;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct ColorMixerWidget {
@@ -61,23 +61,25 @@ impl NodeWidget for ColorMixerWidget {
     fn min_content_height(&self) -> f32 { 84.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.sync_from_display();
+        let detail = Detail::of(zoom);
         let names = self.mode.channel_names();
         let mut changed = false;
-        ui.spacing_mut().slider_width = (ui.available_width() - 60.0).max(40.0);
-        for (name, v) in names.iter().zip(self.values.iter_mut()) {
-            changed |= ui
-                .add(egui::Slider::new(v, 0.0..=1.0).text(*name).show_value(false))
-                .changed();
+        ui.spacing_mut().slider_width = (ui.available_width() - 60.0 * zoom).max(40.0 * zoom);
+        // Under the point where a slider can be grabbed only the swatch is left.
+        for (name, v) in names.iter().zip(self.values.iter_mut()).filter(|_| detail >= Detail::Reduced) {
+            let slider = egui::Slider::new(v, 0.0..=1.0).show_value(false);
+            let slider = if detail == Detail::Full { slider.text(*name) } else { slider };
+            changed |= ui.add(slider).changed();
         }
         let c = self.mode.to_rgb(self.values);
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), ui.available_height().max(10.0)),
+            egui::vec2(ui.available_width(), ui.available_height().max(1.0)),
             egui::Sense::hover(),
         );
         let (r, g, b) = c.to_u8();
-        ui.painter().rect_filled(rect, 3.0, egui::Color32::from_rgb(r, g, b));
+        ui.painter().rect_filled(rect, 3.0 * zoom, egui::Color32::from_rgb(r, g, b));
         if changed {
             self.push_config();
         }

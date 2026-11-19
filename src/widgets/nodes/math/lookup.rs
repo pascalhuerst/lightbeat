@@ -221,7 +221,7 @@ impl NodeWidget for LookupWidget {
     fn resizable(&self) -> bool { true }
 
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.sync_current_row_from_display();
         let n = self.row_count;
         if n == 0 {
@@ -230,11 +230,11 @@ impl NodeWidget for LookupWidget {
         }
 
         let w = ui.available_width();
-        let h = ui.available_height().max(20.0);
+        let h = ui.available_height().max(1.0);
         let (resp, painter) = ui.allocate_painter(Vec2::new(w, h), Sense::hover());
         let rect = resp.rect;
 
-        let row_h = (h / n as f32).max(2.0);
+        let row_h = h / n as f32;
         let cols_n = self.columns.len().max(1);
         let stride = self.row_stride();
 
@@ -257,8 +257,8 @@ impl NodeWidget for LookupWidget {
             }
             if r == self.current_row {
                 painter.rect_stroke(
-                    row_rect, 1.0,
-                    Stroke::new(2.0_f32, theme::TEXT_BRIGHT),
+                    row_rect, zoom,
+                    Stroke::new(2.0 * zoom.max(0.5), theme::TEXT_BRIGHT),
                     StrokeKind::Inside,
                 );
             }

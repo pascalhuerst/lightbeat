@@ -3,12 +3,14 @@
 //!
 //! The caller owns the positions; this draws them and reports what the user
 //! did, so a position that a wire drives can be shown (`locked`) without
-//! being editable.
+//! being editable. Everything is drawn at `zoom`; far away only the strip
+//! is left, with no handles to grab.
 
 use egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
 use crate::theme;
 use crate::widgets::fader;
+use crate::widgets::nodes::node::Detail;
 
 pub const STRIP_HEIGHT: f32 = 22.0;
 pub const HANDLE_TRACK_HEIGHT: f32 = 18.0;
@@ -37,16 +39,24 @@ pub fn show(
     positions: &[f32; COUNT],
     colors: &[Color32; COUNT],
     locked: &[bool; COUNT],
+    zoom: f32,
 ) -> StopsResponse {
+    let handles = Detail::of(zoom) >= Detail::Reduced;
+    let track_h = if handles { HANDLE_TRACK_HEIGHT * zoom } else { 0.0 };
+    let gap = if handles { GAP * zoom } else { 0.0 };
     let avail = ui.available_size();
-    let (resp, painter) = ui.allocate_painter(Vec2::new(avail.x, MIN_HEIGHT.max(avail.y)), Sense::click_and_drag());
+    // Room beyond the minimum goes to the strip, so a bigger cell shows a
+    // bigger picture and not an empty margin.
+    let least = if handles { STRIP_HEIGHT * zoom } else { 1.0 };
+    let strip_h = (avail.y - track_h - gap).max(least);
+    let (resp, painter) = ui.allocate_painter(Vec2::new(avail.x, track_h + gap + strip_h), Sense::click_and_drag());
     let rect = resp.rect;
     let mut out = StopsResponse::default();
 
-    let handle_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), HANDLE_TRACK_HEIGHT));
+    let handle_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), track_h));
     let strip_rect = Rect::from_min_size(
-        Pos2::new(rect.min.x, rect.min.y + HANDLE_TRACK_HEIGHT + GAP),
-        Vec2::new(rect.width(), STRIP_HEIGHT),
+        Pos2::new(rect.min.x, rect.min.y + track_h + gap),
+        Vec2::new(rect.width(), strip_h),
     );
     let x_of = |pos: f32| rect.min.x + pos.clamp(0.0, 1.0) * rect.width();
 
@@ -62,7 +72,7 @@ pub fn show(
             Stroke::new(1.0_f32, sample_stops(&stops, t)),
         );
     }
-    painter.rect_stroke(strip_rect, 2.0, Stroke::new(1.0_f32, theme::STROKE), StrokeKind::Inside);
+    painter.rect_stroke(strip_rect, 2.0 * zoom, Stroke::new(1.0_f32, theme::STROKE), StrokeKind::Inside);
 
     let ptr = resp.interact_pointer_pos();
     let nearest = |p: Pos2, within: Rect| -> Option<usize> {
@@ -70,9 +80,9 @@ pub fn show(
             return None;
         }
         (0..COUNT)
-            .filter(|&i| !locked[i])
+            .filter(|&i| handles && !locked[i])
             .map(|i| (i, (p.x - x_of(positions[i])).abs()))
-            .filter(|(_, d)| *d < HANDLE_HIT_RADIUS)
+            .filter(|(_, d)| *d < HANDLE_HIT_RADIUS * zoom)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     };
@@ -112,8 +122,11 @@ pub fn show(
     };
 
     let rail_y = handle_rect.center().y;
+    if !handles {
+        return out;
+    }
     painter.line_segment(
-        [Pos2::new(rect.min.x + GAP, rail_y), Pos2::new(rect.max.x - GAP, rail_y)],
+        [Pos2::new(rect.min.x + gap, rail_y), Pos2::new(rect.max.x - gap, rail_y)],
         Stroke::new(1.0_f32, theme::PLOT_BORDER),
     );
     for (i, (&is_locked, &color)) in locked.iter().zip(colors).enumerate() {
@@ -125,15 +138,15 @@ pub fn show(
         );
         let centre = Pos2::new(hx, rail_y);
         let fill = if is_locked { color.gamma_multiply(0.55) } else { color };
-        painter.circle_filled(centre, HANDLE_RADIUS, fill);
+        painter.circle_filled(centre, HANDLE_RADIUS * zoom, fill);
         // A handle a wire drives gets a lighter ring; it cannot be grabbed.
         let ring = if is_locked { theme::TEXT_DIM } else { theme::PLOT_BG };
-        painter.circle_stroke(centre, HANDLE_RADIUS, Stroke::new(1.5_f32, ring));
+        painter.circle_stroke(centre, HANDLE_RADIUS * zoom, Stroke::new(1.5_f32, ring));
         painter.text(
             centre,
             egui::Align2::CENTER_CENTER,
             format!("{}", i + 1),
-            egui::FontId::proportional(9.0),
+            egui::FontId::proportional(9.0 * zoom),
             text_color_for(fill),
         );
     }

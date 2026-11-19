@@ -194,7 +194,7 @@ fn cell_size_of(node: &dyn NodeWidget, size_override: Option<Vec2>, single_setti
     if single_setting {
         geometry::PARAM_CELL
     } else {
-        geometry::cell_size(&node.layout(), node_size(node, size_override))
+        geometry::surface_cell(node, size_override)
     }
 }
 
@@ -202,7 +202,7 @@ fn cell_size_of(node: &dyn NodeWidget, size_override: Option<Vec2>, single_setti
 pub(super) struct PanelPaint<'a> {
     pub ui: &'a mut Ui,
     pub clip: Rect,
-    pub style: &'a Option<std::sync::Arc<egui::Style>>,
+    pub style: &'a std::sync::Arc<egui::Style>,
     pub zoom: f32,
 }
 
@@ -272,7 +272,11 @@ pub(super) fn draw_cell(
     let disabled = nodes[i].shared_state().lock().disabled;
     let painter = paint.ui.painter().with_clip_rect(paint.clip);
     painter.rect_filled(cell, NODE_CORNER_RADIUS, theme::BG);
-    if layout.show_title && layout.title_h > 0.0 {
+    // Zoomed far out the title is noise, and a setting's stock control (a
+    // slider, a dropdown) is too small to use: the cell keeps its frame and
+    // whatever the node draws for itself.
+    let detail = Detail::of(z);
+    if layout.show_title && layout.title_h > 0.0 && detail >= Detail::Reduced {
         painter.text(
             cell.min + Vec2::new(6.0, layout.title_h * 0.5) * z,
             egui::Align2::LEFT_CENTER,
@@ -294,11 +298,11 @@ pub(super) fn draw_cell(
                 .layout(egui::Layout::top_down(egui::Align::LEFT)),
         );
         child.set_clip_rect(clip);
-        if let Some(style) = paint.style {
-            child.set_style(style.clone());
-        }
+        child.set_style(paint.style.clone());
         if let Some(name) = param {
-            crate::widgets::inspector::param_control(&mut child, nodes[i].as_ref(), name);
+            if detail >= Detail::Reduced {
+                crate::widgets::inspector::param_control(&mut child, nodes[i].as_ref(), name);
+            }
         } else {
             // A Subgraph in a panel shows its own panel in its cell.
             let nested = if depth < MAX_PANEL_DEPTH { panel_level(levels, nodes[i].as_mut()) } else { None };

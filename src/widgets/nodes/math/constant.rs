@@ -60,7 +60,7 @@ impl NodeWidget for ConstantWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&ports_for(self.port_type).1) }
 
     fn min_width(&self) -> f32 { 90.0 }
-    fn min_content_height(&self) -> f32 { 15.0 }
+    fn min_content_height(&self) -> f32 { 20.0 }
 
     fn shared_state(&self) -> &SharedState { &self.shared }
 
@@ -77,6 +77,11 @@ impl NodeWidget for ConstantWidget {
             }
         }
 
+        // The control takes the room it is given, so a bigger cell is a
+        // bigger target and not an empty margin.
+        let room = ui.available_size();
+        let spacing = ui.spacing_mut();
+        spacing.interact_size = spacing.interact_size.max(room);
         let changed = match self.port_type {
             PortType::Logic => {
                 let label = if self.value >= 0.5 { "HIGH" } else { "LOW" };
