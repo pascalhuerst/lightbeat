@@ -246,7 +246,7 @@ mod tests {
     fn a_button_is_just_the_button_with_the_output_on_its_edge() {
         let b = ButtonWidget::new(NodeId(1), new_shared_state(1, 1));
         let l = b.layout();
-        assert!(!l.toggle && !l.show_title && l.bare && l.drag_by_body);
+        assert!(!l.toggle && !l.show_title && l.bare);
         assert_eq!(node_size(&b, None), egui::Vec2::new(90.0, 26.0));
     }
 

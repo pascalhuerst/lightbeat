@@ -283,6 +283,16 @@ fn pin_toggles(ui: &mut Ui, node: &dyn NodeWidget, pins: &PinCtx, name: &str) {
     }
 }
 
+/// Whether a setting's slider is logarithmic: times and frequencies whose
+/// range spans two decades or more, where the low end is what the hand needs
+/// room for (an LFO below 1 Hz, an attack of a few ms). Decided from the
+/// range and unit, so a node says nothing about it.
+pub fn slider_is_log(min: f32, max: f32, step: f32, unit: &str) -> bool {
+    const SPAN: f32 = 100.0;
+    let low = if min > 0.0 { min } else { step };
+    matches!(unit, "Hz" | "s" | "ms") && min >= 0.0 && low > 0.0 && max / low >= SPAN
+}
+
 /// One setting as a row. Every selected node gets the change, so the single
 /// and the multi-selection inspector draw their settings the same way; only
 /// the single one passes `promo` and offers to expose the setting as an input.
@@ -302,7 +312,12 @@ fn param_row(
             ParamDef::Float { value, min, max, step, unit, .. } => {
                 let mut v = *value;
                 let mut reset = param_label(ui, label, can_reset);
-                let slider = egui::Slider::new(&mut v, *min..=*max).step_by(*step as f64).suffix(*unit);
+                let mut slider = egui::Slider::new(&mut v, *min..=*max).step_by(*step as f64).suffix(*unit);
+                if slider_is_log(*min, *max, *step, unit) {
+                    // With a range from 0, the first step is where the
+                    // logarithmic part begins.
+                    slider = slider.logarithmic(true).smallest_positive(*step as f64);
+                }
                 let response = ui.add(slider);
                 if response.changed() {
                     set_all(nodes, name, ParamValue::Float(v));
@@ -579,6 +594,23 @@ pub fn show_multi_inspector(ui: &mut Ui, nodes: Vec<&mut Box<dyn NodeWidget>>) {
     for param in &common {
         let (_, label) = refs[0].param_display(param.name());
         param_row(ui, &refs, param, &label, None, None, false);
+    }
+}
+
+#[cfg(test)]
+mod slider_tests {
+    use super::slider_is_log;
+
+    #[test]
+    fn wide_times_and_frequencies_get_a_logarithmic_slider() {
+        assert!(slider_is_log(0.01, 20.0, 0.01, "Hz"), "the LFO's rate");
+        assert!(slider_is_log(0.01, 60.0, 0.01, "s"), "Time to Phase");
+        assert!(slider_is_log(0.001, 1.0, 0.005, "s"), "an envelope stage");
+        assert!(slider_is_log(0.0, 5000.0, 1.0, "ms"), "a range from 0 counts from its first step");
+        assert!(!slider_is_log(0.1, 4.0, 0.05, "s"), "a narrow range stays linear");
+        assert!(!slider_is_log(-250.0, 250.0, 1.0, "ms"), "a range across 0 stays linear");
+        assert!(!slider_is_log(0.0, 1.0, 0.001, ""), "a plain number stays linear");
+        assert!(!slider_is_log(0.0, 10.0, 0.0, "s"), "no step, no lower end to count from");
     }
 }
 

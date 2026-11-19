@@ -826,7 +826,10 @@ impl NodeGraph {
                     // just toggling selection membership.
                     if title_rect.contains(pointer_pos) && !double_clicked && !shift && !ctrl {
                         self.drag.dragging_nodes = true;
-                    } else if self.active().nodes[i].layout().drag_by_body && !double_clicked && !shift && !ctrl {
+                    } else if !double_clicked && !shift && !ctrl {
+                        // The press reached the canvas, so no control of the
+                        // node took it: the body moves the node, once the
+                        // pointer has travelled far enough not to be a click.
                         self.drag.body_press = Some(pointer_pos);
                     }
                 } else if let Some(hit) = self.frame_hit_at(pointer_pos, self.canvas_rect) {
@@ -920,7 +923,8 @@ impl NodeGraph {
                     self.drag.body_press = None;
                 } else if pointer_pos.distance(start) > BODY_DRAG_THRESHOLD {
                     self.drag.body_press = None;
-                    self.drag.dragging_nodes = true;
+                    // A control inside the node that holds the drag keeps it.
+                    self.drag.dragging_nodes = ui.ctx().dragged_id().is_none_or(|id| id == response.id);
                 }
             }
 
