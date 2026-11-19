@@ -343,6 +343,19 @@ pub trait NodeWidget: Any {
     /// single settings of any node can still be pinned.
     fn shows_on_surfaces(&self) -> bool { false }
 
+    /// The size of the node's content with no ports and no canvas chrome
+    /// around it: what a front-panel cell or a Desk item gets when it is first
+    /// made, in unzoomed pixels. By default the room the widget asks for
+    /// (`min_width`, `min_content_height`) under the layout's title strip; a
+    /// widget whose content is not what those say overrides it.
+    fn surface_size(&self) -> Vec2 {
+        let l = self.layout();
+        Vec2::new(
+            self.min_width() + l.gutter_left + l.gutter_right,
+            l.title_h + self.min_content_height() + l.bottom_pad,
+        )
+    }
+
     /// Short human-readable description of what this node does.
     /// Shown in the inspector and as a tooltip in the context menu.
     fn description(&self) -> &'static str { "" }

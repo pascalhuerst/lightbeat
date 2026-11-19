@@ -1206,14 +1206,12 @@ mod tests {
         }
     }
 
-    /// Draws a widget's content the way the canvas does (node size, content
-    /// rect, scaled style) and returns the rect given and what was used.
-    fn drawn_extent(widget: &mut dyn widgets::nodes::node::NodeWidget, size: Option<egui::Vec2>, zoom: f32) -> (egui::Rect, egui::Rect) {
-        use widgets::nodes::node::{content_rect, node_size, zoomed_style};
+    /// Draws a widget's content into `content` the way the canvas does (scaled
+    /// style, a child ui limited to the rect) and returns what it used.
+    fn draw_in(widget: &mut dyn widgets::nodes::node::NodeWidget, content: egui::Rect, zoom: f32) -> egui::Rect {
+        use widgets::nodes::node::zoomed_style;
         let ctx = egui::Context::default();
-        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), node_size(&*widget, size) * zoom);
-        let content = content_rect(rect, &widget.layout(), zoom);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, rect.size() + egui::vec2(200.0, 200.0));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, content.max.to_vec2() + egui::vec2(200.0, 200.0));
         let mut used = content;
         for _ in 0..3 {
             let _ = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
@@ -1227,7 +1225,21 @@ mod tests {
                 });
             });
         }
-        (content, used)
+        used
+    }
+
+    /// The canvas case: the node at its own size, content in `content_rect`.
+    fn drawn_extent(widget: &mut dyn widgets::nodes::node::NodeWidget, size: Option<egui::Vec2>, zoom: f32) -> (egui::Rect, egui::Rect) {
+        use widgets::nodes::node::{content_rect, node_size};
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), node_size(&*widget, size) * zoom);
+        let content = content_rect(rect, &widget.layout(), zoom);
+        (content, draw_in(widget, content, zoom))
+    }
+
+    fn overflow(content: egui::Rect, used: egui::Rect) -> f32 {
+        let over_x = (used.max.x - content.max.x).max(content.min.x - used.min.x);
+        let over_y = (used.max.y - content.max.y).max(content.min.y - used.min.y);
+        over_x.max(over_y)
     }
 
     #[test]
@@ -1238,10 +1250,7 @@ mod tests {
             for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
                 let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
                 let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
-                let tol = 1.5;
-                let over_x = (used.max.x - content.max.x).max(content.min.x - used.min.x);
-                let over_y = (used.max.y - content.max.y).max(content.min.y - used.min.y);
-                if over_x > tol || over_y > tol {
+                if overflow(content, used) > 1.5 {
                     bad.push(format!("{} at zoom {zoom}: content {:?}, used {:?}", desc.name, content.size(), used.size()));
                 }
             }
@@ -1259,5 +1268,28 @@ mod tests {
             let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
             assert!(used.max.y - content.max.y <= 1.5, "zoom {zoom}: content {:?}, used {:?}", content.size(), used.size());
         }
+    }
+
+    /// The Desk and the front panels draw at zoom 1 in a cell of `surface_size`:
+    /// the content must fit there.
+    #[test]
+    fn a_surface_cell_of_the_default_size_holds_its_content() {
+        use widgets::nodes::panel::cell_content_rect;
+        let ctx = context();
+        let mut bad = Vec::new();
+        for desc in node_table() {
+            let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
+            if !widget.shows_on_surfaces() {
+                continue;
+            }
+            let layout = widget.layout();
+            let cell = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), widget.surface_size());
+            let content = cell_content_rect(cell, &layout, 1.0);
+            let used = draw_in(widget.as_mut(), content, 1.0);
+            if overflow(content, used) > 1.5 {
+                bad.push(format!("{}: cell {:?}, content {:?}, used {:?}", desc.name, cell.size(), content.size(), used.size()));
+            }
+        }
+        assert!(bad.is_empty(), "content outside its cell:\n{}", bad.join("\n"));
     }
 }

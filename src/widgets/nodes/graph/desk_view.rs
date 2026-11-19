@@ -12,7 +12,6 @@ use super::panel::{PanelPaint, draw_cell};
 use super::*;
 use crate::engine::types::DeskItem;
 use crate::widgets::nodes::desk::{self as geometry, Drag};
-use crate::widgets::nodes::panel as cell_geometry;
 use crate::widgets::setup_ui;
 use egui_phosphor::regular as icon;
 
@@ -136,10 +135,7 @@ impl NodeGraph {
         let (min, strip) = match &e.kind {
             DeskKind::Node => {
                 let layout = nodes[e.index].layout();
-                let min = geometry::item_min(
-                    cell_geometry::cell_size(&layout, node_size(nodes[e.index].as_ref(), None)),
-                    layout.title_h,
-                );
+                let min = geometry::item_min(nodes[e.index].surface_size(), layout.title_h);
                 let (strip, cell) = geometry::strip_and_cell(item, layout.title_h);
                 let painter = ui.painter().with_clip_rect(view);
                 if layout.title_h <= 0.0 {
@@ -372,6 +368,7 @@ impl NodeGraph {
         let Some((id, kind, pos)) = self.desk_ui.menu.clone() else { return };
         let mut show_in_patch = false;
         let mut remove = false;
+        let mut fit = false;
         let area = egui::Area::new(egui::Id::new("desk_item_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
@@ -380,6 +377,9 @@ impl NodeGraph {
                     ui.set_min_width(140.0);
                     if ui.button("Show in patch").on_hover_text("Open the level the node is on and select it").clicked() {
                         show_in_patch = true;
+                    }
+                    if ui.button("Fit to content").on_hover_text("Set the item back to the size of what it shows").clicked() {
+                        fit = true;
                     }
                     if ui.button("Remove from Desk").clicked() {
                         remove = true;
@@ -391,6 +391,9 @@ impl NodeGraph {
             if self.go_to_node(id) {
                 outcome.to_patch = true;
             }
+        } else if fit {
+            self.desk_ui.menu = None;
+            self.fit_desk_item(id, kind);
         } else if remove {
             self.desk_ui.menu = None;
             self.remove_from_desk(id, kind);

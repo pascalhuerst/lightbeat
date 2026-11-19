@@ -2,7 +2,7 @@ use egui::{self, Ui};
 
 use crate::engine::nodes::transport::phase_scaler::{ports_for, ExtraOutput, MAX_EXTRA_OUTPUTS, PhaseScalerDisplay};
 use crate::engine::types::*;
-use crate::widgets::nodes::node::{NodeWidget, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity};
 use crate::widgets::setup_ui;
 use crate::widgets::nodes::types::UiPortDef;
 
@@ -78,27 +78,38 @@ impl NodeWidget for PhaseScalerWidget {
     }
 
     fn min_width(&self) -> f32 { 120.0 }
-    fn min_content_height(&self) -> f32 { 20.0 }
+    /// A line for the first output, one per extra and the add button.
+    fn min_content_height(&self) -> f32 {
+        let rows = 1 + self.extra.len() + usize::from(self.extra.len() < MAX_EXTRA_OUTPUTS);
+        rows as f32 * 20.0 + 2.0
+    }
 
     fn default_promoted(&self) -> &'static [(&'static str, PromotedKind)] {
         &[("Exponent", PromotedKind::Int), ("Offset", PromotedKind::Float)]
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
+        if detail == Detail::Minimal {
+            return;
+        }
         let exponent = self.first_exponent();
         let mut changed = false;
         let mut remove_last = false;
         let mut add = false;
 
         ui.horizontal(|ui| {
-            if ui.small_button("÷2").clicked() && exponent > -6 {
+            if detail == Detail::Full && ui.small_button("÷2").clicked() && exponent > -6 {
                 self.shared.lock().pending_params.push((0, ParamValue::Int((exponent - 1) as i64)));
             }
             ui.label(exponent_label(exponent));
-            if ui.small_button("×2").clicked() && exponent < 6 {
+            if detail == Detail::Full && ui.small_button("×2").clicked() && exponent < 6 {
                 self.shared.lock().pending_params.push((0, ParamValue::Int((exponent + 1) as i64)));
             }
         });
+        if detail < Detail::Full {
+            return;
+        }
         let last = self.extra.len().saturating_sub(1);
         for (i, x) in self.extra.iter_mut().enumerate() {
             ui.horizontal(|ui| {
