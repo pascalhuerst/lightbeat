@@ -4,7 +4,7 @@ use crate::engine::nodes::math::gain::GainDisplay;
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::fader;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, PORT_RADIUS, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, PORT_RADIUS, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 /// Knob sweep: 0 at bottom-left, 1 at bottom-right, going the long way
@@ -57,7 +57,8 @@ impl NodeWidget for GainWidget {
         let painter = ui.painter_at(rect);
 
         // Leave a bit of space below the knob for the value text.
-        let text_h = 14.0 * zoom;
+        let show_value = Detail::of(zoom) == Detail::Full;
+        let text_h = if show_value { 14.0 * zoom } else { 0.0 };
         let knob_area = egui::Rect::from_min_max(
             rect.min,
             Pos2::new(rect.max.x, (rect.max.y - text_h).max(rect.min.y)),
@@ -102,13 +103,15 @@ impl NodeWidget for GainWidget {
             Stroke::new(1.0_f32, theme::STROKE));
 
         // Value text below the knob.
-        painter.text(
-            Pos2::new(rect.center().x, rect.max.y - text_h * 0.5),
-            egui::Align2::CENTER_CENTER,
-            format!("{:.2}", self.gain),
-            egui::FontId::monospace(10.0 * zoom.max(0.5)),
-            theme::TEXT_MUTED,
-        );
+        if show_value {
+            painter.text(
+                Pos2::new(rect.center().x, rect.max.y - text_h * 0.5),
+                egui::Align2::CENTER_CENTER,
+                format!("{:.2}", self.gain),
+                egui::FontId::monospace(10.0 * zoom),
+                theme::TEXT_MUTED,
+            );
+        }
 
         // Interaction: vertical drag changes value (up = louder), Shift for
         // fine steps, double-click for what the node was made with.

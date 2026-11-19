@@ -91,9 +91,9 @@ impl NodeWidget for PaletteToGradientWidget {
     fn min_content_height(&self) -> f32 { stop_handles::MIN_HEIGHT }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let (positions, colors, locked) = self.read();
-        let response = stop_handles::show(ui, &mut self.drag, &positions, &colors, &locked);
+        let response = stop_handles::show(ui, &mut self.drag, &positions, &colors, &locked, zoom);
         if let Some((i, v)) = response.moved {
             self.set_position(i, v);
         }

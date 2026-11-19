@@ -145,7 +145,8 @@ impl NodeGraph {
                 if layout.title_h <= 0.0 {
                     draw_strip(&painter, strip, nodes[e.index].display_title());
                 }
-                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &None, zoom: 1.0 };
+                let style = zoomed_style(ui.style(), 1.0);
+                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &style, zoom: 1.0 };
                 draw_cell(&mut self.levels, &mut nodes, e.index, None, cell, "desk", &mut paint, 0);
                 (min, strip)
             }

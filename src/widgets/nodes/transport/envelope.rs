@@ -3,7 +3,7 @@ use egui::{self, Pos2, Sense, Stroke, StrokeKind, Ui, Vec2};
 use crate::engine::nodes::transport::envelope::{ports, EnvelopeDisplay, EnvelopeKind, curve_for_mid, shape};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeWidget, param_usize, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeWidget, param_usize, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 const HANDLE_RADIUS: f32 = 5.0;
@@ -112,18 +112,18 @@ impl NodeWidget for EnvelopeWidget {
         drop(shared);
 
         let w = ui.available_width();
-        let h = ui.available_height().max(60.0);
+        let h = ui.available_height().max(1.0);
         let (response, painter) = ui.allocate_painter(Vec2::new(w, h), Sense::click_and_drag());
         let rect = response.rect;
 
-        painter.rect_filled(rect, 3.0, theme::BG_GRID);
+        painter.rect_filled(rect, 3.0 * zoom, theme::BG_GRID);
         let active = stage > 0 || matches!(
             kind,
             EnvelopeKind::Follower | EnvelopeKind::FollowerRf
                 | EnvelopeKind::SlopeUp | EnvelopeKind::SlopeDown,
         ) && env_val.abs() > 0.001;
         let border_color = if active { theme::SEM_SUCCESS } else { theme::STROKE };
-        painter.rect_stroke(rect, 3.0, Stroke::new(1.0_f32, border_color), StrokeKind::Inside);
+        painter.rect_stroke(rect, 3.0 * zoom, Stroke::new(1.0_f32, border_color), StrokeKind::Inside);
 
         match kind {
             EnvelopeKind::Adsr | EnvelopeKind::Ad | EnvelopeKind::Ar =>
@@ -137,22 +137,25 @@ impl NodeWidget for EnvelopeWidget {
 
         // Mode label (small, top-right) so the user doesn't need to look
         // in the inspector to tell them apart.
-        painter.text(
-            Pos2::new(rect.max.x - 4.0, rect.min.y + 2.0),
-            egui::Align2::RIGHT_TOP,
-            kind.label(),
-            egui::FontId::monospace(9.0 * zoom),
-            theme::TEXT,
-        );
+        let captions = Detail::of(zoom) == Detail::Full;
+        if captions {
+            painter.text(
+                Pos2::new(rect.max.x - 4.0 * zoom, rect.min.y + 2.0 * zoom),
+                egui::Align2::RIGHT_TOP,
+                kind.label(),
+                egui::FontId::monospace(9.0 * zoom),
+                theme::TEXT,
+            );
+        }
 
         // Stage letter for gated modes (bottom-left).
         let stage_name = match stage {
             1 => "A", 2 => "D", 3 => if matches!(kind, EnvelopeKind::Ar) { "H" } else { "S" }, 4 => "R",
             _ => "",
         };
-        if !stage_name.is_empty() {
+        if captions && !stage_name.is_empty() {
             painter.text(
-                Pos2::new(rect.min.x + 4.0, rect.max.y - 2.0),
+                Pos2::new(rect.min.x + 4.0 * zoom, rect.max.y - 2.0 * zoom),
                 egui::Align2::LEFT_BOTTOM,
                 stage_name,
                 egui::FontId::monospace(9.0 * zoom),
@@ -310,16 +313,20 @@ impl EnvelopeWidget {
         let geo = Geo::of(kind, rect, times, lock);
         let hr = HANDLE_RADIUS * zoom;
         let hit = hr + 8.0 * zoom;
+        // Points too small to grab are not drawn and nothing answers to them.
+        let editable = Detail::of(zoom) == Detail::Full;
 
         // Gestures: press on a point to move it, on a line to bend it; a
         // double-click on a line straightens it. The grab is kept until the
         // button goes up, wherever the pointer wanders.
-        if resp.drag_started()
+        if editable
+            && resp.drag_started()
             && let Some(origin) = ui.input(|i| i.pointer.press_origin())
         {
             self.grab = geo.pick(origin, hit).map(|g| (g, geo.scale));
         }
-        if resp.double_clicked()
+        if editable
+            && resp.double_clicked()
             && let Some(pos) = resp.interact_pointer_pos()
             && let Some(Grab::Segment(i)) = geo.pick(pos, hit)
             && let Some(param) = geo.segs[i].curve_param
@@ -337,7 +344,7 @@ impl EnvelopeWidget {
             }
         }
 
-        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p));
+        let hover = ui.input(|i| i.pointer.hover_pos()).filter(|p| editable && rect.contains(*p));
         let hot = self.grab.map(|(g, _)| g).or_else(|| hover.and_then(|p| geo.pick(p, hit)));
         if self.grab.is_none() {
             match hot {
@@ -367,7 +374,7 @@ impl EnvelopeWidget {
             let lit = hot == Some(Grab::Segment(i));
             let mut color = if s.curve_param.is_some() { theme::SEM_SUCCESS } else { theme::SEM_SUCCESS.linear_multiply(0.6) };
             if lit { color = theme::TEXT_BRIGHT; }
-            painter.add(egui::Shape::line(geo.polyline(*s), Stroke::new(2.0_f32, color)));
+            painter.add(egui::Shape::line(geo.polyline(*s), Stroke::new(2.0 * zoom.max(0.5), color)));
         }
 
         if stage > 0
@@ -376,7 +383,7 @@ impl EnvelopeWidget {
             painter.circle_filled(Pos2::new(x, y), hr, theme::TEXT_BRIGHT);
         }
 
-        for &i in &geo.handles {
+        for &i in geo.handles.iter().filter(|_| editable) {
             let p = geo.pts[i];
             let is_hot = hot == Some(Grab::Point(i));
             let halo = if is_hot { 80 } else { 40 };

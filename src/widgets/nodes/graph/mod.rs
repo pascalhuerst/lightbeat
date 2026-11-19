@@ -1116,22 +1116,7 @@ impl NodeGraph {
         // -- Draw node content (needs &mut node) --
         let canvas_clip = canvas_rect;
         // Every node's ui starts from the same style, so scale it once.
-        let zoomed_style: Option<std::sync::Arc<egui::Style>> = ((z - 1.0).abs() > 0.01).then(|| {
-            let mut style = (**ui.style()).clone();
-            for font_id in style.text_styles.values_mut() {
-                font_id.size *= z;
-            }
-            style.spacing.item_spacing *= z;
-            style.spacing.button_padding *= z;
-            style.spacing.interact_size *= z;
-            style.spacing.icon_width *= z;
-            style.spacing.icon_width_inner *= z;
-            style.spacing.icon_spacing *= z;
-            style.spacing.slider_width *= z;
-            style.spacing.combo_width *= z;
-            style.spacing.text_edit_width *= z;
-            std::sync::Arc::new(style)
-        });
+        let zoomed_style = zoomed_style(ui.style(), z);
         let active = self.active_level;
         for (i, &rect) in node_rects.iter().enumerate() {
             let content_rect = content_rect(rect, &self.levels[active].nodes[i].layout(), z);
@@ -1147,9 +1132,7 @@ impl NodeGraph {
                 );
                 content_ui.set_clip_rect(clip_rect);
                 // Scale text and spacing for zoom.
-                if let Some(style) = &zoomed_style {
-                    content_ui.set_style(style.clone());
-                }
+                content_ui.set_style(zoomed_style.clone());
 
                 // A Subgraph with a front panel draws the controls of its inner
                 // nodes under its header. Their widgets are taken out of the

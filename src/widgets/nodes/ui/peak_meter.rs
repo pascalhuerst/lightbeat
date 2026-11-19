@@ -4,7 +4,7 @@ use crate::engine::nodes::ui::peak_meter::{PeakMeterConfig, PeakMeterDisplay, Pe
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, PORT_RADIUS, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, PORT_RADIUS, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 // ---- visual / behavior constants ------------------------------------------
@@ -106,7 +106,7 @@ impl NodeWidget for PeakMeterWidget {
     fn min_content_height(&self) -> f32 { 100.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         // Sync from engine display.
         with_display::<PeakMeterDisplay, _>(&self.shared, |d| {
             self.name = d.name.clone();
@@ -143,18 +143,18 @@ impl NodeWidget for PeakMeterWidget {
         // Click on the clip indicator area resets it.
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
-                && pos.y < rect.min.y + 14.0 {
+                && pos.y < rect.min.y + 14.0 * zoom {
                     self.clip_time = None;
                 }
 
         match self.orientation {
             PeakMeterOrientation::Vertical => draw_vertical(
                 &painter, rect, self.peak, self.rms, self.peak_hold,
-                clip_active(self.clip_time, now),
+                clip_active(self.clip_time, now), zoom,
             ),
             PeakMeterOrientation::Horizontal => draw_horizontal(
                 &painter, rect, self.peak, self.rms, self.peak_hold,
-                clip_active(self.clip_time, now),
+                clip_active(self.clip_time, now), zoom,
             ),
         }
     }
@@ -240,33 +240,37 @@ fn draw_vertical(
     rms: f32,
     peak_hold: f32,
     clipping: bool,
+    zoom: f32,
 ) {
     // Layout regions: clip indicator at top (14px), then dB-scale labels on
-    // the left (20px), bar to the right.
-    let clip_h = 14.0;
-    let scale_w = if rect.width() >= 50.0 { 22.0 } else { 0.0 };
+    // the left (20px), bar to the right. The scale is text, so it goes when
+    // it could not be read.
+    let clip_h = 14.0 * zoom;
+    let scale_w = if rect.width() >= 50.0 * zoom && Detail::of(zoom) == Detail::Full { 22.0 * zoom } else { 0.0 };
 
     let clip_rect = Rect::from_min_max(
         Pos2::new(rect.min.x + scale_w, rect.min.y),
         Pos2::new(rect.max.x, rect.min.y + clip_h),
     );
     let bar_rect = Rect::from_min_max(
-        Pos2::new(rect.min.x + scale_w, rect.min.y + clip_h + 2.0),
+        Pos2::new(rect.min.x + scale_w, rect.min.y + clip_h + 2.0 * zoom),
         Pos2::new(rect.max.x, rect.max.y),
     );
 
     // Clip indicator (top).
-    painter.rect_filled(clip_rect, 2.0, if clipping { RED_COLOR } else { CLIP_OFF_COLOR });
-    painter.text(
-        clip_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "CLIP",
-        egui::FontId::proportional(9.0),
-        if clipping { theme::ON_LIGHT } else { theme::TEXT_DIM },
-    );
+    painter.rect_filled(clip_rect, 2.0 * zoom, if clipping { RED_COLOR } else { CLIP_OFF_COLOR });
+    if Detail::of(zoom) >= Detail::Reduced {
+        painter.text(
+            clip_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "CLIP",
+            egui::FontId::proportional(9.0 * zoom),
+            if clipping { theme::ON_LIGHT } else { theme::TEXT_DIM },
+        );
+    }
 
     // Bar background + border.
-    painter.rect_filled(bar_rect, 1.0, BG_COLOR);
+    painter.rect_filled(bar_rect, zoom, BG_COLOR);
 
     // Zoned color fill for peak.
     let h = bar_rect.height();
@@ -299,11 +303,11 @@ fn draw_vertical(
         let y = bottom_y - hold_pos * h;
         painter.line_segment(
             [Pos2::new(bar_rect.min.x, y), Pos2::new(bar_rect.max.x, y)],
-            Stroke::new(1.5_f32, HOLD_COLOR),
+            Stroke::new(1.5 * zoom.max(0.5), HOLD_COLOR),
         );
     }
 
-    painter.rect_stroke(bar_rect, 1.0, Stroke::new(1.0_f32, BORDER_COLOR), StrokeKind::Inside);
+    painter.rect_stroke(bar_rect, zoom, Stroke::new(1.0_f32, BORDER_COLOR), StrokeKind::Inside);
 
     // dB scale labels + ticks (only if there's room).
     if scale_w > 0.0 {
@@ -311,14 +315,14 @@ fn draw_vertical(
             let pos = db_to_pos(db as f32);
             let y = bottom_y - pos * h;
             painter.line_segment(
-                [Pos2::new(bar_rect.min.x - 3.0, y), Pos2::new(bar_rect.min.x, y)],
+                [Pos2::new(bar_rect.min.x - 3.0 * zoom, y), Pos2::new(bar_rect.min.x, y)],
                 Stroke::new(1.0_f32, SCALE_TICK_COLOR),
             );
             painter.text(
-                Pos2::new(bar_rect.min.x - 4.0, y),
+                Pos2::new(bar_rect.min.x - 4.0 * zoom, y),
                 egui::Align2::RIGHT_CENTER,
                 if db == 0 { "0".to_string() } else { format!("{}", db) },
-                egui::FontId::monospace(8.0),
+                egui::FontId::monospace(8.0 * zoom),
                 SCALE_LABEL_COLOR,
             );
         }
@@ -349,12 +353,13 @@ pub fn draw_horizontal(
     rms: f32,
     peak_hold: f32,
     clipping: bool,
+    zoom: f32,
 ) {
     // Clip indicator on the right edge (14px wide).
-    let clip_w = 14.0;
+    let clip_w = 14.0 * zoom;
     let bar_rect = Rect::from_min_max(
         rect.min,
-        Pos2::new(rect.max.x - clip_w - 2.0, rect.max.y),
+        Pos2::new(rect.max.x - clip_w - 2.0 * zoom, rect.max.y),
     );
     let clip_rect = Rect::from_min_max(
         Pos2::new(rect.max.x - clip_w, rect.min.y),
@@ -362,17 +367,19 @@ pub fn draw_horizontal(
     );
 
     // Clip indicator.
-    painter.rect_filled(clip_rect, 2.0, if clipping { RED_COLOR } else { CLIP_OFF_COLOR });
-    painter.text(
-        clip_rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "C",
-        egui::FontId::proportional(9.0),
-        if clipping { theme::ON_LIGHT } else { theme::TEXT_DIM },
-    );
+    painter.rect_filled(clip_rect, 2.0 * zoom, if clipping { RED_COLOR } else { CLIP_OFF_COLOR });
+    if Detail::of(zoom) >= Detail::Reduced {
+        painter.text(
+            clip_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "C",
+            egui::FontId::proportional(9.0 * zoom),
+            if clipping { theme::ON_LIGHT } else { theme::TEXT_DIM },
+        );
+    }
 
     // Background.
-    painter.rect_filled(bar_rect, 1.0, BG_COLOR);
+    painter.rect_filled(bar_rect, zoom, BG_COLOR);
 
     let w = bar_rect.width();
     let left_x = bar_rect.min.x;
@@ -404,11 +411,11 @@ pub fn draw_horizontal(
         let x = left_x + hold_pos * w;
         painter.line_segment(
             [Pos2::new(x, bar_rect.min.y), Pos2::new(x, bar_rect.max.y)],
-            Stroke::new(1.5_f32, HOLD_COLOR),
+            Stroke::new(1.5 * zoom.max(0.5), HOLD_COLOR),
         );
     }
 
-    painter.rect_stroke(bar_rect, 1.0, Stroke::new(1.0_f32, BORDER_COLOR), StrokeKind::Inside);
+    painter.rect_stroke(bar_rect, zoom, Stroke::new(1.0_f32, BORDER_COLOR), StrokeKind::Inside);
 }
 
 fn fill_band_h(

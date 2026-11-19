@@ -1205,4 +1205,59 @@ mod tests {
             assert!(desc.channels.1 >= need_out, "{}: {} output channels for {}", desc.name, desc.channels.1, need_out);
         }
     }
+
+    /// Draws a widget's content the way the canvas does (node size, content
+    /// rect, scaled style) and returns the rect given and what was used.
+    fn drawn_extent(widget: &mut dyn widgets::nodes::node::NodeWidget, size: Option<egui::Vec2>, zoom: f32) -> (egui::Rect, egui::Rect) {
+        use widgets::nodes::node::{content_rect, node_size, zoomed_style};
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), node_size(&*widget, size) * zoom);
+        let content = content_rect(rect, &widget.layout(), zoom);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, rect.size() + egui::vec2(200.0, 200.0));
+        let mut used = content;
+        for _ in 0..3 {
+            let _ = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    let mut child = ui.new_child(
+                        egui::UiBuilder::new().max_rect(content).layout(egui::Layout::top_down(egui::Align::LEFT)),
+                    );
+                    child.set_style(zoomed_style(ui.style(), zoom));
+                    widget.show_content(&mut child, zoom);
+                    used = child.min_rect();
+                });
+            });
+        }
+        (content, used)
+    }
+
+    #[test]
+    fn every_widgets_content_stays_inside_its_node_at_every_zoom() {
+        let ctx = context();
+        let mut bad = Vec::new();
+        for desc in node_table() {
+            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
+                let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
+                let tol = 1.5;
+                let over_x = (used.max.x - content.max.x).max(content.min.x - used.min.x);
+                let over_y = (used.max.y - content.max.y).max(content.min.y - used.min.y);
+                if over_x > tol || over_y > tol {
+                    bad.push(format!("{} at zoom {zoom}: content {:?}, used {:?}", desc.name, content.size(), used.size()));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "content outside its node:\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn a_clock_divider_with_extra_outputs_still_holds_its_rows() {
+        let ctx = context();
+        let desc = node_table().into_iter().find(|d| d.name == "Clock Divider").unwrap();
+        for zoom in [0.5_f32, 1.0, 2.0] {
+            let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
+            widget.restore_from_save(Some(&serde_json::json!({ "extra": [4, 8, 16] })), &[]);
+            let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
+            assert!(used.max.y - content.max.y <= 1.5, "zoom {zoom}: content {:?}, used {:?}", content.size(), used.size());
+        }
+    }
 }

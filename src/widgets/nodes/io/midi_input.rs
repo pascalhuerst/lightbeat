@@ -182,7 +182,7 @@ impl NodeWidget for MidiInputWidget {
         self.removed.take().map(|i| (PortDir::Output, i + 1))
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.learn_step(ui);
         if self.config.port.is_empty() {
             ui.colored_label(theme::TEXT_DIM, "No device. Pick one in the inspector.");
@@ -200,7 +200,7 @@ impl NodeWidget for MidiInputWidget {
                     (None, _) => ("not learned".to_string(), theme::SEM_WARNING),
                 };
                 ui.colored_label(color, text);
-                ui.add(egui::ProgressBar::new(self.value_of(i).clamp(0.0, 1.0)).desired_width(40.0).desired_height(6.0));
+                ui.add(egui::ProgressBar::new(self.value_of(i).clamp(0.0, 1.0)).desired_width(40.0 * zoom).desired_height(6.0 * zoom));
             });
         }
     }

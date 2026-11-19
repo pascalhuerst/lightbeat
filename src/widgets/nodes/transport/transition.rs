@@ -70,7 +70,7 @@ impl NodeWidget for TransitionWidget {
         }
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let shared = self.shared.lock();
         let display = shared.display.as_ref()
             .and_then(|d| d.downcast_ref::<TransitionDisplay>());
@@ -85,11 +85,11 @@ impl NodeWidget for TransitionWidget {
 
         // Draw the easing curve.
         let w = ui.available_width();
-        let h = ui.available_height().max(30.0);
+        let h = ui.available_height().max(1.0);
         let (response, painter) = ui.allocate_painter(Vec2::new(w, h), Sense::hover());
         let rect = response.rect;
 
-        painter.rect_filled(rect, 2.0, theme::PLOT_BG);
+        painter.rect_filled(rect, 2.0 * zoom, theme::PLOT_BG);
 
         // Draw curve.
         let curve_color = theme::CURVE;
@@ -101,7 +101,7 @@ impl NodeWidget for TransitionWidget {
             let y = rect.max.y - v.clamp(0.0, 1.0) * rect.height();
             let pos = Pos2::new(x, y);
             if let Some(p) = prev {
-                painter.line_segment([p, pos], Stroke::new(1.5_f32, curve_color));
+                painter.line_segment([p, pos], Stroke::new(1.5 * zoom, curve_color));
             }
             prev = Some(pos);
         }
@@ -111,7 +111,7 @@ impl NodeWidget for TransitionWidget {
             let x = rect.min.x + phase * rect.width();
             let v = curve.apply(phase);
             let y = rect.max.y - v.clamp(0.0, 1.0) * rect.height();
-            painter.circle_filled(Pos2::new(x, y), 4.0, theme::TEXT_BRIGHT);
+            painter.circle_filled(Pos2::new(x, y), 4.0 * zoom, theme::TEXT_BRIGHT);
         }
     }
 }

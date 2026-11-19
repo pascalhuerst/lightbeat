@@ -202,7 +202,7 @@ fn cell_size_of(node: &dyn NodeWidget, size_override: Option<Vec2>, single_setti
 pub(super) struct PanelPaint<'a> {
     pub ui: &'a mut Ui,
     pub clip: Rect,
-    pub style: &'a Option<std::sync::Arc<egui::Style>>,
+    pub style: &'a std::sync::Arc<egui::Style>,
     pub zoom: f32,
 }
 
@@ -294,9 +294,7 @@ pub(super) fn draw_cell(
                 .layout(egui::Layout::top_down(egui::Align::LEFT)),
         );
         child.set_clip_rect(clip);
-        if let Some(style) = paint.style {
-            child.set_style(style.clone());
-        }
+        child.set_style(paint.style.clone());
         if let Some(name) = param {
             crate::widgets::inspector::param_control(&mut child, nodes[i].as_ref(), name);
         } else {

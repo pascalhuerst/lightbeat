@@ -75,7 +75,7 @@ impl NodeWidget for ScopeWidget {
         }).unwrap_or(1.0);
         drop(shared);
 
-        let size = Vec2::new(ui.available_width(), ui.available_height().max(60.0));
+        let size = Vec2::new(ui.available_width(), ui.available_height().max(1.0));
         draw_scope(ui, &buffers, &connected, width_samples, range_min, range_max, size);
     }
 

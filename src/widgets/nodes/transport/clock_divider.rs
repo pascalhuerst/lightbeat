@@ -3,7 +3,7 @@ use egui::{self, Ui};
 use crate::engine::nodes::transport::clock_divider::{ports_for, ClockDividerDisplay, MAX_EXTRA_OUTPUTS};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct ClockDividerWidget {
@@ -63,10 +63,18 @@ impl NodeWidget for ClockDividerWidget {
     }
 
     fn min_width(&self) -> f32 { 110.0 }
-    fn min_content_height(&self) -> f32 { 20.0 }
+    /// A line for the ratio, a line per extra output and the add button.
+    fn min_content_height(&self) -> f32 {
+        let rows = 1 + self.extra.len() + usize::from(self.extra.len() < MAX_EXTRA_OUTPUTS);
+        rows as f32 * 20.0 + 2.0
+    }
 
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
+        if detail == Detail::Minimal {
+            return;
+        }
         let (divisor, count) = with_display::<ClockDividerDisplay, _>(&self.shared, |d| (d.divisor, d.count)).unwrap_or((2, 0));
 
         ui.horizontal(|ui| {
@@ -75,6 +83,9 @@ impl NodeWidget for ClockDividerWidget {
             let progress = format!("{}/{}", count + 1, divisor);
             ui.colored_label(theme::TEXT_DIM, progress);
         });
+        if detail < Detail::Full {
+            return;
+        }
 
         let mut changed = false;
         let mut remove_last = false;

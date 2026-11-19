@@ -4,7 +4,7 @@ use crate::engine::nodes::ui::xy_pad::{ports, XyPadDisplay};
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::fader;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct XyPadWidget {
@@ -65,13 +65,13 @@ impl NodeWidget for XyPadWidget {
     fn min_content_height(&self) -> f32 { 120.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.sync_from_display();
 
         let avail = ui.available_size();
         // Keep the pad square so x and y motion map 1:1 on both axes
         // regardless of resize direction.
-        let side = avail.x.min(avail.y).max(40.0);
+        let side = avail.x.min(avail.y).max(1.0);
         let (resp, painter) = ui.allocate_painter(
             Vec2::splat(side),
             Sense::click_and_drag(),
@@ -80,11 +80,15 @@ impl NodeWidget for XyPadWidget {
 
         painter.rect_filled(rect, 4.0, theme::PLOT_BG);
 
-        // Crosshairs at the midpoint for visual reference.
+        // Crosshairs at the midpoint for visual reference; the knob is what
+        // reads from afar.
+        let detail = Detail::of(zoom);
         let mid = rect.center();
         let grid_stroke = Stroke::new(1.0_f32, theme::PLOT_GRID);
-        painter.line_segment([Pos2::new(rect.min.x, mid.y), Pos2::new(rect.max.x, mid.y)], grid_stroke);
-        painter.line_segment([Pos2::new(mid.x, rect.min.y), Pos2::new(mid.x, rect.max.y)], grid_stroke);
+        if detail >= Detail::Reduced {
+            painter.line_segment([Pos2::new(rect.min.x, mid.y), Pos2::new(rect.max.x, mid.y)], grid_stroke);
+            painter.line_segment([Pos2::new(mid.x, rect.min.y), Pos2::new(mid.x, rect.max.y)], grid_stroke);
+        }
 
         painter.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, theme::PLOT_FRAME), StrokeKind::Inside);
 
@@ -96,10 +100,12 @@ impl NodeWidget for XyPadWidget {
         // Guide lines from the knob to the axes so the current (x, y) reads
         // at a glance.
         let guide = Stroke::new(1.0_f32, theme::HIGHLIGHT.gamma_multiply(0.31));
-        painter.line_segment([Pos2::new(rect.min.x, knob.y), Pos2::new(rect.max.x, knob.y)], guide);
-        painter.line_segment([Pos2::new(knob.x, rect.min.y), Pos2::new(knob.x, rect.max.y)], guide);
+        if detail >= Detail::Reduced {
+            painter.line_segment([Pos2::new(rect.min.x, knob.y), Pos2::new(rect.max.x, knob.y)], guide);
+            painter.line_segment([Pos2::new(knob.x, rect.min.y), Pos2::new(knob.x, rect.max.y)], guide);
+        }
 
-        let knob_r = 6.0;
+        let knob_r = 6.0 * zoom.max(0.5);
         painter.circle_filled(knob, knob_r, theme::SEM_PRIMARY);
         painter.circle_stroke(knob, knob_r, Stroke::new(1.5_f32, theme::PLOT_BG));
 

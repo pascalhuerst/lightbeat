@@ -5,7 +5,7 @@ use crate::engine::nodes::math::trigger_bank::{
 };
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 /// How long the per-channel LED stays lit after a trigger fires, so pulses
@@ -103,13 +103,15 @@ impl NodeWidget for TriggerBankWidget {
             painter.circle_stroke(center, dot_r, egui::Stroke::new(1.0_f32, theme::TEXT_DIM));
 
             let label = format!("{}", i + 1);
-            painter.text(
-                egui::pos2(rect.center().x - row_h * 0.9 + dot_r + 4.0 * zoom, y),
-                egui::Align2::LEFT_CENTER,
-                label,
-                egui::FontId::proportional(10.0 * zoom.max(0.5)),
-                if alpha > 0.0 { theme::TEXT } else { theme::TEXT_DIM },
-            );
+            if Detail::of(zoom) == Detail::Full {
+                painter.text(
+                    egui::pos2(rect.center().x - row_h * 0.9 + dot_r + 4.0 * zoom, y),
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    egui::FontId::proportional(10.0 * zoom),
+                    if alpha > 0.0 { theme::TEXT } else { theme::TEXT_DIM },
+                );
+            }
         }
 
         // Trigger a repaint while any LED is still fading so the visual

@@ -287,7 +287,7 @@ impl NodeWidget for DmxInputWidget {
         self.removed.take().map(|i| (PortDir::Output, i + 1))
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.learn_step(ui);
         match self.hub.input_name(self.config.input) {
             None => {
@@ -306,7 +306,7 @@ impl NodeWidget for DmxInputWidget {
             let value = |k: usize| shared.outputs.get(bases[i] + k).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             ui.horizontal(|ui| {
                 ui.colored_label(theme::TEXT_DIM, output.port_name(i));
-                preview(ui, output.kind, &value);
+                preview(ui, output.kind, &value, zoom);
             });
         }
     }
@@ -357,7 +357,7 @@ impl NodeWidget for DmxInputWidget {
                         .changed();
                     ui.colored_label(theme::TEXT_DIM, o.kind.short());
                     let value = |k: usize| shared_outputs.get(bases[i] + k).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-                    preview(ui, o.kind, &value);
+                    preview(ui, o.kind, &value, 1.0);
                     if setup_ui::delete_button(ui, "Delete this output") {
                         remove = Some(i);
                     }
@@ -438,28 +438,28 @@ impl NodeWidget for DmxInputWidget {
 }
 
 /// A small picture of what an output reads now: a bar, a colour, a lamp.
-fn preview(ui: &mut Ui, kind: DmxKind, value: &dyn Fn(usize) -> f32) {
+fn preview(ui: &mut Ui, kind: DmxKind, value: &dyn Fn(usize) -> f32, zoom: f32) {
     match kind {
         DmxKind::Color => {
-            let (r, p) = ui.allocate_painter(Vec2::new(24.0, 8.0), Sense::hover());
+            let (r, p) = ui.allocate_painter(Vec2::new(24.0, 8.0) * zoom, Sense::hover());
             let rgb = |v: f32| (v * 255.0) as u8;
             p.rect_filled(r.rect, 1.0, egui::Color32::from_rgb(rgb(value(0)), rgb(value(1)), rgb(value(2))));
         }
         DmxKind::Gate | DmxKind::Trigger => {
-            let (r, p) = ui.allocate_painter(Vec2::splat(10.0), Sense::hover());
-            p.circle_filled(r.rect.center(), 4.0, if value(0) >= 0.5 { theme::SEM_SUCCESS } else { theme::STROKE });
+            let (r, p) = ui.allocate_painter(Vec2::splat(10.0 * zoom), Sense::hover());
+            p.circle_filled(r.rect.center(), 4.0 * zoom, if value(0) >= 0.5 { theme::SEM_SUCCESS } else { theme::STROKE });
         }
         DmxKind::Position => {
-            let (r, p) = ui.allocate_painter(Vec2::splat(14.0), Sense::hover());
-            p.rect_filled(r.rect, 1.0, theme::BG_DEEP);
+            let (r, p) = ui.allocate_painter(Vec2::splat(14.0 * zoom), Sense::hover());
+            p.rect_filled(r.rect, zoom, theme::BG_DEEP);
             let at = egui::pos2(r.rect.min.x + value(0) * r.rect.width(), r.rect.min.y + value(1) * r.rect.height());
-            p.circle_filled(at, 2.0, theme::SEM_PRIMARY);
+            p.circle_filled(at, 2.0 * zoom, theme::SEM_PRIMARY);
         }
         DmxKind::Index => {
             ui.colored_label(theme::TEXT, format!("{:.0}", value(0) * 1.0));
         }
         DmxKind::Value => {
-            ui.add(egui::ProgressBar::new(value(0)).desired_width(40.0).desired_height(6.0));
+            ui.add(egui::ProgressBar::new(value(0)).desired_width(40.0 * zoom).desired_height(6.0 * zoom));
         }
     }
 }
