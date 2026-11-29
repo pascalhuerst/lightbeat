@@ -1,6 +1,6 @@
 use crate::color::{Rgb, ColorConvert};
 use crate::color::convert::{rgb_to_cmy, float_to_dmx};
-use crate::color::temperature::split_whites;
+use crate::color::temperature::{rgb_to_rgbw, split_whites};
 
 /// What the white LEDs of a layout do with the colour.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -132,14 +132,28 @@ impl PixelFormat {
                 whites += 1;
             }
         }
-        let (shown, levels) = match self.white {
-            _ if whites == 0 => (rgb, Vec::new()),
+        let temps = &temps[..whites];
+        let mut levels = [0.0f32; MAX_PIXEL_CHANNELS];
+        let shown = match self.white {
+            _ if whites == 0 => rgb,
             WhiteMode::Blend => {
-                let split = split_whites(rgb, &temps[..whites]);
-                (split.rgb, split.levels)
+                let split = split_whites(rgb, temps);
+                levels[..whites].copy_from_slice(&split.levels[..whites]);
+                split.rgb
             }
-            WhiteMode::Add => (rgb, split_whites(rgb, &temps[..whites]).levels),
-            WhiteMode::Separate => (rgb, vec![separate; whites]),
+            WhiteMode::Add => {
+                // Nothing is taken out of the colour, so there is nothing to
+                // share out: every white shows what it alone would make of it
+                // (also what strips did before layouts had a white mode).
+                for (level, t) in levels.iter_mut().zip(temps) {
+                    *level = rgb_to_rgbw(rgb, *t).w;
+                }
+                rgb
+            }
+            WhiteMode::Separate => {
+                levels[..whites].fill(separate);
+                rgb
+            }
         };
         let mut levels = levels.into_iter();
         for (slot, ch) in out.iter_mut().zip(&self.channels) {
@@ -539,6 +553,11 @@ mod tests {
         let mut strip = Channel::led_strip("s", 1, PixelFormat::grbww(3000, 3000).with_white(WhiteMode::Add));
         strip.set_pixel(0, rgb);
         assert_eq!(bytes(&strip, 5), old_bytes(rgb, "GRBWW", &[3000, 3000], false));
+
+        // A warm and a cold white too: added on top, each on its own.
+        let mut mixed = Channel::led_strip("s", 1, PixelFormat::grbww(3000, 6500).with_white(WhiteMode::Add));
+        mixed.set_pixel(0, rgb);
+        assert_eq!(bytes(&mixed, 5), old_bytes(rgb, "GRBWW", &[3000, 6500], false));
 
         let mut fixture = Channel::color("c", ColorMode::Leds(PixelFormat::rgbw(3000)));
         fixture.set_color(rgb);

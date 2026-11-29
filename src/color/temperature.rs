@@ -188,11 +188,16 @@ pub fn rgb_to_rgbw(color: Rgb, temperature_kelvin: u16) -> Rgbw {
 
 /// What a set of white LEDs makes of a colour: the RGB that is left and one
 /// level per white, in the order of the temperatures given.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WhiteSplit {
     pub rgb: Rgb,
-    pub levels: Vec<f32>,
+    /// Only the first `temperatures.len()` are meaningful. A fixed array,
+    /// because this runs per pixel on the engine thread and must not allocate.
+    pub levels: [f32; MAX_WHITES],
 }
+
+/// The most white LEDs one layout can have.
+pub const MAX_WHITES: usize = 8;
 
 /// Share a colour out to several white LEDs. Whites of the same temperature
 /// get the same level and are taken out of the colour once, so a single white
@@ -204,25 +209,27 @@ pub struct WhiteSplit {
 /// fixture sends); a fixture that adds white on top keeps the original RGB and
 /// only uses the levels.
 pub fn split_whites(color: Rgb, temperatures: &[u16]) -> WhiteSplit {
-    let mut levels = vec![0.0; temperatures.len()];
+    let temperatures = &temperatures[..temperatures.len().min(MAX_WHITES)];
+    let mut levels = [0.0; MAX_WHITES];
+    let mut done = [false; MAX_WHITES];
     let mut left = color;
-    let mut done: Vec<u16> = Vec::new();
     loop {
         let best = temperatures
             .iter()
-            .filter(|t| !done.contains(t))
-            .map(|&t| (t, rgb_to_rgbw(left, t)))
+            .zip(&done)
+            .filter(|(_, d)| !**d)
+            .map(|(&t, _)| (t, rgb_to_rgbw(left, t)))
             // `max_by` keeps the last of equal ones; the first should win.
             .fold(None::<(u16, Rgbw)>, |best, cand| match best {
                 Some(b) if b.1.w >= cand.1.w => Some(b),
                 _ => Some(cand),
             });
         let Some((t, split)) = best else { break };
-        for (level, _) in levels.iter_mut().zip(temperatures).filter(|(_, tt)| **tt == t) {
+        for ((level, d), _) in levels.iter_mut().zip(&mut done).zip(temperatures).filter(|(_, tt)| **tt == t) {
             *level = split.w;
+            *d = true;
         }
         left = Rgb::new(split.r, split.g, split.b);
-        done.push(t);
     }
     WhiteSplit { rgb: left, levels }
 }
@@ -281,7 +288,7 @@ mod tests {
         let c = Rgb::new(0.8, 0.5, 0.3);
         let one = rgb_to_rgbw(c, 3000);
         let s = split_whites(c, &[3000]);
-        assert_eq!(s.levels, vec![one.w]);
+        assert_eq!(s.levels[0], one.w);
         assert_eq!(s.rgb, Rgb::new(one.r, one.g, one.b));
     }
 
@@ -290,7 +297,7 @@ mod tests {
         let c = Rgb::new(0.8, 0.5, 0.3);
         let one = split_whites(c, &[4000]);
         let two = split_whites(c, &[4000, 4000]);
-        assert_eq!(two.levels, vec![one.levels[0]; 2]);
+        assert_eq!(two.levels[..2], [one.levels[0]; 2]);
         assert_eq!(two.rgb, one.rgb);
     }
 
@@ -316,6 +323,6 @@ mod tests {
     #[test]
     fn no_whites_leave_the_colour_alone() {
         let c = Rgb::new(0.2, 0.4, 0.6);
-        assert_eq!(split_whites(c, &[]), WhiteSplit { rgb: c, levels: vec![] });
+        assert_eq!(split_whites(c, &[]), WhiteSplit { rgb: c, levels: [0.0; MAX_WHITES] });
     }
 }
