@@ -158,6 +158,25 @@ mod tests {
     }
 
     #[test]
+    fn the_root_stacks_white_reaches_a_separate_white_fixture_and_a_childs_does_not() {
+        use crate::engine::types::{ParamValue, ProcessNode};
+        use crate::objects::channel::WhiteMode;
+        let mut f = Fixture::new(1, "strip");
+        f.add_channel(Channel::led_strip("px", 2, PixelFormat::rgbw(3000).with_white(WhiteMode::Separate)));
+        let store = Arc::new(Mutex::new(ObjectStore { objects: vec![Object::new(1, "o", &f, DmxAddress::default())] }));
+        let hub = EffectHub::new();
+        let (mut master, mut colour, mut base, _direct) = tree(&store, &hub);
+        master.set_param(0, ParamValue::Float(0.5));
+        colour.set_param(0, ParamValue::Float(1.0));
+
+        run(&mut [&mut master, &mut colour, &mut base], &hub, &store, 8);
+        let mut buf = [0u8; 512];
+        store.lock().objects[0].write_dmx(&mut buf);
+        // Full white fill: RGB as it is, the white byte is the stack's level.
+        assert_eq!(buf[..8], [255, 255, 255, 128, 255, 255, 255, 128]);
+    }
+
+    #[test]
     fn muting_a_layer_removes_it_from_the_image() {
         let (hub, store) = (EffectHub::new(), store_with_strips(&[4]));
         let mut stack = EffectStackProcessNode::new(NodeId(1), hub.clone(), store.clone());
@@ -256,6 +275,7 @@ mod tests {
             parent: parent.into(),
             blend: BlendMode::Override,
             amount: 1.0,
+            white: 0.0,
             geometry: geometry.clone(),
             buf: solid(c),
         };
@@ -362,6 +382,7 @@ mod tests {
                     parent: "Master".into(),
                     blend: BlendMode::Override,
                     amount: 1.0,
+                    white: 0.0,
                     buf: geometry.targets.iter().map(|t| vec![Pixel { color: *c, alpha: 1.0 }; t.count]).collect(),
                     geometry: geometry.clone(),
                 },

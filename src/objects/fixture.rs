@@ -73,7 +73,7 @@ mod tests {
     fn dmx_footprint() {
         let mut f = Fixture::new(1, "Par");
         f.add_channel(Channel::dimmer("Dimmer"));
-        f.add_channel(Channel::color("Color", ColorMode::Rgb));
+        f.add_channel(Channel::color("Color", ColorMode::rgb()));
         f.add_channel(Channel::pan_tilt("Pan/Tilt", false));
         assert_eq!(f.dmx_footprint(), 6);
     }
@@ -82,7 +82,7 @@ mod tests {
     fn channel_lookup() {
         let mut f = Fixture::new(1, "Par");
         f.add_channel(Channel::dimmer("Dimmer"));
-        f.add_channel(Channel::color("Color", ColorMode::Rgb));
+        f.add_channel(Channel::color("Color", ColorMode::rgb()));
         assert!(f.channels.iter().any(|c| c.name == "Dimmer"));
         assert!(f.channels.iter().any(|c| c.name == "Color"));
         assert!(!f.channels.iter().any(|c| c.name == "Nonexistent"));

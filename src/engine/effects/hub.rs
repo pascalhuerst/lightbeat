@@ -31,6 +31,9 @@ pub struct StackEntry {
     /// How a root blends over the other roots on the same objects.
     pub blend: BlendMode,
     pub amount: f32,
+    /// The level a fixture with a separate white gives its whites; only a
+    /// root's counts.
+    pub white: f32,
     pub geometry: Arc<Geometry>,
     pub buf: LayerBuffer,
 }
@@ -74,11 +77,15 @@ impl EffectHub {
 
         // Accumulate per object, so two stacks on overlapping groups blend.
         let mut canvas: HashMap<u32, Vec<Rgb>> = HashMap::new();
+        // Of two roots on one object the one made later decides, as it does
+        // for the colour.
+        let mut whites: HashMap<u32, f32> = HashMap::new();
         for (_, stack) in order {
             if !stack.geometry.fits(&stack.buf) {
                 continue;
             }
             for (target, pixels) in stack.geometry.targets.iter().zip(&stack.buf) {
+                whites.insert(target.spec.object_id(), stack.white);
                 let acc = canvas
                     .entry(target.spec.object_id())
                     .or_insert_with(|| vec![Rgb::BLACK; target.count]);
@@ -106,10 +113,11 @@ impl EffectHub {
         let mut lit_now = HashSet::new();
         for (object_id, pixels) in &canvas {
             lit_now.insert(*object_id);
-            write_object(&mut store.objects, *object_id, pixels, kinds.get(object_id).copied().unwrap_or(true));
+            let white = whites.get(object_id).copied().unwrap_or(0.0);
+            write_object(&mut store.objects, *object_id, pixels, white, kinds.get(object_id).copied().unwrap_or(true));
         }
         for object_id in hub.lit.iter().filter(|id| !lit_now.contains(id)) {
-            write_object(&mut store.objects, *object_id, &[Rgb::BLACK], true);
+            write_object(&mut store.objects, *object_id, &[Rgb::BLACK], 0.0, true);
         }
         drop(store);
         drop(hub);
@@ -117,18 +125,19 @@ impl EffectHub {
     }
 }
 
-fn write_object(objects: &mut [crate::objects::object::Object], id: u32, pixels: &[Rgb], is_strip: bool) {
+fn write_object(objects: &mut [crate::objects::object::Object], id: u32, pixels: &[Rgb], white: f32, is_strip: bool) {
     let Some(obj) = objects.iter_mut().find(|o| o.id == id) else { return };
     if is_strip {
         if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::LedStrip { .. })) {
-            let n = ch.pixel_count();
+            ch.white_level = white;
             // A blacked-out strip gets a single black pixel; spread it.
-            for i in 0..n {
+            for i in 0..ch.pixel_count() {
                 let c = pixels.get(i).or(pixels.first()).copied().unwrap_or(Rgb::BLACK);
                 ch.set_pixel(i, c.clamped());
             }
         }
     } else if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::Color { .. })) {
+        ch.white_level = white;
         ch.set_color(pixels.first().copied().unwrap_or(Rgb::BLACK).clamped());
     }
 }

@@ -340,14 +340,36 @@ import; the project only when saved.
 - See Color to Components / Components to Color as the canonical example. Scope was the original
   inspiration but only auto-detects on the input side.
 
-### LED strips
-- `ChannelKind::LedStrip { count, format: PixelFormat }`. `PixelFormat` is
-  `{ channels: Vec<PixelChannel> }` where each `PixelChannel` is `Red`,
-  `Green`, `Blue`, or `White { temperature_k }`. Presets: `PixelFormat::rgb()`,
-  `grb()`, `rgbw(temp)`, `grbw(temp)`, `grbww(t1, t2)`. White channels are
-  computed via `rgb_to_rgbw(rgb, temperature_k)` per channel.
-- The fixture editor lets you set pixel count (auto-resizes the value
-  buffer) and pick format from a preset dropdown + per-W-temperature pickers.
+### LED layouts: colour channels and LED strips
+- One description for both: `PixelFormat { channels: Vec<PixelChannel>, white: WhiteMode }`.
+  `ChannelKind::LedStrip { count, format }` uses it for every pixel and
+  `ColorMode::Leds(PixelFormat)` for a single-colour fixture (`Cmy` and `Hs`
+  are the other colour modes). A layout is any sequence of 1-8 of `Red`,
+  `Green`, `Blue`, `White { temperature_k }` (repeats and gaps allowed: a lamp
+  with only W W is legal; a missing letter is simply not written). Presets:
+  `PixelFormat::rgb()`, `grb()`, `rgbw(t)`, `grbw(t)`, `grbww(t1, t2)`,
+  `rgbww(warm, cold)`. `PixelFormat::encode` turns one colour into the bytes of
+  one pixel for both kinds; `from_letters` is the parser behind the editor's
+  "GRBWW" text field (a W keeps the temperature of the W at its place).
+- `WhiteMode` says what the Ws do. `Blend`: the whites take over the part of
+  the colour they make and R, G, B are reduced by it (`rgb_to_rgbw` for one
+  white). `Add`: R, G, B unchanged, white on top. `Separate`: R, G, B unchanged
+  and every W gets the fixture's own white level. Several whites go through
+  `color::temperature::split_whites`: equal temperatures share a level and are
+  subtracted once, different ones greedily (the one that takes most first).
+- The separate level is the **White** param of the Effect Stack (param 0, a
+  normal param: promote, snapshot, pin to the Desk). Only a root stack's value
+  counts (`StackEntry::white`, written by `EffectHub::flatten` into
+  `Channel::white_level`, which is `#[serde(skip)]` live state; of two roots on
+  one object the later one wins). Objects keep it through
+  `Object::sync_with_fixture`.
+- Fixture editor (`widgets/fixture_list.rs`, `show_layout`): letters field,
+  Preset menu, one Kelvin drag per W, and a "White" mode dropdown when the
+  layout has a W.
+- The setup file has schema version 2 (`migrate/setup.rs`): old "Rgb" and
+  "Rgbw" colour channels became `Leds` layouts with `Blend`, and every strip
+  format got `"white": "Add"`. The new field has no serde default; the step is
+  what makes old files valid.
 
 ### DMX monitor
 - Has a separate **interface** dropdown and **universe** number picker.
