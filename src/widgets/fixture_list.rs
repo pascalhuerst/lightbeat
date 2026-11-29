@@ -1,6 +1,6 @@
 use egui::{self, Ui};
 
-use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel, PixelFormat};
+use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel, PixelFormat, WhiteMode};
 use crate::objects::fixture::Fixture;
 use crate::theme;
 use crate::widgets::setup_ui::{self, ItemHeader, Move};
@@ -66,7 +66,7 @@ impl FixtureManager {
             self.next_id += 1;
             let mut fixture = Fixture::new(id, format!("Template {}", id));
             fixture.add_channel(Channel::dimmer("Dimmer"));
-            fixture.add_channel(Channel::color("Color", ColorMode::Rgb));
+            fixture.add_channel(Channel::color("Color", ColorMode::rgb()));
             self.fixtures.push(fixture);
         }
     }
@@ -85,8 +85,7 @@ impl FixtureManager {
 /// Every kind a channel can have, with the base name a new one gets.
 const NEW_CHANNEL_KINDS: &[(&str, &str)] = &[
     ("Dimmer", "Dimmer"),
-    ("RGB color", "Color"),
-    ("RGBW color", "Color"),
+    ("Color (RGB, RGBW, ...)", "Color"),
     ("CMY color", "Color"),
     ("Hue and saturation", "Color"),
     ("Pan/tilt", "PanTilt"),
@@ -99,13 +98,12 @@ fn new_channel(kind_index: usize, number: usize) -> Channel {
     let name = format!("{} {}", NEW_CHANNEL_KINDS[kind_index].1, number);
     match kind_index {
         0 => Channel::dimmer(&name),
-        1 => Channel::color(&name, ColorMode::Rgb),
-        2 => Channel::color(&name, ColorMode::Rgbw { white_temperature: 6500 }),
-        3 => Channel::color(&name, ColorMode::Cmy),
-        4 => Channel::color(&name, ColorMode::Hs),
-        5 => Channel::pan_tilt(&name, false),
-        6 => Channel::pan_tilt(&name, true),
-        7 => Channel { name, kind: ChannelKind::Raw { count: 1 }, offset: 0, values: vec![0.0] },
+        1 => Channel::color(&name, ColorMode::rgb()),
+        2 => Channel::color(&name, ColorMode::Cmy),
+        3 => Channel::color(&name, ColorMode::Hs),
+        4 => Channel::pan_tilt(&name, false),
+        5 => Channel::pan_tilt(&name, true),
+        6 => Channel { name, kind: ChannelKind::Raw { count: 1 }, offset: 0, values: vec![0.0], white_level: 0.0 },
         _ => Channel::led_strip(&name, 60, PixelFormat::rgb()),
     }
 }
@@ -139,7 +137,7 @@ fn show_channels(ui: &mut Ui, fixture: &mut Fixture) {
                 ui.add(egui::TextEdit::singleline(&mut ch.name).desired_width(110.0));
                 ui.colored_label(theme::TEXT_DIM, kind_label(&ch.kind));
                 match &mut ch.kind {
-                    ChannelKind::LedStrip { count, format } => {
+                    ChannelKind::LedStrip { count, .. } => {
                         let mut c = *count as i32;
                         if ui.add(egui::DragValue::new(&mut c).range(1..=512).prefix("LEDs ")).changed() {
                             *count = c.max(1) as usize;
@@ -147,39 +145,6 @@ fn show_channels(ui: &mut Ui, fixture: &mut Fixture) {
                             channels_changed = true;
                         }
 
-                        egui::ComboBox::from_id_salt("strip_fmt")
-                            .selected_text(format.label())
-                            .show_ui(ui, |ui| {
-                                let presets = [
-                                    ("RGB",    PixelFormat::rgb()),
-                                    ("GRB",    PixelFormat::grb()),
-                                    ("RGBW",   PixelFormat::rgbw(6500)),
-                                    ("GRBW",   PixelFormat::grbw(6500)),
-                                    ("GRBWW",  PixelFormat::grbww(3000, 3000)),
-                                ];
-                                for (label, preset) in presets {
-                                    if ui.selectable_label(false, label).clicked() {
-                                        *format = preset;
-                                        channels_changed = true;
-                                    }
-                                }
-                            });
-
-                        let mut w_index = 0;
-                        for ch_kind in format.channels.iter_mut() {
-                            if let PixelChannel::White { temperature_k } = ch_kind {
-                                w_index += 1;
-                                let mut t = *temperature_k as i32;
-                                if ui.add(
-                                    setup_ui::unit_drag(&mut t, setup_ui::Unit::Kelvin)
-                                        .range(2000..=10000)
-                                        .prefix(format!("W{} ", w_index))
-                                ).changed() {
-                                    *temperature_k = t.clamp(2000, 10000) as u16;
-                                    channels_changed = true;
-                                }
-                            }
-                        }
                     }
                     ChannelKind::Raw { count } => {
                         let mut c = *count as i32;
@@ -197,6 +162,19 @@ fn show_channels(ui: &mut Ui, fixture: &mut Fixture) {
                     }
                 });
             });
+            let format = match &mut ch.kind {
+                ChannelKind::LedStrip { format, .. } => Some(format),
+                ChannelKind::Color { mode: ColorMode::Leds(format) } => Some(format),
+                _ => None,
+            };
+            if let Some(format) = format {
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    if show_layout(ui, i, format) {
+                        channels_changed = true;
+                    }
+                });
+            }
         });
     }
     if channels_changed {
@@ -216,19 +194,97 @@ fn show_channels(ui: &mut Ui, fixture: &mut Fixture) {
     }
 }
 
-fn kind_label(kind: &ChannelKind) -> &'static str {
+fn kind_label(kind: &ChannelKind) -> String {
     match kind {
-        ChannelKind::Dimmer => "Dimmer",
+        ChannelKind::Dimmer => "Dimmer".into(),
         ChannelKind::Color { mode } => match mode {
-            ColorMode::Rgb => "RGB",
-            ColorMode::Rgbw { .. } => "RGBW",
-            ColorMode::Cmy => "CMY",
-            ColorMode::Hs => "H/S",
+            ColorMode::Leds(format) => format.label(),
+            ColorMode::Cmy => "CMY".into(),
+            ColorMode::Hs => "H/S".into(),
         },
-        ChannelKind::PanTilt { fine } => if *fine { "Pan/tilt 16 bit" } else { "Pan/tilt" },
-        ChannelKind::Raw { .. } => "Raw",
-        ChannelKind::LedStrip { .. } => "LED strip",
+        ChannelKind::PanTilt { fine } => if *fine { "Pan/tilt 16 bit" } else { "Pan/tilt" }.into(),
+        ChannelKind::Raw { .. } => "Raw".into(),
+        ChannelKind::LedStrip { .. } => "LED strip".into(),
     }
+}
+
+/// The layouts people ask for most.
+fn layout_presets() -> [(&'static str, PixelFormat); 6] {
+    [
+        ("RGB", PixelFormat::rgb()),
+        ("GRB", PixelFormat::grb()),
+        ("RGBW", PixelFormat::rgbw(6500)),
+        ("GRBW", PixelFormat::grbw(6500)),
+        ("GRBWW", PixelFormat::grbww(3000, 6500)),
+        ("RGBWW (warm + cold)", PixelFormat::rgbww(3000, 6500)),
+    ]
+}
+
+fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 3] {
+    [
+        (WhiteMode::Blend, "Blend with colour", "The white LEDs take over the part of the colour they can make and red, green and blue are reduced by it. The colour stays right."),
+        (WhiteMode::Add, "Add on top", "Red, green and blue go out as they are and white is added on top: brighter, less saturated."),
+        (WhiteMode::Separate, "Separate level", "White is not made from the colour. Its level comes from the White setting of the Effect Stack that writes this fixture."),
+    ]
+}
+
+/// The row that describes how the LEDs of a pixel are ordered: the letters,
+/// presets, one temperature per W and what the whites do. True when the
+/// layout changed.
+fn show_layout(ui: &mut Ui, index: usize, format: &mut PixelFormat) -> bool {
+    let mut changed = false;
+
+    // While the field has focus its text is kept apart, so that an empty
+    // field (not a layout) can be typed through on the way to another one.
+    let text_id = ui.id().with(("layout_text", index));
+    let focused = ui.memory(|m| m.has_focus(text_id));
+    let mut text = if focused {
+        ui.data_mut(|d| d.get_temp::<String>(text_id)).unwrap_or_else(|| format.label())
+    } else {
+        format.label()
+    };
+    let response = ui.add(egui::TextEdit::singleline(&mut text).id(text_id).desired_width(70.0).char_limit(32))
+        .on_hover_text("The order of the LEDs, as letters: R, G, B and W (up to 8)");
+    if response.changed() {
+        let parsed = PixelFormat::from_letters(&text, &format.channels);
+        text = parsed.iter().map(|c| c.label()).collect();
+        if !parsed.is_empty() && parsed != format.channels {
+            format.channels = parsed;
+            changed = true;
+        }
+        ui.data_mut(|d| d.insert_temp(text_id, text));
+    }
+
+    egui::ComboBox::from_id_salt(("layout_preset", index))
+        .selected_text("Preset")
+        .show_ui(ui, |ui| {
+            for (label, preset) in layout_presets() {
+                if ui.selectable_label(false, label).clicked() {
+                    format.channels = preset.channels;
+                    ui.data_mut(|d| d.remove::<String>(text_id));
+                    changed = true;
+                }
+            }
+        });
+
+    let mut n = 0;
+    for ch in format.channels.iter_mut() {
+        if let PixelChannel::White { temperature_k } = ch {
+            n += 1;
+            let mut t = i32::from(*temperature_k);
+            if ui.add(setup_ui::unit_drag(&mut t, setup_ui::Unit::Kelvin).range(2000..=10000).prefix(format!("W{n} "))).changed() {
+                *temperature_k = t.clamp(2000, 10000) as u16;
+                changed = true;
+            }
+        }
+    }
+
+    if format.has_white()
+        && setup_ui::choice_combo(ui, ("layout_white", index), "White", &mut format.white, &white_mode_options())
+    {
+        changed = true;
+    }
+    changed
 }
 
 #[cfg(test)]
@@ -238,7 +294,7 @@ mod tests {
     fn sample() -> Fixture {
         let mut f = Fixture::new(1, "Par");
         f.add_channel(Channel::dimmer("Dimmer"));
-        f.add_channel(Channel::color("Color", ColorMode::Rgb));
+        f.add_channel(Channel::color("Color", ColorMode::rgb()));
         f.add_channel(Channel::pan_tilt("Pan", false));
         f
     }
@@ -274,7 +330,29 @@ mod tests {
             f.add_channel(new_channel(k, n));
         }
         assert_eq!(f.channels.len(), NEW_CHANNEL_KINDS.len());
-        assert_eq!(f.dmx_footprint(), 1 + 3 + 4 + 3 + 2 + 2 + 4 + 1 + 180);
+        assert_eq!(f.dmx_footprint(), 1 + 3 + 3 + 2 + 2 + 4 + 1 + 180);
+    }
+
+    #[test]
+    fn a_colour_channel_is_named_by_its_layout_and_a_changed_layout_moves_the_next_offsets() {
+        let mut f = sample();
+        assert_eq!(kind_label(&f.channels[1].kind), "RGB");
+        assert_eq!(offsets(&f), [0, 1, 4]);
+        f.channels[1].kind = ChannelKind::Color { mode: ColorMode::Leds(PixelFormat::grbww(3000, 6500)) };
+        f.recalc_offsets();
+        assert_eq!(kind_label(&f.channels[1].kind), "GRBWW");
+        assert_eq!(offsets(&f), [0, 1, 6]);
+        assert_eq!(f.dmx_footprint(), 8);
+    }
+
+    #[test]
+    fn presets_and_typed_layouts_agree() {
+        for (label, preset) in layout_presets() {
+            if !label.contains(' ') {
+                assert_eq!(preset.label(), label);
+            }
+            assert_eq!(PixelFormat::from_letters(&preset.label(), &preset.channels), preset.channels);
+        }
     }
 
     #[test]

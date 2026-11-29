@@ -266,7 +266,7 @@ impl NodeWidget for EffectStackWidget {
     node_identity!("Effect Stack");
     fn title(&self) -> &str { &self.config.name }
     fn description(&self) -> &'static str {
-        "Blends the effects and stacks sent to it, bottom to top. A stack that is sent to no other stack writes the result to its groups; the others blend into the stack they are sent to."
+        "Blends the effects and stacks sent to it, bottom to top. A stack that is sent to no other stack writes the result to its groups; the others blend into the stack they are sent to. Its White setting is the level of fixtures set to a separate white, and only a stack that writes to groups uses it."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> {
@@ -536,6 +536,11 @@ impl NodeWidget for EffectStackWidget {
                 );
             }
 
+            ui.colored_label(
+                theme::TEXT_DIM,
+                "White (above) is the level of the white LEDs of fixtures set to \"Separate level\" in their template.",
+            );
+
             ui.add_space(4.0);
             setup_ui::section(ui, "Groups");
             let groups: Vec<(u32, String)> =
@@ -553,7 +558,7 @@ impl NodeWidget for EffectStackWidget {
                 }
             }
         } else {
-            ui.colored_label(theme::TEXT_DIM, format!("Writes to the groups of {}.", self.config.parent));
+            ui.colored_label(theme::TEXT_DIM, format!("Writes to the groups of {}. Its White setting is ignored: the root's counts.", self.config.parent));
             self.links.show(ui, "Sent to");
         }
 

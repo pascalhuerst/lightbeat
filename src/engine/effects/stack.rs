@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::color::BlendMode;
+use crate::engine::param_spec::FloatParam;
 use crate::dmx_io::SharedObjectStore;
 use crate::engine::types::*;
 
@@ -17,6 +18,9 @@ use super::{EffectHub, Geometry, LayerBuffer, RenderGate, TargetSpec, layer_leve
 fn one() -> f32 {
     1.0
 }
+
+/// The level every white LED of a fixture in "Separate level" mode gets.
+const WHITE: FloatParam = FloatParam::new("White", 0.0, 1.0, 0.01, "").clamped();
 
 /// How the stack treats one of its effects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -188,6 +192,7 @@ pub struct EffectStackProcessNode {
     config: StackConfig,
     inputs: Vec<PortDef>,
     amount: f32,
+    white: f32,
     amount_wired: bool,
     scene_in: f32,
     fade_in: f32,
@@ -224,6 +229,7 @@ impl EffectStackProcessNode {
                 PortDef::new("fade", PortType::Phase),
             ],
             amount: 1.0,
+            white: 0.0,
             amount_wired: false,
             scene_in: 0.0,
             fade_in: 0.0,
@@ -420,6 +426,14 @@ impl ProcessNode for EffectStackProcessNode {
     fn inputs(&self) -> &[PortDef] { &self.inputs }
     fn outputs(&self) -> &[PortDef] { &[] }
 
+    fn params(&self) -> Vec<ParamDef> { vec![WHITE.def(self.white)] }
+
+    fn set_param(&mut self, index: usize, value: ParamValue) {
+        if index == 0 {
+            self.white = WHITE.apply(&value);
+        }
+    }
+
     fn write_input(&mut self, channel: usize, value: f32) {
         match channel {
             0 => self.amount = value.clamp(0.0, 1.0),
@@ -529,6 +543,7 @@ impl ProcessNode for EffectStackProcessNode {
                 entry.parent.clone_from(&self.config.parent);
                 entry.blend = self.config.blend;
                 entry.amount = amount;
+                entry.white = self.white;
                 entry.geometry = geometry;
                 entry.buf.clone_from(&self.composed);
             }
@@ -540,6 +555,7 @@ impl ProcessNode for EffectStackProcessNode {
                         parent: self.config.parent.clone(),
                         blend: self.config.blend,
                         amount,
+                        white: self.white,
                         geometry,
                         buf: self.composed.clone(),
                     },

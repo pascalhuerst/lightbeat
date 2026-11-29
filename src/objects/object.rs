@@ -66,6 +66,7 @@ impl Object {
             let mut ch = tpl.clone();
             if let Some(prev) = old.iter().find(|c| c.name == tpl.name && c.values.len() == tpl.values.len()) {
                 ch.values = prev.values.clone();
+                ch.white_level = prev.white_level;
             }
             ch
         }).collect();
@@ -90,7 +91,7 @@ mod tests {
     fn test_fixture() -> Fixture {
         let mut f = Fixture::new(1, "Par");
         f.add_channel(Channel::dimmer("Dimmer"));
-        f.add_channel(Channel::color("Color", ColorMode::Rgb));
+        f.add_channel(Channel::color("Color", ColorMode::rgb()));
         f.add_channel(Channel::pan_tilt("Pan/Tilt", false));
         f
     }

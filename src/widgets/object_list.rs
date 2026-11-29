@@ -248,7 +248,7 @@ mod tests {
 
     fn template() -> Fixture {
         let mut f = Fixture::new(1, "Par");
-        f.add_channel(Channel::color("Color", ColorMode::Rgb));
+        f.add_channel(Channel::color("Color", ColorMode::rgb()));
         f
     }
 
