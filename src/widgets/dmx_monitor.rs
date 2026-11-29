@@ -1,6 +1,12 @@
 use egui::{self, Color32, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 
-use crate::dmx_io::{SharedDmxState, UniverseKey};
+use std::collections::HashMap;
+
+use crate::color::Rgb;
+use crate::color::convert::cmy_to_rgb;
+use crate::dmx_io::{SharedDmxState, SharedObjectStore, UniverseKey};
+use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel};
+use crate::objects::object::Object;
 use crate::theme;
 use crate::widgets::setup_ui::{self, Status};
 use crate::widgets::fader::{self, Orientation};
@@ -15,9 +21,20 @@ const LABEL_COLOR: Color32 = theme::DMX_LABEL;
 const VALUE_COLOR: Color32 = theme::DMX_VALUE;
 const OVERRIDE_COLOR: Color32 = theme::DMX_OVERRIDE;
 
+/// What the monitor lists: the 512 channels of one universe, or the objects
+/// of the setup with the bytes each of them sends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Channels,
+    Fixtures,
+}
+
 pub struct DmxMonitor {
     hovered_channel: Option<usize>,
     selected_key: Option<UniverseKey>,
+    view: View,
+    /// The pixel whose bytes are shown, per strip (object id, channel index).
+    strip_pixel: HashMap<(u32, usize), usize>,
 }
 
 impl DmxMonitor {
@@ -25,10 +42,32 @@ impl DmxMonitor {
         Self {
             hovered_channel: None,
             selected_key: None,
+            view: View::Channels,
+            strip_pixel: HashMap::new(),
         }
     }
 
     pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        shared: &SharedDmxState,
+        objects: &SharedObjectStore,
+        interface_names: &[(u32, String)],
+    ) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.view, View::Channels, "Channels")
+                .on_hover_text("The 512 channels of one universe");
+            ui.selectable_value(&mut self.view, View::Fixtures, "Fixtures")
+                .on_hover_text("Every object with the values it sends");
+        });
+        ui.separator();
+        match self.view {
+            View::Channels => self.show_channels(ui, shared, interface_names),
+            View::Fixtures => self.show_fixtures(ui, shared, objects, interface_names),
+        }
+    }
+
+    fn show_channels(
         &mut self,
         ui: &mut Ui,
         shared: &SharedDmxState,
@@ -172,37 +211,7 @@ impl DmxMonitor {
                             let cell_top_left = origin + Vec2::new(col as f32 * cell_w, row as f32 * cell_h);
                             let cell_rect = Rect::from_min_size(cell_top_left, cell_size);
 
-                            if response.double_clicked() {
-                                let mut state = shared.lock();
-                                if let Some(uni) = state.universes.get_mut(key) {
-                                    uni.overrides.clear(ch);
-                                }
-                            } else if response.dragged() {
-                                if shift {
-                                    let delta = response.drag_delta().y;
-                                    let norm_delta = -delta / cell_h.max(1.0) * 0.1;
-                                    let mut state = shared.lock();
-                                    if let Some(uni) = state.universes.get_mut(key) {
-                                        let cur = uni.overrides.values[ch] as f32 / 255.0;
-                                        let new_v = (cur + norm_delta).clamp(0.0, 1.0);
-                                        uni.overrides.set(ch, (new_v * 255.0).round() as u8);
-                                    }
-                                } else {
-                                    let norm = fader::value_from_pos(pos, cell_rect, Orientation::Vertical);
-                                    let value = (norm * 255.0).round() as u8;
-                                    let mut state = shared.lock();
-                                    if let Some(uni) = state.universes.get_mut(key) {
-                                        uni.overrides.set(ch, value);
-                                    }
-                                }
-                            } else if response.clicked() && shift {
-                                let norm = fader::value_from_pos(pos, cell_rect, Orientation::Vertical);
-                                let value = (norm * 255.0).round() as u8;
-                                let mut state = shared.lock();
-                                if let Some(uni) = state.universes.get_mut(key) {
-                                    uni.overrides.set(ch, value);
-                                }
-                            }
+                            override_gesture(&response, pos, cell_rect, shift, shared, *key, ch);
                         }
                     }
                 }
@@ -270,5 +279,352 @@ impl DmxMonitor {
                 );
             }
         }
+    }
+}
+
+/// The override gestures of a channel cell, the same in both views: drag sets
+/// the value by height, Shift+drag moves it in fine steps, double-click hands
+/// the channel back. The caller decides whether Ctrl is held.
+fn override_gesture(
+    response: &egui::Response,
+    pos: egui::Pos2,
+    cell_rect: Rect,
+    shift: bool,
+    shared: &SharedDmxState,
+    key: UniverseKey,
+    ch: usize,
+) {
+    let mut state = shared.lock();
+    let Some(uni) = state.universes.get_mut(&key) else { return };
+    if response.double_clicked() {
+        uni.overrides.clear(ch);
+    } else if response.dragged() && shift {
+        let step = -response.drag_delta().y / cell_rect.height().max(1.0) * 0.1;
+        let cur = uni.overrides.values[ch] as f32 / 255.0;
+        uni.overrides.set(ch, ((cur + step).clamp(0.0, 1.0) * 255.0).round() as u8);
+    } else if response.dragged() || (response.clicked() && shift) {
+        let norm = fader::value_from_pos(pos, cell_rect, Orientation::Vertical);
+        uni.overrides.set(ch, (norm * 255.0).round() as u8);
+    }
+}
+
+const BYTE_CELL: Vec2 = Vec2::new(34.0, 46.0);
+const SWATCH: Vec2 = Vec2::new(30.0, 46.0);
+const NAME_WIDTH: f32 = 120.0;
+
+/// What one universe sends right now and which of its channels are overridden.
+struct Sent {
+    channels: [u8; 512],
+    overridden: [bool; 512],
+}
+
+/// The universe an object sends to: where overrides go and what it sends.
+#[derive(Clone, Copy)]
+struct Universe<'a> {
+    shared: &'a SharedDmxState,
+    key: UniverseKey,
+    sent: &'a Sent,
+}
+
+fn to_color32(rgb: Rgb) -> Color32 {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgb(byte(rgb.r), byte(rgb.g), byte(rgb.b))
+}
+
+fn swatch(ui: &mut Ui, color: Rgb, hover: &str) {
+    let (rect, response) = ui.allocate_exact_size(SWATCH, Sense::hover());
+    ui.painter().rect_filled(rect, 2.0, to_color32(color));
+    ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0_f32, CELL_BORDER), StrokeKind::Inside);
+    response.on_hover_text(hover);
+}
+
+/// The name of every DMX byte of a channel that is not a strip, in the order
+/// they are sent, with a longer text for the hover.
+fn byte_labels(kind: &ChannelKind) -> Vec<(String, String)> {
+    let plain = |names: &[&str]| names.iter().map(|n| (n.to_string(), n.to_string())).collect();
+    match kind {
+        ChannelKind::Dimmer => plain(&["Dim"]),
+        ChannelKind::Color { mode: ColorMode::Leds(format) } => led_labels(&format.channels),
+        ChannelKind::Color { mode: ColorMode::Cmy } => plain(&["C", "M", "Y"]),
+        ChannelKind::Color { mode: ColorMode::Hs } => plain(&["Hue", "Sat"]),
+        ChannelKind::PanTilt { fine: false } => plain(&["Pan", "Tilt"]),
+        ChannelKind::PanTilt { fine: true } => plain(&["Pan", "fine", "Tilt", "fine"]),
+        ChannelKind::Raw { count } => (1..=*count).map(|n| (n.to_string(), format!("Raw channel {n}"))).collect(),
+        ChannelKind::LedStrip { format, .. } => led_labels(&format.channels),
+    }
+}
+
+/// R, G, B and W, the whites numbered when a layout has more than one.
+fn led_labels(channels: &[PixelChannel]) -> Vec<(String, String)> {
+    let whites = channels.iter().filter(|c| matches!(c, PixelChannel::White { .. })).count();
+    let mut white = 0;
+    channels.iter().map(|c| match c {
+        PixelChannel::Red => ("R".to_string(), "Red".to_string()),
+        PixelChannel::Green => ("G".to_string(), "Green".to_string()),
+        PixelChannel::Blue => ("B".to_string(), "Blue".to_string()),
+        PixelChannel::White { temperature_k } => {
+            white += 1;
+            let short = if whites > 1 { format!("W{white}") } else { "W".to_string() };
+            (short, format!("White {temperature_k} K"))
+        }
+    }).collect()
+}
+
+/// The colour a channel was asked to show and the colour its bytes add up
+/// to; `None` for the second where bytes do not describe a colour (hue and
+/// saturation without a brightness).
+fn sent_color(mode: &ColorMode, bytes: &[u8]) -> Option<Rgb> {
+    let unit = |i: usize| bytes.get(i).copied().unwrap_or(0) as f32 / 255.0;
+    match mode {
+        ColorMode::Leds(format) => Some(format.decode(bytes)),
+        ColorMode::Cmy => Some(cmy_to_rgb(unit(0), unit(1), unit(2))),
+        ColorMode::Hs => None,
+    }
+}
+
+impl DmxMonitor {
+    fn show_fixtures(
+        &mut self,
+        ui: &mut Ui,
+        shared: &SharedDmxState,
+        objects: &SharedObjectStore,
+        interface_names: &[(u32, String)],
+    ) {
+        // Copies, so neither lock is held while drawing; the engine writes
+        // both about a thousand times a second.
+        let objects: Vec<Object> = objects.lock().objects.clone();
+        let sent: HashMap<UniverseKey, Sent> = shared.lock().universes.iter()
+            .map(|(key, uni)| (*key, Sent { channels: uni.channels, overridden: uni.overrides.active }))
+            .collect();
+
+        ui.horizontal(|ui| {
+            ui.colored_label(theme::TEXT_DIM, "Ctrl+drag a value to override, Ctrl+double-click to clear, Shift for fine steps");
+            if ui.small_button("Clear overrides").on_hover_text("Hand every channel of every universe back").clicked() {
+                for uni in shared.lock().universes.values_mut() {
+                    uni.overrides.clear_all();
+                }
+            }
+        });
+        ui.separator();
+
+        if objects.is_empty() {
+            setup_ui::empty_state(ui, "No objects yet. Add one in Setup, Objects.");
+            return;
+        }
+
+        let open = setup_ui::open_by_default(objects.len());
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for object in &objects {
+                let key = UniverseKey {
+                    interface_id: object.interface_id,
+                    net: object.address.net,
+                    subnet: object.address.subnet,
+                    universe: object.address.universe,
+                };
+                let interface = interface_names.iter().find(|(id, _)| *id == key.interface_id).map(|(_, name)| name.as_str());
+                let first = object.address.start_channel as usize;
+                let last = (first + object.dmx_footprint()).saturating_sub(1).min(CHANNEL_COUNT);
+                let title = format!(
+                    "{}    {} {}.{}.{} ch {}-{}",
+                    object.name,
+                    interface.unwrap_or(setup_ui::MISSING),
+                    key.net, key.subnet, key.universe,
+                    first, last,
+                );
+                egui::CollapsingHeader::new(title)
+                    .id_salt(("monitor_object", object.id))
+                    .default_open(open)
+                    .show(ui, |ui| {
+                        let Some(sent) = sent.get(&key) else {
+                            ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the object's interface is missing or switched off.");
+                            return;
+                        };
+                        for (index, channel) in object.channels.iter().enumerate() {
+                            ui.push_id(index, |ui| {
+                                self.show_channel(ui, &Universe { shared, key, sent }, object, index, channel);
+                            });
+                        }
+                    });
+            }
+        });
+    }
+
+    /// One channel of an object: its name, the colour asked for where it has
+    /// one, a cell per DMX byte and the colour those bytes add up to.
+    fn show_channel(&mut self, ui: &mut Ui, universe: &Universe, object: &Object, index: usize, channel: &Channel) {
+        let sent = universe.sent;
+        let start = object.address.base_offset() as usize + channel.offset as usize;
+        let labels = byte_labels(&channel.kind);
+
+        if let ChannelKind::LedStrip { count, format } = &channel.kind {
+            let bpp = format.bytes_per_pixel();
+            // Only the pixels that fit into the universe are sent.
+            let count = CHANNEL_COUNT.saturating_sub(start).checked_div(bpp).map_or(0, |fit| fit.min(*count));
+            ui.horizontal(|ui| {
+                ui.add_sized([NAME_WIDTH, 18.0], egui::Label::new(&channel.name).truncate());
+                ui.colored_label(theme::TEXT_DIM, format!("{} x {}", count, format.label()));
+            });
+            if count == 0 {
+                return;
+            }
+            let pixel = self.strip_pixel.entry((object.id, index)).or_insert(0);
+            *pixel = (*pixel).min(count - 1);
+
+            let width = ui.available_width().max(count as f32);
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::click_and_drag());
+            let step = rect.width() / count as f32;
+            let painter = ui.painter_at(rect);
+            let middle = rect.center().y;
+            for (px, wanted) in channel.values.chunks(3).take(count).enumerate() {
+                let left = rect.left() + px as f32 * step;
+                let bytes = &sent.channels[start + px * bpp..start + (px + 1) * bpp];
+                let wanted = Rgb::new(wanted[0], wanted.get(1).copied().unwrap_or(0.0), wanted.get(2).copied().unwrap_or(0.0));
+                painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(left, rect.top()), egui::pos2(left + step + 0.5, middle)),
+                    0.0, to_color32(wanted),
+                );
+                painter.rect_filled(
+                    Rect::from_min_max(egui::pos2(left, middle), egui::pos2(left + step + 0.5, rect.bottom())),
+                    0.0, to_color32(format.decode(bytes)),
+                );
+            }
+            if let Some(pos) = response.interact_pointer_pos() {
+                *pixel = (((pos.x - rect.left()) / step).floor().max(0.0) as usize).min(count - 1);
+            }
+            let marker = Rect::from_min_max(
+                egui::pos2(rect.left() + *pixel as f32 * step, rect.top()),
+                egui::pos2(rect.left() + (*pixel + 1) as f32 * step, rect.bottom()),
+            ).expand(1.0);
+            painter.rect_stroke(marker, 0.0, Stroke::new(1.5_f32, VALUE_COLOR), StrokeKind::Inside);
+            painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, CELL_BORDER), StrokeKind::Inside);
+            response.on_hover_text("Top: the colours asked for. Bottom: what the bytes sent add up to. Click a pixel to see its bytes.");
+
+            let px = *pixel;
+            let px_start = start + px * bpp;
+            ui.horizontal(|ui| {
+                let mut number = px + 1;
+                let drag = egui::DragValue::new(&mut number).range(1..=count).prefix("Pixel ");
+                if ui.add_sized([NAME_WIDTH, 20.0], drag).changed() {
+                    *pixel = number.clamp(1, count) - 1;
+                }
+                let wanted = channel.values.get(px * 3..px * 3 + 3).map(|v| Rgb::new(v[0], v[1], v[2])).unwrap_or(Rgb::new(0.0, 0.0, 0.0));
+                swatch(ui, wanted, "The colour asked for");
+                byte_cells(ui, universe, px_start, &labels);
+                swatch(ui, format.decode(&sent.channels[px_start..px_start + bpp]), "What the bytes sent add up to");
+            });
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            ui.add_sized([NAME_WIDTH, 18.0], egui::Label::new(&channel.name).truncate());
+            let end = (start + labels.len()).min(CHANNEL_COUNT);
+            if start >= end {
+                ui.colored_label(theme::SEM_WARNING, "Past the end of the universe");
+                return;
+            }
+            if let ChannelKind::Color { mode } = &channel.kind {
+                swatch(ui, channel.color_rgb(), "The colour asked for");
+                byte_cells(ui, universe, start, &labels);
+                if let Some(color) = sent_color(mode, &sent.channels[start..end]) {
+                    swatch(ui, color, "What the bytes sent add up to");
+                }
+            } else {
+                byte_cells(ui, universe, start, &labels);
+            }
+        });
+    }
+}
+
+/// A row of cells, one per DMX byte from `start` on: the name on top, a bar
+/// and the value. Cells past the end of the universe are left out.
+fn byte_cells(ui: &mut Ui, universe: &Universe, start: usize, labels: &[(String, String)]) {
+    let Universe { shared, key, sent } = *universe;
+    let ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+    let shift = ui.input(|i| i.modifiers.shift);
+    ui.spacing_mut().item_spacing.x = 2.0;
+    for (offset, (short, long)) in labels.iter().enumerate() {
+        let ch = start + offset;
+        if ch >= CHANNEL_COUNT {
+            break;
+        }
+        let value = sent.channels[ch];
+        let overridden = sent.overridden[ch];
+        let (rect, response) = ui.allocate_exact_size(BYTE_CELL, Sense::click_and_drag());
+        if ctrl && let Some(pos) = response.interact_pointer_pos() {
+            override_gesture(&response, pos, rect, shift, shared, key, ch);
+        }
+
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 1.0, if response.hovered() { theme::DMX_CELL_HOVER } else { CELL_BG });
+        let bar = (rect.height() - 2.0) * value as f32 / 255.0;
+        painter.rect_filled(
+            Rect::from_min_max(egui::pos2(rect.left() + 1.0, rect.bottom() - 1.0 - bar), egui::pos2(rect.right() - 1.0, rect.bottom() - 1.0)),
+            0.0,
+            if overridden { OVERRIDE_COLOR.linear_multiply(0.6) } else { CELL_BORDER },
+        );
+        painter.rect_stroke(rect, 1.0, Stroke::new(0.5_f32, if overridden { OVERRIDE_COLOR } else { CELL_BORDER }), StrokeKind::Inside);
+        painter.text(rect.center_top() + Vec2::new(0.0, 2.0), egui::Align2::CENTER_TOP, short, egui::FontId::proportional(10.0), LABEL_COLOR);
+        painter.text(
+            rect.center_bottom() - Vec2::new(0.0, 2.0), egui::Align2::CENTER_BOTTOM, value.to_string(),
+            egui::FontId::monospace(11.0), if overridden { OVERRIDE_COLOR } else { VALUE_COLOR },
+        );
+        let state = if overridden { ", overridden" } else { "" };
+        response.on_hover_text(format!("{long}: channel {}, value {value} ({:.0}%){state}", ch + 1, value as f32 / 255.0 * 100.0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::objects::channel::{PixelFormat, WhiteMode};
+
+    fn shorts(kind: &ChannelKind) -> Vec<String> {
+        byte_labels(kind).into_iter().map(|(short, _)| short).collect()
+    }
+
+    #[test]
+    fn every_byte_of_a_channel_has_a_name() {
+        let kinds = [
+            ChannelKind::Dimmer,
+            ChannelKind::Color { mode: ColorMode::Leds(PixelFormat::grbww(3000, 6500)) },
+            ChannelKind::Color { mode: ColorMode::Cmy },
+            ChannelKind::Color { mode: ColorMode::Hs },
+            ChannelKind::PanTilt { fine: false },
+            ChannelKind::PanTilt { fine: true },
+            ChannelKind::Raw { count: 5 },
+        ];
+        for kind in &kinds {
+            assert_eq!(byte_labels(kind).len(), kind.dmx_channel_count(), "{kind:?}");
+        }
+        // A strip is shown one pixel at a time.
+        let strip = ChannelKind::LedStrip { count: 60, format: PixelFormat::rgbw(6500) };
+        assert_eq!(shorts(&strip), ["R", "G", "B", "W"]);
+    }
+
+    #[test]
+    fn whites_are_numbered_only_when_there_are_several() {
+        assert_eq!(shorts(&ChannelKind::Color { mode: ColorMode::Leds(PixelFormat::grbww(3000, 6500)) }), ["G", "R", "B", "W1", "W2"]);
+        assert_eq!(byte_labels(&ChannelKind::Color { mode: ColorMode::Leds(PixelFormat::rgbw(4000)) })[3].1, "White 4000 K");
+    }
+
+    #[test]
+    fn blended_bytes_add_up_to_the_colour_asked_for() {
+        let format = PixelFormat::rgbww(3000, 6500).with_white(WhiteMode::Blend);
+        for wanted in [Rgb::new(1.0, 0.6, 0.2), Rgb::new(0.2, 0.9, 0.7), Rgb::new(1.0, 1.0, 1.0), Rgb::new(0.0, 0.0, 0.0)] {
+            let mut bytes = [0u8; 5];
+            format.encode(wanted, 0.0, &mut bytes);
+            let got = sent_color(&ColorMode::Leds(format.clone()), &bytes).unwrap();
+            for (a, b) in [(got.r, wanted.r), (got.g, wanted.g), (got.b, wanted.b)] {
+                assert!((a - b).abs() < 0.02, "{wanted:?} came back as {got:?} from {bytes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn white_added_on_top_shows_as_more_light_than_asked_for() {
+        let format = PixelFormat::rgbw(6500).with_white(WhiteMode::Add);
+        let mut bytes = [0u8; 4];
+        format.encode(Rgb::new(0.5, 0.5, 0.5), 0.0, &mut bytes);
+        assert!(format.decode(&bytes).r > 0.6);
     }
 }
