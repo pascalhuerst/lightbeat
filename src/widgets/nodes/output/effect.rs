@@ -18,7 +18,7 @@ use crate::engine::effects::spark::SparkBurst;
 use crate::engine::effects::wave::Wave;
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{LinkJump, LinkedNode, NodeWidget, node_identity};
+use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 /// The stacks in the graph and which stack each is sent to, kept up to date
@@ -193,23 +193,29 @@ impl NodeWidget for EffectWidget {
         }
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
         let (linked, level) = self.display().unwrap_or((false, 0.0));
         ui.horizontal(|ui| {
-            let icon = if self.spec.kind == "Burst" { egui_phosphor::regular::LIGHTNING } else { egui_phosphor::regular::WAVE_SINE };
-            ui.colored_label(theme::TEXT_DIM, icon);
-            if self.stack.is_empty() {
-                ui.colored_label(theme::SEM_WARNING, "no stack");
-            } else if !linked {
-                ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.stack));
-            } else {
-                ui.colored_label(theme::TEXT, &self.stack);
+            if detail >= Detail::Reduced {
+                let icon = if self.spec.kind == "Burst" { egui_phosphor::regular::LIGHTNING } else { egui_phosphor::regular::WAVE_SINE };
+                ui.colored_label(theme::TEXT_DIM, icon);
             }
-            let (r, p) = ui.allocate_painter(Vec2::new(18.0, 8.0), Sense::hover());
-            p.rect_filled(r.rect, 1.0, theme::BG_DEEP);
+            if detail == Detail::Full {
+                if self.stack.is_empty() {
+                    ui.colored_label(theme::SEM_WARNING, "no stack");
+                } else if !linked {
+                    ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.stack));
+                } else {
+                    ui.colored_label(theme::TEXT, &self.stack);
+                }
+            }
+            // The activity bar is what reads from afar.
+            let (r, p) = ui.allocate_painter(Vec2::new(18.0, 8.0) * zoom, Sense::hover());
+            p.rect_filled(r.rect, zoom, theme::BG_DEEP);
             let mut bar = r.rect;
             bar.set_width(r.rect.width() * level.clamp(0.0, 1.0));
-            p.rect_filled(bar, 1.0, theme::SEM_SUCCESS);
+            p.rect_filled(bar, zoom, theme::SEM_SUCCESS);
         });
     }
 

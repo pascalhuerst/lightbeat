@@ -199,7 +199,7 @@ impl NodeWidget for AudioInputWidget {
         &self.shared
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let snapshot = {
             let shared = self.shared.lock();
             shared
@@ -292,7 +292,7 @@ impl NodeWidget for AudioInputWidget {
                     ui.horizontal(|ui| {
                         ui.colored_label(theme::TEXT_DIM, format!("a{}", i));
                         let avail = ui.available_size();
-                        let bar_size = egui::Vec2::new(avail.x.max(60.0), 12.0);
+                        let bar_size = egui::Vec2::new(avail.x.max(60.0 * zoom), 12.0 * zoom);
                         let (resp, painter) = ui.allocate_painter(bar_size, egui::Sense::hover());
                         peak_meter::draw_horizontal(
                             &painter,
@@ -301,6 +301,7 @@ impl NodeWidget for AudioInputWidget {
                             rms,
                             state.peak_hold,
                             state.clipping(now),
+                            zoom,
                         );
                     });
                 }
@@ -338,9 +339,9 @@ impl NodeWidget for AudioInputWidget {
                     };
                     ui.horizontal(|ui| {
                         ui.colored_label(theme::TEXT_DIM, format!("a{}", i));
-                        let width = (ui.available_width() - PLOT_RIGHT_GAP).max(60.0);
+                        let width = (ui.available_width() - PLOT_RIGHT_GAP * zoom).max(60.0 * zoom);
                         let (resp, painter) =
-                            ui.allocate_painter(egui::Vec2::new(width, SPECTRUM_HEIGHT), egui::Sense::hover());
+                            ui.allocate_painter(egui::Vec2::new(width, SPECTRUM_HEIGHT * zoom), egui::Sense::hover());
                         draw_spectrum_bars(&painter, resp.rect, shown);
                     });
                 }
@@ -360,8 +361,8 @@ impl NodeWidget for AudioInputWidget {
                         let avail = ui.available_size();
                         // Match peak-meter width: leave a gap on the right
                         // (where the peak meter places its clip indicator).
-                        let plot_w = (avail.x - PLOT_RIGHT_GAP).max(60.0);
-                        let plot_size = egui::Vec2::new(plot_w, ENVELOPE_PLOT_HEIGHT);
+                        let plot_w = (avail.x - PLOT_RIGHT_GAP * zoom).max(60.0 * zoom);
+                        let plot_size = egui::Vec2::new(plot_w, ENVELOPE_PLOT_HEIGHT * zoom);
                         let (resp, painter) = ui.allocate_painter(plot_size, egui::Sense::hover());
                         draw_envelope_plot(&painter, resp.rect, history);
                     });

@@ -9,7 +9,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::fader::highlight_alpha;
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 const HIGHLIGHT_DURATION: f64 = 0.5;
@@ -204,7 +204,7 @@ impl NodeWidget for ButtonGroupWidget {
                 let idx = r * cols + c;
                 let cell_min = egui::pos2(rect.min.x + c as f32 * cw, rect.min.y + r as f32 * rh);
                 let cell_rect = egui::Rect::from_min_size(cell_min, Vec2::new(cw, rh));
-                let inner = cell_rect.shrink(1.5);
+                let inner = cell_rect.shrink(1.5 * zoom);
                 let id = ui.id().with((self.id, r, c));
                 let sense = if interactive { egui::Sense::click() } else { egui::Sense::hover() };
                 let resp = ui.interact(inner, id, sense);
@@ -221,7 +221,7 @@ impl NodeWidget for ButtonGroupWidget {
                 let text_color = if pressed { theme::ON_LIGHT } else { theme::TEXT_BRIGHT };
 
                 let painter = ui.painter_at(inner);
-                painter.rect_filled(inner, 3.0, fill);
+                painter.rect_filled(inner, 3.0 * zoom, fill);
                 let override_active = self.override_active.get(idx).copied().unwrap_or(false);
                 let border = if override_active {
                     theme::SEM_WARNING
@@ -230,21 +230,24 @@ impl NodeWidget for ButtonGroupWidget {
                 } else {
                     theme::PLOT_FRAME
                 };
-                let border_width = if override_active { 2.0 } else { 1.0_f32 };
-                painter.rect_stroke(inner, 3.0,
+                let border_width = if override_active { 2.0 * zoom.max(0.5) } else { 1.0_f32 };
+                painter.rect_stroke(inner, 3.0 * zoom,
                     egui::Stroke::new(border_width, border), egui::StrokeKind::Inside);
-                painter.text(
-                    inner.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{},{}", r + 1, c + 1),
-                    egui::FontId::proportional(11.0 * zoom),
-                    text_color,
-                );
+                // The cell number is a caption; the lit state is what reads from afar.
+                if Detail::of(zoom) == Detail::Full {
+                    painter.text(
+                        inner.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("{},{}", r + 1, c + 1),
+                        egui::FontId::proportional(11.0 * zoom),
+                        text_color,
+                    );
+                }
 
                 // Input-state badge when overridden.
                 if self.inputs_enabled && override_active {
                     let dot_r = 3.5 * zoom;
-                    let dot_pos = egui::pos2(inner.max.x - dot_r - 2.0, inner.min.y + dot_r + 2.0);
+                    let dot_pos = egui::pos2(inner.max.x - dot_r - 2.0 * zoom, inner.min.y + dot_r + 2.0 * zoom);
                     let in_color = if self.input_values.get(idx).copied().unwrap_or(0.0) >= 0.5 {
                         theme::SEM_PRIMARY
                     } else {

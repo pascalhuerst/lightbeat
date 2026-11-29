@@ -8,7 +8,7 @@ use crate::engine::nodes::meta::subgraph::{
 use crate::engine::types::*;
 use crate::widgets::setup_ui;
 use crate::theme;
-use crate::widgets::nodes::node::{BusEnd, LinkJump, LinkedNode, NodeWidget};
+use crate::widgets::nodes::node::{BusEnd, Detail, LinkJump, LinkedNode, NodeWidget};
 use crate::widgets::nodes::panel::{self, PanelRequest, PanelRow};
 use crate::widgets::nodes::types::{UiPortDef, fit_lanes};
 
@@ -394,7 +394,8 @@ impl NodeWidget for SubgraphWidget {
         Some(if self.locked { theme::ACCENT_MACRO } else { theme::ACCENT_SUBGRAPH })
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
         let (inner_count, locked, inner_displays) = {
             let shared = self.shared.lock();
             let display = shared
@@ -412,7 +413,12 @@ impl NodeWidget for SubgraphWidget {
         let inner_displays = if self.has_panel() { Vec::new() } else { inner_displays };
         self.inner_display_count = inner_displays.len();
 
+        // Far away the header line is noise; the front panel (drawn by the
+        // graph) is what is left.
         ui.horizontal(|ui| {
+            if detail == Detail::Minimal {
+                return;
+            }
             if self.locked {
                 ui.colored_label(
                     theme::MACRO_LOCK,
@@ -428,6 +434,7 @@ impl NodeWidget for SubgraphWidget {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Open button is hidden when locked — match navigation gating.
                 if !self.locked
+                    && detail == Detail::Full
                     && !self.in_cell
                     && ui
                         .small_button(egui_phosphor::regular::ARROW_SQUARE_OUT)
@@ -439,8 +446,8 @@ impl NodeWidget for SubgraphWidget {
             });
         });
 
-        for d in &inner_displays {
-            draw_inner_display_row(ui, d);
+        for d in inner_displays.iter().filter(|_| detail >= Detail::Reduced) {
+            draw_inner_display_row(ui, d, zoom);
         }
     }
 
@@ -660,7 +667,7 @@ impl NodeWidget for GraphInputWidget {
     }
 }
 
-fn draw_inner_display_row(ui: &mut Ui, d: &InnerValueDisplay) {
+fn draw_inner_display_row(ui: &mut Ui, d: &InnerValueDisplay, zoom: f32) {
     ui.horizontal(|ui| {
         let label = if d.name.is_empty() {
             "(unnamed)"
@@ -673,10 +680,10 @@ fn draw_inner_display_row(ui: &mut Ui, d: &InnerValueDisplay) {
             |ui| match d.mode {
                 1 => {
                     let brightness = d.value.clamp(0.0, 1.0);
-                    let size = egui::Vec2::splat(14.0);
+                    let size = egui::Vec2::splat(14.0 * zoom);
                     let (resp, painter) = ui.allocate_painter(size, egui::Sense::hover());
                     let center = resp.rect.center();
-                    let radius = 5.0;
+                    let radius = 5.0 * zoom;
                     let led_color = Color32::from_rgb(
                         (40.0 + 215.0 * brightness) as u8,
                         (10.0 + 20.0 * brightness) as u8,

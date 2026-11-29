@@ -9,7 +9,7 @@ use crate::engine::types::*;
 use crate::objects::gradient_preset::GradientPreset;
 use crate::theme;
 use crate::widgets::setup_ui;
-use crate::widgets::nodes::node::{NodeWidget, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 const MAX_STOPS: usize = GRADIENT_STOP_COUNT;
@@ -170,7 +170,7 @@ impl NodeWidget for GradientSourceWidget {
     fn min_content_height(&self) -> f32 { 40.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         // Pull the active stops from the engine display so the node always
         // renders what's actually being emitted (including after load).
         let snap = {
@@ -191,14 +191,16 @@ impl NodeWidget for GradientSourceWidget {
 
         // Layout: gradient bar on top, draggable stop handles in a strip below.
         let avail = ui.available_size();
-        const HANDLE_STRIP: f32 = 16.0;
-        let bar_h = (avail.y - HANDLE_STRIP).max(20.0);
-        let total_size = Vec2::new(avail.x, bar_h + HANDLE_STRIP);
+        // Far away the stops are too small to grab: the bar takes the room.
+        let show_handles = Detail::of(zoom) >= Detail::Reduced;
+        let handle_strip = if show_handles { 16.0 * zoom } else { 0.0 };
+        let bar_h = (avail.y - handle_strip).max(1.0);
+        let total_size = Vec2::new(avail.x, bar_h + handle_strip);
         let (resp, painter) = ui.allocate_painter(total_size, Sense::click_and_drag());
         let bar_rect = egui::Rect::from_min_size(resp.rect.min, Vec2::new(resp.rect.width(), bar_h));
 
         // Checkerboard so alpha is visible.
-        theme::draw_checkerboard(&painter, bar_rect, 6.0);
+        theme::draw_checkerboard(&painter, bar_rect, (6.0 * zoom).max(3.0));
 
         // Sample the gradient at many points across width.
         let samples = (bar_rect.width() as usize).clamp(16, 512);
@@ -221,7 +223,8 @@ impl NodeWidget for GradientSourceWidget {
         // the clicked position, sampled from the current gradient so the
         // visual stays continuous.
         let mut new_stop_at: Option<f32> = None;
-        if resp.double_clicked()
+        if show_handles
+            && resp.double_clicked()
             && let Some(pos) = resp.interact_pointer_pos()
                 && pos.y <= bar_rect.max.y {
                     let logical = ((pos.x - bar_rect.min.x) / bar_rect.width()).clamp(0.0, 1.0);
@@ -229,14 +232,14 @@ impl NodeWidget for GradientSourceWidget {
                 }
 
         // Draggable stop handles in the strip below the bar.
-        let handle_w = 10.0;
-        let handle_h = 12.0;
-        let handle_y = bar_rect.max.y + HANDLE_STRIP * 0.5;
+        let handle_w = 10.0 * zoom;
+        let handle_h = 12.0 * zoom;
+        let handle_y = bar_rect.max.y + handle_strip * 0.5;
         let mut delete_idx: Option<usize> = None;
         let mut changed = false;
         let node_id = self.id.0;
         for (i, s) in self.stops.iter_mut().enumerate() {
-            if !s.used { continue; }
+            if !s.used || !show_handles { continue; }
             let x = bar_rect.min.x + s.position.clamp(0.0, 1.0) * bar_rect.width();
             let handle_rect = egui::Rect::from_center_size(
                 Pos2::new(x, handle_y),

@@ -145,6 +145,18 @@ impl NodeGraph {
         }
     }
 
+    /// Put an item back to the size of its content, where it stands.
+    pub(super) fn fit_desk_item(&mut self, id: NodeId, kind: DeskKind) {
+        for level in &self.levels {
+            let Some(node) = level.nodes.iter().find(|n| n.node_id() == id) else { continue };
+            let size = default_item_size(node.as_ref(), &kind);
+            let mut shared = node.shared_state().lock();
+            let Some(current) = shared.desk.as_ref().and_then(|d| kind.slot(d)).copied() else { continue };
+            let fitted = DeskRect { size: [size.x, size.y], ..current };
+            DeskItem::edit(&mut shared.desk, |d| kind.put(d, Some(fitted)));
+        }
+    }
+
     /// Take one item (a node, or its snapshot row) off the Desk, wherever the
     /// node is. What else of the node is on the Desk stays.
     pub(super) fn remove_from_desk(&mut self, id: NodeId, kind: DeskKind) {
@@ -188,18 +200,22 @@ impl NodeGraph {
         for (li, i, kind) in waiting {
             let level = &self.levels[li];
             let node = level.nodes[i].as_ref();
-            let size = match &kind {
-                DeskKind::Param(_) => geometry::default_size(PARAM_CELL, 0.0),
-                DeskKind::Node => {
-                    let cell = crate::widgets::nodes::panel::cell_size(&node.layout(), node_size(node, level.states[i].size_override));
-                    geometry::default_size(cell, node.layout().title_h)
-                }
-                DeskKind::Snapshots => geometry::snapshot_row_size(node.shared_state().lock().snapshots.snapshots.len()),
-            };
+            let size = default_item_size(node, &kind);
             let rect = Rect::from_min_size(geometry::free_spot(&taken, size), size);
             taken.push(rect);
             DeskItem::edit(&mut node.shared_state().lock().desk, |d| kind.put(d, Some(geometry::desk_rect(page, rect))));
         }
+    }
+}
+
+/// The size a new Desk item gets: that of its content. The canvas size of a
+/// node is no guide, it carries the room of its ports and of a resize made
+/// for the patch.
+pub(super) fn default_item_size(node: &dyn NodeWidget, kind: &DeskKind) -> Vec2 {
+    match kind {
+        DeskKind::Param(_) => geometry::default_size(PARAM_CELL, 0.0),
+        DeskKind::Node => geometry::default_size(node.surface_size(), node.layout().title_h),
+        DeskKind::Snapshots => geometry::snapshot_row_size(node.shared_state().lock().snapshots.snapshots.len()),
     }
 }
 
@@ -270,6 +286,19 @@ mod tests {
 
     fn inner_level(g: &NodeGraph) -> usize {
         g.levels.iter().position(|l| l.subgraph_id == Some(NodeId(2))).unwrap()
+    }
+
+    #[test]
+    fn fit_to_content_resets_the_size_and_keeps_the_place() {
+        let mut g = loaded();
+        let big = DeskRect { page: 7, pos: [20.0, 40.0], size: [400.0, 300.0] };
+        DeskItem::edit(&mut g.levels[0].nodes[0].shared_state().lock().desk, |d| DeskKind::Node.put(d, Some(big)));
+        assert_eq!(desk_of(&g, 0, 1).unwrap().node.unwrap().size, [400.0, 300.0], "a saved size is kept");
+        g.fit_desk_item(NodeId(1), DeskKind::Node);
+        let rect = desk_of(&g, 0, 1).unwrap().node.unwrap();
+        // A Const Value asks for 90 x 52, on the grid.
+        assert_eq!((rect.page, rect.pos), (7, [20.0, 40.0]));
+        assert_eq!(rect.size, [100.0, 60.0]);
     }
 
     #[test]

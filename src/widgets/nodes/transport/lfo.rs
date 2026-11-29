@@ -3,7 +3,7 @@ use egui::{self, Sense, Stroke, Ui, Vec2};
 use crate::engine::nodes::transport::lfo::{ports_for, LfoDisplay};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 /// The index of the "Phase input" parameter.
@@ -52,23 +52,24 @@ impl NodeWidget for LfoWidget {
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let (rate_hz, phase, value) = with_display::<LfoDisplay, _>(&self.shared, |d| (d.rate_hz, d.phase, d.value)).unwrap_or((1.0, 0.0, 0.0));
 
-        // Rate label.
-        ui.colored_label(
-            theme::TEXT_DIM,
-            egui::RichText::new(format!("{:.2} Hz", rate_hz))
-                .monospace().size(10.0 * zoom),
-        );
+        if Detail::of(zoom) == Detail::Full {
+            ui.colored_label(
+                theme::TEXT_DIM,
+                egui::RichText::new(format!("{:.2} Hz", rate_hz))
+                    .monospace().size(10.0 * zoom),
+            );
+        }
 
         // Mini scope: dot moves left-to-right with phase, height shows value.
         let avail = ui.available_size();
-        let h = (avail.y - 4.0).max(8.0);
+        let h = (avail.y - 4.0 * zoom).max(1.0);
         let (resp, painter) = ui.allocate_painter(
             Vec2::new(avail.x, h),
             Sense::hover(),
         );
         let rect = resp.rect;
         // Background
-        painter.rect_filled(rect, 2.0, theme::BG_GRID);
+        painter.rect_filled(rect, 2.0 * zoom, theme::BG_GRID);
         // Center line
         let cy = rect.center().y;
         painter.line_segment(
@@ -84,6 +85,6 @@ impl NodeWidget for LfoWidget {
         // Value indicator (dot at intersection)
         let value_norm = value.clamp(-1.5, 1.5);
         let py = cy - value_norm * (rect.height() * 0.45);
-        painter.circle_filled(egui::pos2(px, py), 3.0, theme::TYPE_LOGIC);
+        painter.circle_filled(egui::pos2(px, py), 3.0 * zoom.max(0.5), theme::TYPE_LOGIC);
     }
 }

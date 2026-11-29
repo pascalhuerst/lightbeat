@@ -17,7 +17,7 @@ use crate::engine::types::*;
 use crate::objects::channel::ChannelKind;
 use crate::theme;
 use crate::widgets::setup_ui;
-use crate::widgets::nodes::node::{LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
+use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
 use crate::widgets::group_context::SharedGroupContext;
 use crate::widgets::nodes::output::effect::SharedStackNames;
 use crate::widgets::nodes::types::UiPortDef;
@@ -216,12 +216,12 @@ impl EffectStackWidget {
     /// The stack's picture, laid out like the group: one line per row, each
     /// strip placed on the group's axis so a strip that starts at the centre
     /// grows outwards from there.
-    fn draw_preview(ui: &mut Ui, preview: &[PreviewStrip], rows: usize) {
-        let row_h = 6.0;
-        let gap = 2.0;
-        let size = Vec2::new(ui.available_width().max(60.0), rows as f32 * (row_h + gap) + gap);
+    fn draw_preview(ui: &mut Ui, preview: &[PreviewStrip], rows: usize, zoom: f32) {
+        let row_h = 6.0 * zoom;
+        let gap = 2.0 * zoom;
+        let size = Vec2::new(ui.available_width(), rows as f32 * (row_h + gap) + gap);
         let (resp, painter) = ui.allocate_painter(size, Sense::hover());
-        painter.rect_filled(resp.rect, 2.0, theme::BG_DEEP);
+        painter.rect_filled(resp.rect, 2.0 * zoom, theme::BG_DEEP);
         let inner = resp.rect.shrink2(Vec2::new(gap, 0.0));
         for strip in preview {
             let y = resp.rect.min.y + gap + strip.row as f32 * (row_h + gap);
@@ -231,7 +231,7 @@ impl EffectStackWidget {
                 let (x0, x1) = (at(i as f32 / n), at((i as f32 + 1.0) / n));
                 let (lo, hi) = (x0.min(x1), x0.max(x1));
                 // A fixture is a single cell with no span; keep it visible.
-                let hi = hi.max(lo + 4.0);
+                let hi = hi.max(lo + 4.0 * zoom);
                 painter.rect_filled(
                     egui::Rect::from_min_max(egui::pos2(lo, y), egui::pos2(hi + 0.5, y + row_h)),
                     0.0,
@@ -279,7 +279,16 @@ impl NodeWidget for EffectStackWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> { vec![] }
 
     fn min_width(&self) -> f32 { 200.0 }
-    fn min_content_height(&self) -> f32 { 28.0 }
+    /// The header, the picture and one row per layer: the list grows with the
+    /// layers, so the node has to.
+    fn min_content_height(&self) -> f32 {
+        const LINE: f32 = 24.0;
+        let rows = self.display().map(|d| if d.preview.is_empty() { 0 } else { d.rows }).unwrap_or(0);
+        let picture = if rows > 0 { rows as f32 * 8.0 + 8.0 } else { 0.0 };
+        let list = if self.config.folded { LINE } else { self.config.layers.len().max(1) as f32 * LINE };
+        let warning = if self.conflicts.is_empty() { 0.0 } else { LINE };
+        LINE + warning + picture + list
+    }
     fn resizable(&self) -> bool { true }
 
     fn accent_color(&self) -> Option<Color32> {
@@ -335,13 +344,20 @@ impl NodeWidget for EffectStackWidget {
         }
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let detail = Detail::of(zoom);
         let StackDisplaySnapshot { pixels, preview, rows, levels, scenes } =
             self.display().unwrap_or(StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None });
         let scenes_mode = self.config.mode == StackMode::Scenes;
         let mut changed = false;
 
+        // Far away only the picture is left: the header, the warnings and the
+        // layer list are text and small buttons.
+        let headed = detail >= Detail::Reduced;
         ui.horizontal(|ui| {
+            if !headed {
+                return;
+            }
             let icon = if self.config.folded { egui_phosphor::regular::CARET_RIGHT } else { egui_phosphor::regular::CARET_DOWN };
             if ui.small_button(icon).on_hover_text("Fold or unfold the layer list").clicked() {
                 self.config.folded = !self.config.folded;
@@ -359,7 +375,7 @@ impl NodeWidget for EffectStackWidget {
                 ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.config.parent));
             }
         });
-        if !self.conflicts.is_empty() {
+        if headed && !self.conflicts.is_empty() {
             ui.colored_label(
                 theme::SEM_DANGER,
                 format!("{} also writes to this group", self.conflicts.join(", ")),
@@ -367,12 +383,15 @@ impl NodeWidget for EffectStackWidget {
         }
 
         if !preview.is_empty() {
-            Self::draw_preview(ui, &preview, rows);
+            Self::draw_preview(ui, &preview, rows, zoom);
         }
 
+        let listed = detail == Detail::Full;
         if self.config.folded {
-            ui.colored_label(theme::TEXT_DIM, format!("{} layers", self.config.layers.len()));
-        } else {
+            if listed {
+                ui.colored_label(theme::TEXT_DIM, format!("{} layers", self.config.layers.len()));
+            }
+        } else if listed {
             let layers = self.config.layers.clone();
             let mut moved: Option<(usize, usize)> = None;
             let mut mute_toggle: Option<usize> = None;

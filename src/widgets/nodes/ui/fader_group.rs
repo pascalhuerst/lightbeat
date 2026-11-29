@@ -6,7 +6,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::fader::{self, highlight_alpha, FaderStyle, Orientation};
-use crate::widgets::nodes::node::{NodeLayout, NodeWidget, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 use crate::widgets::nodes::ui::fader::draw_override_indicator;
 
@@ -182,7 +182,7 @@ impl NodeWidget for FaderGroupWidget {
         highlight_alpha(last, now, HIGHLIGHT_DURATION)
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         // Sync from engine display.
         let snapshot = {
             let shared = self.shared.lock();
@@ -242,7 +242,7 @@ impl NodeWidget for FaderGroupWidget {
                 let bipolar = self.bipolar[idx];
                 let mouse_interactive = !inputs_enabled || mode.allows_override();
                 let cell_min = egui::pos2(rect.min.x + c as f32 * cw, rect.min.y + r as f32 * rh);
-                let cell_rect = egui::Rect::from_min_size(cell_min, Vec2::new(cw, rh)).shrink(1.5);
+                let cell_rect = egui::Rect::from_min_size(cell_min, Vec2::new(cw, rh)).shrink(1.5 * zoom);
                 let id = ui.id().with((self.id, r, c));
                 let sense = if mouse_interactive {
                     egui::Sense::click_and_drag()
@@ -275,7 +275,9 @@ impl NodeWidget for FaderGroupWidget {
                         fader::draw_fader_overlay(&painter, cell_rect, self.override_values[idx],
                             Orientation::Vertical, OVERRIDE_OVERLAY_COLOR);
                     }
-                    draw_override_indicator(&painter, cell_rect, mode, 1.0);
+                    if Detail::of(zoom) >= Detail::Reduced {
+                        draw_override_indicator(&painter, cell_rect, mode, zoom);
+                    }
                 }
 
                 if mouse_interactive {

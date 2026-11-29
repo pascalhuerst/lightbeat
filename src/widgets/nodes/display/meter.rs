@@ -3,7 +3,7 @@ use egui::{self, Align2, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use crate::engine::nodes::display::meter::{MeterConfig, MeterData, MeterKind};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{current_choice, NodeLayout, NodeWidget, PORT_RADIUS, node_identity};
+use crate::widgets::nodes::node::{current_choice, Detail, NodeLayout, NodeWidget, PORT_RADIUS, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 /// Seconds a level meter's peak marker stays before it falls.
@@ -94,10 +94,10 @@ fn level_color(position: f32) -> egui::Color32 {
     }
 }
 
-fn draw_level(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32, peak: f32) {
+fn draw_level(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32, peak: f32, zoom: f32) {
     let length = if data.vertical { rect.height() } else { rect.width() };
-    let segments = ((length / 6.0) as usize).clamp(4, 80);
-    let gap = 1.5;
+    let segments = ((length / (6.0 * zoom)) as usize).clamp(4, 80);
+    let gap = 1.5 * zoom;
     let seg = (length - gap * (segments as f32 - 1.0)) / segments as f32;
     for i in 0..segments {
         let position = (i as f32 + 0.5) / segments as f32;
@@ -112,16 +112,18 @@ fn draw_level(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32, 
             let left = rect.min.x + offset;
             Rect::from_min_max(Pos2::new(left, rect.min.y), Pos2::new(left + seg, rect.max.y))
         };
-        painter.rect_filled(cell, 1.0, color);
+        painter.rect_filled(cell, zoom, color);
     }
 }
 
-fn draw_gauge(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32) {
+/// `labelled` adds the scale numbers and the read-out, which only help when
+/// they can be read.
+fn draw_gauge(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32, zoom: f32, labelled: bool) {
     // The dial is a circle of `radius` with the value written in the open
     // part below it, so the picture is about 1.95 radii tall.
-    let radius = ((rect.width() * 0.5 - 4.0).min((rect.height() - 8.0) / 1.95)).max(10.0);
+    let radius = ((rect.width() * 0.5 - 4.0 * zoom).min((rect.height() - 8.0 * zoom) / 1.95)).max(1.0);
     let center = rect.center() + Vec2::new(0.0, radius * 0.025);
-    let thickness = (radius * 0.12).clamp(2.0, 8.0);
+    let thickness = (radius * 0.12).clamp(2.0 * zoom, 8.0 * zoom);
 
     let red = mix(theme::BG_HIGH, theme::SEM_DANGER, 0.55);
     painter.add(Shape::line(arc_points(center, radius, 0.0, RED_ZONE), Stroke::new(thickness, theme::BG_HIGH)));
@@ -132,17 +134,17 @@ fn draw_gauge(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32) 
     }
 
     // Ticks, with the range's ends and middle labelled.
-    let font = FontId::proportional((radius * 0.16).clamp(8.0, 12.0));
+    let font = FontId::proportional((radius * 0.16).clamp(8.0 * zoom, 12.0 * zoom));
     for i in 0..=10 {
         let f = i as f32 / 10.0;
         let major = i % 5 == 0;
-        let outer = radius - thickness * 0.5 - 1.0;
+        let outer = radius - thickness * 0.5 - zoom;
         let inner = outer - if major { radius * 0.12 } else { radius * 0.06 };
         painter.line_segment(
             [gauge_point(center, inner, f), gauge_point(center, outer, f)],
-            Stroke::new(if major { 1.5_f32 } else { 1.0 }, theme::TEXT_DIM),
+            Stroke::new(if major { 1.5 * zoom } else { zoom }, theme::TEXT_DIM),
         );
-        if major {
+        if major && labelled {
             let value = data.min + (data.max - data.min) * f;
             painter.text(
                 gauge_point(center, inner - radius * 0.12, f),
@@ -157,17 +159,19 @@ fn draw_gauge(painter: &egui::Painter, rect: Rect, data: &MeterData, frac: f32) 
     // Needle and hub.
     painter.line_segment(
         [center, gauge_point(center, radius * 0.72, frac)],
-        Stroke::new((radius * 0.04).clamp(1.5, 3.0), theme::TEXT_BRIGHT),
+        Stroke::new((radius * 0.04).clamp(1.5 * zoom, 3.0 * zoom), theme::TEXT_BRIGHT),
     );
-    painter.circle_filled(center, (radius * 0.07).clamp(3.0, 6.0), theme::TEXT_BRIGHT);
+    painter.circle_filled(center, (radius * 0.07).clamp(3.0 * zoom, 6.0 * zoom), theme::TEXT_BRIGHT);
 
-    painter.text(
-        center + Vec2::new(0.0, radius * 0.85),
-        Align2::CENTER_CENTER,
-        format_value(data.value, data.min, data.max, &data.unit),
-        FontId::monospace((radius * 0.17).clamp(9.0, 15.0)),
-        theme::TEXT,
-    );
+    if labelled {
+        painter.text(
+            center + Vec2::new(0.0, radius * 0.85),
+            Align2::CENTER_CENTER,
+            format_value(data.value, data.min, data.max, &data.unit),
+            FontId::monospace((radius * 0.17).clamp(9.0 * zoom, 15.0 * zoom)),
+            theme::TEXT,
+        );
+    }
 }
 
 fn mix(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
@@ -207,8 +211,9 @@ impl NodeWidget for MeterWidget {
     }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let Some(data) = self.data() else { return };
+        let labelled = Detail::of(zoom) == Detail::Full;
         let frac = fraction(data.value, data.min, data.max);
         let now = ui.input(|i| i.time);
         if frac >= self.peak {
@@ -220,26 +225,28 @@ impl NodeWidget for MeterWidget {
         }
 
         let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::hover());
-        let mut rect = resp.rect.shrink(2.0);
-        if !data.name.is_empty() {
-            painter.text(rect.center_top(), Align2::CENTER_TOP, &data.name, FontId::proportional(11.0), theme::TEXT_MUTED);
-            rect.min.y += 14.0;
+        let mut rect = resp.rect.shrink(2.0 * zoom);
+        if !data.name.is_empty() && labelled {
+            painter.text(rect.center_top(), Align2::CENTER_TOP, &data.name, FontId::proportional(11.0 * zoom), theme::TEXT_MUTED);
+            rect.min.y += 14.0 * zoom;
         }
         match self.kind {
             MeterKind::Level => {
-                let text = format_value(data.value, data.min, data.max, &data.unit);
-                let font = FontId::monospace(11.0);
-                if data.vertical {
-                    painter.text(rect.center_bottom(), Align2::CENTER_BOTTOM, text, font, theme::TEXT);
-                    rect.max.y -= 16.0;
-                } else {
-                    painter.text(rect.right_center(), Align2::RIGHT_CENTER, &text, font.clone(), theme::TEXT);
-                    let width = ui.fonts(|f| f.layout_no_wrap(text, font, theme::TEXT).size().x);
-                    rect.max.x -= width + 6.0;
+                if labelled {
+                    let text = format_value(data.value, data.min, data.max, &data.unit);
+                    let font = FontId::monospace(11.0 * zoom);
+                    if data.vertical {
+                        painter.text(rect.center_bottom(), Align2::CENTER_BOTTOM, text, font, theme::TEXT);
+                        rect.max.y -= 16.0 * zoom;
+                    } else {
+                        painter.text(rect.right_center(), Align2::RIGHT_CENTER, &text, font.clone(), theme::TEXT);
+                        let width = ui.fonts(|f| f.layout_no_wrap(text, font, theme::TEXT).size().x);
+                        rect.max.x -= width + 6.0 * zoom;
+                    }
                 }
-                draw_level(&painter, rect, &data, frac, self.peak);
+                draw_level(&painter, rect, &data, frac, self.peak, zoom);
             }
-            MeterKind::Gauge => draw_gauge(&painter, rect, &data, frac),
+            MeterKind::Gauge => draw_gauge(&painter, rect, &data, frac, zoom, labelled),
         }
     }
 

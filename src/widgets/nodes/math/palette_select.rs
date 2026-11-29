@@ -9,7 +9,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::objects::color_palette::{ColorPalette, ColorPaletteGroup, PALETTE_SIZE};
 use crate::widgets::setup_ui;
-use crate::widgets::nodes::node::{NodeWidget, param_usize, node_identity};
+use crate::widgets::nodes::node::{Detail, NodeWidget, param_usize, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct PaletteContext {
@@ -92,10 +92,10 @@ impl NodeWidget for PaletteSelectWidget {
     }
 
     fn min_width(&self) -> f32 { 140.0 }
-    fn min_content_height(&self) -> f32 { 30.0 }
+    fn min_content_height(&self) -> f32 { 40.0 }
     fn resizable(&self) -> bool { true }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.sync_from_display();
         let shared = self.shared.lock();
         let display = shared.display.as_ref()
@@ -131,7 +131,7 @@ impl NodeWidget for PaletteSelectWidget {
 
         // Current colors — single painter, no layout spacing issues.
         let w = ui.available_width();
-        let swatch_h = (w / PALETTE_SIZE as f32 * 0.6).clamp(4.0, 20.0);
+        let swatch_h = (w / PALETTE_SIZE as f32 * 0.6).clamp(4.0 * zoom, 20.0 * zoom);
         let swatch_w = w / PALETTE_SIZE as f32;
         let (resp, painter) = ui.allocate_painter(Vec2::new(w, swatch_h), Sense::hover());
         for (i, c) in colors.iter().enumerate() {
@@ -144,10 +144,12 @@ impl NodeWidget for PaletteSelectWidget {
                 egui::pos2(resp.rect.min.x + i as f32 * swatch_w, resp.rect.min.y),
                 Vec2::new(swatch_w, swatch_h),
             );
-            painter.rect_filled(rect, 1.0, color);
+            painter.rect_filled(rect, zoom, color);
         }
-        ui.colored_label(theme::TEXT_DIM,
-            format!("G:{}/{} P:{}/{}", group_idx + 1, group_count, palette_idx + 1, palette_count));
+        if Detail::of(zoom) == Detail::Full {
+            ui.colored_label(theme::TEXT_DIM,
+                format!("G:{}/{} P:{}/{}", group_idx + 1, group_count, palette_idx + 1, palette_count));
+        }
     }
 
     fn show_inspector(&mut self, ui: &mut Ui) {

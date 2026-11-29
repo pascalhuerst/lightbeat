@@ -6,7 +6,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::fader::{self, highlight_alpha, FaderStyle};
-use crate::widgets::nodes::node::{param_usize, NodeLayout, NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, param_usize, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 const HIGHLIGHT_DURATION: f64 = 0.5;
@@ -144,7 +144,7 @@ impl NodeWidget for FaderWidget {
         highlight_alpha(self.last_interact_time, now, HIGHLIGHT_DURATION)
     }
 
-    fn show_content(&mut self, ui: &mut Ui, _zoom: f32) {
+    fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         // Sync from engine display.
         with_display::<FaderDisplay, _>(&self.shared, |d| {
             self.name = d.name.clone();
@@ -200,7 +200,9 @@ impl NodeWidget for FaderWidget {
             } else {
                 fader::draw_fader_overlay(&painter, rect, self.override_value, orient, OVERRIDE_OVERLAY_COLOR);
             }
-            draw_override_indicator(&painter, rect, self.mouse_override, 1.0);
+            if Detail::of(zoom) >= Detail::Reduced {
+                draw_override_indicator(&painter, rect, self.mouse_override, zoom);
+            }
         }
 
         // Handle interaction.
