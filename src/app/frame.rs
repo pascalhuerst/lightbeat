@@ -71,7 +71,7 @@ impl LightBeatApp {
                         .iter()
                         .map(|e| (e.id, e.name.clone()))
                         .collect();
-                    self.dmx_monitor.show(ui, &self.dmx_shared, &iface_names);
+                    self.dmx_monitor.show(ui, &self.dmx_shared, &self.object_store, &iface_names);
                 });
         }
 

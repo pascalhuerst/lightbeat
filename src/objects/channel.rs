@@ -1,6 +1,6 @@
 use crate::color::{Rgb, ColorConvert};
 use crate::color::convert::{rgb_to_cmy, float_to_dmx};
-use crate::color::temperature::{rgb_to_rgbw, split_whites};
+use crate::color::temperature::{rgb_to_rgbw, split_whites, white_point};
 
 /// What the white LEDs of a layout do with the colour.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -165,6 +165,28 @@ impl PixelFormat {
             };
             *slot = float_to_dmx(v);
         }
+    }
+
+    /// The light the DMX bytes of one pixel add up to: R, G and B plus every
+    /// white in the tint of its temperature. The reverse of `encode`, used to
+    /// show what is really sent.
+    pub fn decode(&self, bytes: &[u8]) -> Rgb {
+        let mut sum = Rgb::new(0.0, 0.0, 0.0);
+        for (byte, ch) in bytes.iter().zip(&self.channels) {
+            let v = *byte as f32 / 255.0;
+            match ch {
+                PixelChannel::Red => sum.r += v,
+                PixelChannel::Green => sum.g += v,
+                PixelChannel::Blue => sum.b += v,
+                PixelChannel::White { temperature_k } => {
+                    let tint = white_point(*temperature_k);
+                    sum.r += v * tint.r;
+                    sum.g += v * tint.g;
+                    sum.b += v * tint.b;
+                }
+            }
+        }
+        sum
     }
 
     // Common presets.

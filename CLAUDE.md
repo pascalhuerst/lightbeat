@@ -376,6 +376,19 @@ import; the project only when saved.
   Selecting any (interface, universe) registers it as a `test_universe` in
   shared state, so the engine ensures it exists on that interface — this lets
   you Ctrl+drag overrides on a wire without first setting up fixtures/objects.
+- Two views (toggle at the top). **Channels** is the grid of one universe.
+  **Fixtures** lists every object with a cell per DMX byte it sends (named R,
+  G, B, W1, Pan, ...; same override gestures), and for colours the colour asked
+  for next to what the bytes add up to (`PixelFormat::decode`, whites in the
+  tint of their temperature), which is how a wrong white is found. A strip is
+  a two-row picture (asked for / sent) and the bytes of the pixel clicked.
+  It reads the bytes from the shared DMX state, so overrides show, and the
+  asked-for values from the object store.
+- The Channels grid has an "Objects" checkbox (`overlay_marks`): a frame in
+  the object's colour around its channels and, along the bottom of every group
+  of channels that make one value, that value: the colour sent (per pixel on
+  a strip), a dimmer's grey, a marker for pan and for tilt (coarse + fine
+  together). The header names the hovered channel (object / channel / byte).
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one
