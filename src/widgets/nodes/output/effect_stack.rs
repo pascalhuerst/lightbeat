@@ -409,12 +409,25 @@ impl NodeWidget for EffectStackWidget {
                 let weight = scenes.as_ref().and_then(|(w, _)| w.iter().find(|(n, _)| *n == layer.node_id)).map(|(_, w)| *w);
                 let asked = scenes.as_ref().is_some_and(|(_, target)| *target == i);
 
+                // The whole row selects, not only the name. It has to be
+                // asked for before the row's buttons are added so that they
+                // stay on top of it, hence the rect of the last frame.
+                let rect_id = row_id.with("rect");
+                let row_click = ui.data(|d| d.get_temp::<egui::Rect>(rect_id))
+                    .map(|rect| ui.interact(rect, row_id.with("select"), Sense::click()));
+                if row_click.as_ref().is_some_and(|r| r.clicked()) {
+                    select = Some(layer.node_id);
+                }
+                let hovered = row_click.as_ref().is_some_and(|r| r.hovered());
+                let background = ui.painter().add(egui::Shape::Noop);
+
                 let (_, dropped) = ui.dnd_drop_zone::<usize, _>(egui::Frame::new(), |ui| {
-                    egui::Frame::new()
-                        .fill(if selected { theme::BG_HIGH } else { theme::CLEAR })
+                    let row = egui::Frame::new()
                         .inner_margin(egui::Margin::symmetric(2, 1))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
+                                // Room for the bar that marks the selected row.
+                                ui.add_space(3.0 * zoom);
                                 ui.dnd_drag_source(row_id, i, |ui| {
                                     ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(theme::TEXT_DIM));
                                 })
@@ -462,6 +475,19 @@ impl NodeWidget for EffectStackWidget {
                                 p.rect_filled(bar, 1.0, theme::SEM_SUCCESS);
                             });
                         });
+                    let mut rect = row.response.rect;
+                    rect.set_right(rect.right().max(ui.max_rect().right()));
+                    ui.data_mut(|d| d.insert_temp(rect_id, rect));
+                    if selected {
+                        let mut bar = rect;
+                        bar.set_width(3.0 * zoom);
+                        ui.painter().set(background, egui::Shape::Vec(vec![
+                            egui::Shape::rect_filled(rect, 2.0 * zoom, theme::SEM_PRIMARY_FILL),
+                            egui::Shape::rect_filled(bar, 1.0 * zoom, theme::SEM_PRIMARY),
+                        ]));
+                    } else if hovered {
+                        ui.painter().set(background, egui::Shape::rect_filled(rect, 2.0 * zoom, theme::BG_HIGH));
+                    }
                 });
                 if let Some(from) = dropped {
                     moved = Some((*from, i));
@@ -486,7 +512,8 @@ impl NodeWidget for EffectStackWidget {
                 changed = true;
             }
             if let Some(n) = select {
-                self.selected = Some(n);
+                // A second click on the selected row lets go of it.
+                self.selected = if self.selected == Some(n) { None } else { Some(n) };
             }
         }
 
@@ -586,7 +613,7 @@ impl NodeWidget for EffectStackWidget {
         setup_ui::section(ui, "Selected layer");
         match self.selected.and_then(|n| self.config.layers.iter().position(|l| l.node_id == n)) {
             None => {
-                ui.colored_label(theme::TEXT_DIM, "Click a layer in the stack.");
+                ui.colored_label(theme::TEXT_DIM, "Click a layer on the stack node to edit its blend, opacity, mute and solo here.");
             }
             Some(i) => {
                 let label = self.label_of(self.config.layers[i].node_id);
