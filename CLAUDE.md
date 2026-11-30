@@ -384,6 +384,11 @@ import; the project only when saved.
   a two-row picture (asked for / sent) and the bytes of the pixel clicked.
   It reads the bytes from the shared DMX state, so overrides show, and the
   asked-for values from the object store.
+- The Channels grid has an "Objects" checkbox (`overlay_marks`): a frame in
+  the object's colour around its channels and, along the bottom of every group
+  of channels that make one value, that value: the colour sent (per pixel on
+  a strip), a dimmer's grey, a marker for pan and for tilt (coarse + fine
+  together). The header names the hovered channel (object / channel / byte).
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one

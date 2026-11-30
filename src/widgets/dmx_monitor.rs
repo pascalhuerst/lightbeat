@@ -33,6 +33,8 @@ pub struct DmxMonitor {
     hovered_channel: Option<usize>,
     selected_key: Option<UniverseKey>,
     view: View,
+    /// Whether the channel grid marks the objects of the universe.
+    show_objects: bool,
     /// The pixel whose bytes are shown, per strip (object id, channel index).
     strip_pixel: HashMap<(u32, usize), usize>,
 }
@@ -43,6 +45,7 @@ impl DmxMonitor {
             hovered_channel: None,
             selected_key: None,
             view: View::Channels,
+            show_objects: true,
             strip_pixel: HashMap::new(),
         }
     }
@@ -62,7 +65,7 @@ impl DmxMonitor {
         });
         ui.separator();
         match self.view {
-            View::Channels => self.show_channels(ui, shared, interface_names),
+            View::Channels => self.show_channels(ui, shared, objects, interface_names),
             View::Fixtures => self.show_fixtures(ui, shared, objects, interface_names),
         }
     }
@@ -71,6 +74,7 @@ impl DmxMonitor {
         &mut self,
         ui: &mut Ui,
         shared: &SharedDmxState,
+        objects: &SharedObjectStore,
         interface_names: &[(u32, String)],
     ) {
         // Read available universes and current data.
@@ -105,6 +109,15 @@ impl DmxMonitor {
             ([0u8; 512], crate::dmx_io::DmxOverride::new())
         };
         drop(state);
+
+        // The objects that send to the universe on screen, for the overlay.
+        let objects: Vec<Object> = match self.selected_key {
+            Some(key) if self.show_objects => objects.lock().objects.iter()
+                .filter(|o| universe_of(o) == key)
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
 
         // Header: interface + universe selector.
         ui.horizontal(|ui| {
@@ -158,17 +171,22 @@ impl DmxMonitor {
                     }
                 }
 
+            ui.checkbox(&mut self.show_objects, "Objects")
+                .on_hover_text("Frame the channels of every object and show under them what they add up to: a colour, a level, a position");
+
             ui.separator();
 
             if let Some(ch) = self.hovered_channel {
                 let ovr = if overrides.active[ch] { " [OVR]" } else { "" };
+                let owner = describe_channel(&objects, ch).map(|d| format!("  {d}")).unwrap_or_default();
                 ui.label(
                     egui::RichText::new(format!(
-                        "Ch {:>3}: {:>3} ({:.0}%){}",
+                        "Ch {:>3}: {:>3} ({:.0}%){}{}",
                         ch + 1,
                         channels[ch],
                         channels[ch] as f32 / 255.0 * 100.0,
                         ovr,
+                        owner,
                     ))
                     .monospace()
                     .color(if overrides.active[ch] { OVERRIDE_COLOR } else { VALUE_COLOR }),
@@ -216,6 +234,10 @@ impl DmxMonitor {
                     }
                 }
 
+        let marks = overlay_marks(&objects, &channels);
+        // The channel numbers move up to leave the bottom edge to the marks.
+        let mark_h = if marks.is_empty() { 0.0 } else { (cell_h * 0.16).clamp(3.0, 7.0) };
+
         for (i, &value) in channels.iter().enumerate() {
             let col = i % COLS;
             let row = i / COLS;
@@ -260,7 +282,7 @@ impl DmxMonitor {
             if cell_w >= 16.0 && cell_h >= 20.0 {
                 let font_size = if cell_h > 30.0 { 9.0 } else { 7.0 };
                 painter.text(
-                    egui::pos2(cell_rect.left() + 2.0, cell_rect.bottom() - font_size - 1.0),
+                    egui::pos2(cell_rect.left() + 2.0, cell_rect.bottom() - font_size - 1.0 - mark_h),
                     egui::Align2::LEFT_TOP,
                     format!("{}", i + 1),
                     egui::FontId::monospace(font_size),
@@ -279,7 +301,163 @@ impl DmxMonitor {
                 );
             }
         }
+
+        for mark in &marks {
+            for (row, cols) in grid_runs(mark.start, mark.len) {
+                let run = Rect::from_min_max(
+                    origin + Vec2::new(cols.start as f32 * cell_w, row as f32 * cell_h),
+                    origin + Vec2::new(cols.end as f32 * cell_w, (row + 1) as f32 * cell_h),
+                );
+                let strip = Rect::from_min_max(egui::pos2(run.left() + 1.5, run.bottom() - 1.5 - mark_h), egui::pos2(run.right() - 1.5, run.bottom() - 1.5));
+                match &mark.kind {
+                    MarkKind::Object(name) => {
+                        painter.rect_stroke(run.shrink(0.5), 2.0, Stroke::new(1.5_f32, theme::link_color(name)), StrokeKind::Inside);
+                    }
+                    MarkKind::Color(color) => {
+                        painter.rect_filled(strip, 0.0, *color);
+                    }
+                    MarkKind::Level(level) => {
+                        painter.rect_filled(strip, 0.0, CELL_BORDER);
+                        // A value split over two rows has no single place for a marker.
+                        if cols.len() == mark.len {
+                            let x = strip.left() + strip.width() * level.clamp(0.0, 1.0);
+                            painter.line_segment(
+                                [egui::pos2(x, strip.top() - 1.0), egui::pos2(x, strip.bottom() + 1.0)],
+                                Stroke::new(2.0_f32, VALUE_COLOR),
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+fn universe_of(object: &Object) -> UniverseKey {
+    UniverseKey {
+        interface_id: object.interface_id,
+        net: object.address.net,
+        subnet: object.address.subnet,
+        universe: object.address.universe,
+    }
+}
+
+/// Something the channel grid draws over a run of channels.
+#[derive(Debug, Clone, PartialEq)]
+struct Mark {
+    /// 0-based first channel and the number of channels.
+    start: usize,
+    len: usize,
+    kind: MarkKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum MarkKind {
+    /// A frame around everything an object sends, coloured by its name.
+    Object(String),
+    /// What the channels add up to as a colour.
+    Color(Color32),
+    /// What the channels add up to as one 0..1 value (a pan or a tilt).
+    Level(f32),
+}
+
+/// The marks of the objects of one universe, from the bytes it sends:
+/// a frame per object, and under every group of channels that make one value
+/// that value. Colours come from the bytes, so overrides show.
+fn overlay_marks(objects: &[Object], sent: &[u8; 512]) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let mut push = |start: usize, len: usize, kind: MarkKind| {
+        let len = len.min(CHANNEL_COUNT.saturating_sub(start));
+        if len > 0 {
+            marks.push(Mark { start, len, kind });
+        }
+    };
+    let unit = |ch: usize| sent.get(ch).copied().unwrap_or(0) as f32 / 255.0;
+    let wide = |ch: usize| {
+        let both = (sent.get(ch).copied().unwrap_or(0) as u32) << 8 | sent.get(ch + 1).copied().unwrap_or(0) as u32;
+        both as f32 / 65535.0
+    };
+    for object in objects {
+        let base = object.address.base_offset() as usize;
+        for channel in &object.channels {
+            let start = base + channel.offset as usize;
+            let end = (start + channel.kind.dmx_channel_count()).min(CHANNEL_COUNT);
+            if start >= end {
+                continue;
+            }
+            match &channel.kind {
+                ChannelKind::Dimmer => push(start, 1, MarkKind::Color(Color32::from_gray(sent[start]))),
+                ChannelKind::Color { mode: ColorMode::Hs } => {
+                    let color = egui::ecolor::Hsva::new(unit(start), unit(start + 1), 1.0, 1.0);
+                    push(start, 2, MarkKind::Color(color.into()));
+                }
+                ChannelKind::Color { mode } => {
+                    if let Some(color) = sent_color(mode, &sent[start..end]) {
+                        push(start, end - start, MarkKind::Color(to_color32(color)));
+                    }
+                }
+                ChannelKind::PanTilt { fine: false } => {
+                    push(start, 1, MarkKind::Level(unit(start)));
+                    push(start + 1, 1, MarkKind::Level(unit(start + 1)));
+                }
+                ChannelKind::PanTilt { fine: true } => {
+                    push(start, 2, MarkKind::Level(wide(start)));
+                    push(start + 2, 2, MarkKind::Level(wide(start + 2)));
+                }
+                ChannelKind::Raw { .. } => {}
+                ChannelKind::LedStrip { format, .. } => {
+                    let bpp = format.bytes_per_pixel();
+                    if bpp > 0 {
+                        for pixel in sent[start..end].chunks_exact(bpp).enumerate() {
+                            push(start + pixel.0 * bpp, bpp, MarkKind::Color(to_color32(format.decode(pixel.1))));
+                        }
+                    }
+                }
+            }
+        }
+        // Last, so the frame is drawn over the value strips.
+        push(base, object.dmx_footprint(), MarkKind::Object(object.name.clone()));
+    }
+    marks
+}
+
+/// The grid rows a run of channels covers, each with its columns.
+fn grid_runs(start: usize, len: usize) -> Vec<(usize, std::ops::Range<usize>)> {
+    let end = (start + len).min(CHANNEL_COUNT);
+    let mut runs = Vec::new();
+    let mut at = start;
+    while at < end {
+        let row = at / COLS;
+        let stop = end.min((row + 1) * COLS);
+        runs.push((row, at % COLS..stop - row * COLS));
+        at = stop;
+    }
+    runs
+}
+
+/// "Object / channel / byte" of a channel of the universe, for the header.
+fn describe_channel(objects: &[Object], ch: usize) -> Option<String> {
+    for object in objects {
+        let base = object.address.base_offset() as usize;
+        for channel in &object.channels {
+            let start = base + channel.offset as usize;
+            let count = channel.kind.dmx_channel_count();
+            if ch < start || ch >= start + count {
+                continue;
+            }
+            let labels = byte_labels(&channel.kind);
+            let byte = match &channel.kind {
+                ChannelKind::LedStrip { format, .. } => {
+                    let bpp = format.bytes_per_pixel().max(1);
+                    let label = labels.get((ch - start) % bpp).map(|l| l.1.as_str()).unwrap_or("");
+                    format!("pixel {} {}", (ch - start) / bpp + 1, label)
+                }
+                _ => labels.get(ch - start).map(|l| l.1.clone()).unwrap_or_default(),
+            };
+            return Some(format!("{} / {} / {}", object.name, channel.name, byte));
+        }
+    }
+    None
 }
 
 /// The override gestures of a channel cell, the same in both views: drag sets
@@ -599,6 +777,59 @@ mod tests {
         // A strip is shown one pixel at a time.
         let strip = ChannelKind::LedStrip { count: 60, format: PixelFormat::rgbw(6500) };
         assert_eq!(shorts(&strip), ["R", "G", "B", "W"]);
+    }
+
+    fn head() -> Object {
+        let mut fixture = crate::objects::fixture::Fixture::new(1, "Head");
+        fixture.add_channel(Channel::dimmer("Dimmer"));
+        fixture.add_channel(Channel::color("Color", ColorMode::Leds(PixelFormat::rgbw(6500))));
+        fixture.add_channel(Channel::pan_tilt("Move", true));
+        let address = crate::objects::fixture::DmxAddress { start_channel: 30, ..Default::default() };
+        Object::new(7, "Head 1", &fixture, address)
+    }
+
+    #[test]
+    fn the_overlay_marks_an_object_and_what_its_channels_add_up_to() {
+        let mut sent = [0u8; 512];
+        sent[29] = 128;
+        sent[30..34].copy_from_slice(&[255, 0, 0, 0]);
+        sent[34..38].copy_from_slice(&[0x80, 0x00, 0xFF, 0xFF]);
+        let marks = overlay_marks(&[head()], &sent);
+        assert_eq!(marks[0], Mark { start: 29, len: 1, kind: MarkKind::Color(Color32::from_gray(128)) });
+        assert_eq!(marks[1], Mark { start: 30, len: 4, kind: MarkKind::Color(Color32::from_rgb(255, 0, 0)) });
+        assert!(matches!(marks[2], Mark { start: 34, len: 2, kind: MarkKind::Level(v) } if (v - 0.5).abs() < 0.01));
+        assert!(matches!(marks[3], Mark { start: 36, len: 2, kind: MarkKind::Level(v) } if v == 1.0));
+        assert_eq!(marks[4], Mark { start: 29, len: 9, kind: MarkKind::Object("Head 1".into()) });
+    }
+
+    #[test]
+    fn a_strip_is_marked_pixel_by_pixel_and_cut_at_the_end_of_the_universe() {
+        let mut fixture = crate::objects::fixture::Fixture::new(1, "Strip");
+        fixture.add_channel(Channel::led_strip("Strip", 60, PixelFormat::grb()));
+        let address = crate::objects::fixture::DmxAddress { start_channel: 501, ..Default::default() };
+        let object = Object::new(1, "Shelf", &fixture, address);
+        let mut sent = [0u8; 512];
+        sent[500..503].copy_from_slice(&[10, 200, 30]);
+        let marks = overlay_marks(&[object], &sent);
+        assert_eq!(marks[0], Mark { start: 500, len: 3, kind: MarkKind::Color(Color32::from_rgb(200, 10, 30)) });
+        // 12 channels are left: four whole pixels and the frame.
+        assert_eq!(marks.len(), 5);
+        assert_eq!(marks[4], Mark { start: 500, len: 12, kind: MarkKind::Object("Shelf".into()) });
+    }
+
+    #[test]
+    fn a_run_of_channels_is_split_at_the_end_of_a_grid_row() {
+        assert_eq!(grid_runs(30, 4), [(0, 30..32), (1, 0..2)]);
+        assert_eq!(grid_runs(64, 32), [(2, 0..32)]);
+        assert_eq!(grid_runs(510, 9), [(15, 30..32)]);
+    }
+
+    #[test]
+    fn a_channel_is_described_by_object_channel_and_byte() {
+        let objects = [head()];
+        assert_eq!(describe_channel(&objects, 33).as_deref(), Some("Head 1 / Color / White 6500 K"));
+        assert_eq!(describe_channel(&objects, 35).as_deref(), Some("Head 1 / Move / fine"));
+        assert_eq!(describe_channel(&objects, 28), None);
     }
 
     #[test]
