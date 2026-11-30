@@ -397,6 +397,7 @@ impl NodeWidget for EffectStackWidget {
             let mut mute_toggle: Option<usize> = None;
             let mut solo_toggle: Option<usize> = None;
             let mut select: Option<u64> = None;
+            let mut grabbed: Option<u64> = None;
 
             if layers.is_empty() {
                 ui.colored_label(theme::TEXT_DIM, "Nothing linked. Pick this stack in an effect's or a stack's inspector.");
@@ -418,7 +419,9 @@ impl NodeWidget for EffectStackWidget {
                 if row_click.as_ref().is_some_and(|r| r.clicked()) {
                     select = Some(layer.node_id);
                 }
-                let hovered = row_click.as_ref().is_some_and(|r| r.hovered());
+                // By the pointer's place, not the row's own hover, which the
+                // handle and the buttons on top of the row take away from it.
+                let hovered = row_click.as_ref().is_some_and(|r| ui.rect_contains_pointer(r.rect));
                 let background = ui.painter().add(egui::Shape::Noop);
 
                 let (_, dropped) = ui.dnd_drop_zone::<usize, _>(egui::Frame::new(), |ui| {
@@ -428,11 +431,16 @@ impl NodeWidget for EffectStackWidget {
                             ui.horizontal(|ui| {
                                 // Room for the bar that marks the selected row.
                                 ui.add_space(3.0 * zoom);
-                                ui.dnd_drag_source(row_id, i, |ui| {
+                                let handle = ui.dnd_drag_source(row_id, i, |ui| {
                                     ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(theme::TEXT_DIM));
                                 })
                                 .response
                                 .on_hover_text("Drag to reorder");
+                                // Taking a layer by its handle selects it too
+                                // (on the press, since a drag is never a click).
+                                if handle.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
+                                    grabbed = Some(layer.node_id);
+                                }
 
                                 let mute_text = if layer.muted { egui_phosphor::regular::EYE_SLASH } else { egui_phosphor::regular::EYE };
                                 if ui.small_button(mute_text).on_hover_text("Mute").clicked() {
@@ -514,6 +522,9 @@ impl NodeWidget for EffectStackWidget {
             if let Some(n) = select {
                 // A second click on the selected row lets go of it.
                 self.selected = if self.selected == Some(n) { None } else { Some(n) };
+            }
+            if grabbed.is_some() {
+                self.selected = grabbed;
             }
         }
 
