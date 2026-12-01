@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 use egui::{self, Color32, Sense, Ui, Vec2};
 
 use crate::engine::effects::bar::Bar;
+use crate::engine::effects::comet::Comet;
 use crate::engine::effects::fill::Fill;
 use crate::engine::effects::node::{EffectDisplay, EffectKind};
 use crate::engine::effects::ripple::Ripple;
@@ -121,6 +122,13 @@ pub const SPARK_BURST: EffectSpec = EffectSpec {
     kind: "Burst",
     description: "Sparks thrown from a point each time it is triggered. They fly off at random speeds, slow down, flicker and burn out; the gradient runs from their birth to their death.",
     inputs: || SparkBurst::default().inputs(),
+};
+
+pub const COMET_BURST: EffectSpec = EffectSpec {
+    type_name: "Comet Burst",
+    kind: "Burst",
+    description: "A head of light that crosses the group once each time it is triggered, with a tail fading out behind it. The gradient runs from the head to the end of the tail.",
+    inputs: || Comet::default().inputs(),
 };
 
 pub struct EffectWidget {
@@ -360,5 +368,6 @@ mod tests {
         assert_eq!(WAVE_LOOP.type_name, Wave::default().type_name());
         assert_eq!(BAR_LOOP.type_name, Bar::default().type_name());
         assert_eq!(RIPPLE_BURST.type_name, Ripple::default().type_name());
+        assert_eq!(COMET_BURST.type_name, Comet::default().type_name());
     }
 }

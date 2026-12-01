@@ -16,6 +16,8 @@
 //! a while (a ripple from the kick).
 
 pub mod bar;
+pub mod comet;
+pub mod direction;
 pub mod fill;
 pub mod geometry;
 pub mod hub;
