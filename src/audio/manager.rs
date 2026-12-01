@@ -73,7 +73,7 @@ pub struct AudioInputRuntime {
 }
 
 impl AudioInputRuntime {
-    fn from_config(c: &AudioInputConfig) -> Self {
+    pub(crate) fn from_config(c: &AudioInputConfig) -> Self {
         Self {
             id: c.id,
             name: c.name.clone(),
