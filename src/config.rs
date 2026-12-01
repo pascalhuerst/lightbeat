@@ -85,6 +85,9 @@ pub struct AppConfig {
     pub show_dmx_monitor: bool,
     #[serde(default)]
     pub setup_tab: crate::app::panels::SetupTab,
+    /// Which tab the left panel shows.
+    #[serde(default)]
+    pub left_tab: crate::app::panels::LeftTab,
 }
 
 fn default_true() -> bool {
@@ -116,6 +119,7 @@ impl Default for AppConfig {
             show_setup: false,
             show_dmx_monitor: false,
             setup_tab: crate::app::panels::SetupTab::default(),
+            left_tab: crate::app::panels::LeftTab::default(),
         }
     }
 }
@@ -177,6 +181,7 @@ mod tests {
         assert!(!c.show_setup);
         assert!(!c.show_dmx_monitor);
         assert_eq!(c.setup_tab, crate::app::panels::SetupTab::Interfaces);
+        assert_eq!(c.left_tab, crate::app::panels::LeftTab::AddNodes);
         assert_eq!(c.idle_repaint_hz, 30.0);
     }
 
@@ -187,12 +192,14 @@ mod tests {
             show_setup: true,
             show_dmx_monitor: true,
             setup_tab: crate::app::panels::SetupTab::AudioInputs,
+            left_tab: crate::app::panels::LeftTab::Outline,
             msaa_samples: 4,
             ..Default::default()
         };
         let back: AppConfig = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert!(!back.show_add_nodes && back.show_setup && back.show_dmx_monitor);
         assert_eq!(back.setup_tab, crate::app::panels::SetupTab::AudioInputs);
+        assert_eq!(back.left_tab, crate::app::panels::LeftTab::Outline);
         assert_eq!(back.msaa_samples, 4);
     }
 }

@@ -6,6 +6,7 @@ use crate::engine::nodes::meta::subgraph::{BRIDGE_IN_NODE_ID, BRIDGE_OUT_NODE_ID
 use crate::engine::types::{DeskItem, NodeId, PanelItem, ParamDef, ParamValue, PortDir, PortId, PromotedParam, SnapshotSet};
 use crate::migrate::project::SCHEMA;
 use crate::migrate::Migration;
+use crate::widgets::nodes::bookmarks::{Bookmark, Bookmarks};
 use crate::widgets::nodes::desk::DeskDoc;
 use crate::widgets::nodes::{GraphLevel, NodeGraph};
 
@@ -36,6 +37,10 @@ pub struct ProjectFile {
     /// each node sits is on the node (`SavedNode::desk`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desk: Option<DeskDoc>,
+    /// The nine numbered places (View, Bookmarks). Root level only. Optional
+    /// like the Desk, so older files simply have none and need no upgrade step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bookmarks: Vec<Bookmark>,
     /// Canvas position of the Graph Input bridge pseudo-node inside a
     /// subgraph level. Not persisted via the `nodes` vec — bridges are
     /// auto-reconstructed on navigate_into, but their positions are
@@ -326,6 +331,7 @@ pub fn save_level(level: &GraphLevel, graph: &NodeGraph) -> ProjectFile {
         frames,
         view: None,
         desk: None,
+        bookmarks: Vec::new(),
         bridge_in_pos,
         bridge_out_pos,
     }
@@ -335,6 +341,7 @@ pub fn save_graph(graph: &NodeGraph) -> ProjectFile {
     // Always save the root level, regardless of which level is active.
     let mut project = save_level(graph.root_level(), graph);
     project.desk = Some(graph.desk().clone()).filter(|d| !d.is_default());
+    project.bookmarks = graph.bookmarks().to_saved();
     project
 }
 
@@ -362,6 +369,9 @@ pub fn load_graph(graph: &mut NodeGraph, project: &ProjectFile) -> Vec<usize> {
     let mut indices = Vec::new();
     if let Some(desk) = &project.desk {
         graph.set_desk(desk.clone());
+    }
+    if !project.bookmarks.is_empty() {
+        graph.set_bookmarks(Bookmarks::from_saved(&project.bookmarks));
     }
     for saved in &project.nodes {
         let id = NodeId(saved.id);
