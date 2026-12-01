@@ -376,8 +376,8 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     ));
     table.push(node(
         "Math", "Formula", (1, 1),
-        |id, s, _| Box::new(FormulaWidget::new(id, s)),
-        |id, _| Box::new(FormulaProcessNode::new(id)),
+        |id, s, ctx| Box::new(FormulaWidget::new(id, s, ctx.audio_inputs.clone())),
+        |id, ctx| Box::new(FormulaProcessNode::with_audio(id, ctx.audio_inputs.clone())),
     ));
     table.push(node(
         "Signal", "Random", (1, 1),

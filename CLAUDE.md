@@ -959,6 +959,18 @@ declarations named below.
   "Run continuously". *Transition* in "Phase out" mode is a curve shaper (trigger
   arms it, the phase input moves it, the output is the eased phase). Effects'
   lifetimes, Random's rate and the Envelope's stage times stay as times.
+- **Formula references** (`audio/references.rs`, `math/formula.rs`): a formula can
+  read a setting of an audio-input analyzer, `@master_in.beat_clock.min_bpm`,
+  to turn a 0..1 analyzer output back into units. Three slugs (`slug`: lower
+  case, each run of other characters than a-z0-9 one `_`, trimmed): the input's
+  name, the analyzer (`beat_clock`, `spectrum`, ...; repeats within one input
+  get `_2`, `_3`, the first stays bare) and the setting's name. Late-bound by
+  name and stored nowhere but in the text: the node (given
+  `NodeContext::audio_inputs`) looks the values up every 16 ms, not every tick,
+  from the running analyzers' handles. A name that does not resolve (also an
+  input without a stream) gives output 0 and a red error naming it; it works
+  again when the name is back. The inspector field completes after `@` and `.`
+  from the same setup data (`references::complete`).
 - **Lookup Table** (`math/lookup.rs`, category Route): rows of typed columns; the
   input is a row number or a 0..1 phase over the table (`Input`), past the ends
   it wraps or holds (`Edge`), and between rows it steps or blends (`Blend`;
