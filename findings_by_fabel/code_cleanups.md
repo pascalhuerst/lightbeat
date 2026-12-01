@@ -15,27 +15,29 @@ changed.
 
 ## Status
 
-Updated as items are implemented. Items not listed here are open.
+Updated as items are implemented. Each item has one row with its final state
+(rows are merged when a later commit finishes an item). Items not listed here
+are open.
 
 | Item | State | Commit / note |
 |---|---|---|
 | R1 | done | 8f0d27c: a setup that failed to load is never saved over and is kept as `setup.json.bad` |
-| R2 | done | 8f0d27c: file errors are shown in a "File problems" window (settings save still silent) |
+| R2 | done | 8f0d27c: file errors are shown in a "File problems" window; bea6940: the settings save too |
 | S5 | done | ebb5af5: `widgets/nodes/graph.rs` is now `widgets/nodes/graph/` (ten files, move-only) |
 | D2 | done | 819f375 |
 | D5 | done | 94246d9 |
 | D6 | done | ad35b00: the callbacks are used by the session and stay; the run loop, `LedHandle` and the allows are gone |
 | D7 | done | 26e0159 |
-| D8 | done | f93a96f (except `_is_factory_kind` in the input controller list) |
-| D4 | partly | f2c0195: engine and colour items. Open: `StepValueEdits`, `unshape` (widgets) |
+| D8 | done | f93a96f; 8595998: `_is_factory_kind` |
+| D4 | done | f2c0195: engine and colour items; 679d718: the rest |
 | D9 | done | 14a6687: the branches were identical since the first commit; collapsed |
-| D12 | partly | 06398e8: `color/gradient.rs`. Open: `&Box<T>` in the inspector, manual copies in the lookup widget |
+| D12 | done | 06398e8: `color/gradient.rs`; 679d718: the rest |
 | E5 | done | b4e5679 |
 | E6 | done | c68c9aa |
 | E7 | done | a8ea40f |
 | E9 | done | 2c1ebc9 |
 | R4 | done | 323f744 |
-| R3 | partly | 31d200d: setup and settings are written atomically. Open: project and autosave writes |
+| R3 | done | 31d200d: setup and settings are written atomically; 486e28d: the project and the autosave; macros since 2026-12-01 |
 | R7 | done | 31d200d |
 | S6 | done | merge 4799001: `main.rs` is 469 lines, the rest is `src/app/` (registry, files, update_ui, macros, panels, frame), move-only |
 | E1, D10 | done | da0c2e4 |
@@ -43,13 +45,13 @@ Updated as items are implemented. Items not listed here are open.
 | E4 | done | 8a34c1d |
 | E2 | done | 52ed3c3 |
 | E10 | done | bddb4e1 (the stacks still refresh their group targets every frame, which the audit had missed) |
-| D11 | partly | 8f0c476: graph module. Open: Gradient Source description, `project.rs` comment, `is_newer` doc comment |
+| D11 | done | 8f0c476: graph module; b5a13bb: descriptions |
 | R6 | done | 128cbaf: absolute deadlines, nodes read the measured step from `engine::time::dt()` |
 | S3 | done | 5254b9c, 4ec8ddd: the root graph owns an `InnerGraph` core |
 | S4 | done | CLAUDE.md corrected |
-| E8 | partly | fe5aacb: one lock and one `params()` per node per sync. Open: `ParamDef` names still allocate |
-| R5 | partly | f57f705: a tick panic is caught and stops the engine, `EngineHandle::is_running()`. Open: nothing in the UI shows it yet |
-| R8 | partly | bc0eb19: dropped commands are counted. Open: the UI does not react yet |
+| E8 | done | fe5aacb: one lock and one `params()` per node per sync; 21de914: `ParamDef` names and Choice options are `Cow<'static, str>`. The `Vec<ParamDef>` per call and the display re-boxing remain |
+| R5 | done | f57f705: a tick panic is caught and stops the engine, `EngineHandle::is_running()`; 41daa6d: the status bar says "Engine stopped" |
+| R8 | done | bc0eb19: dropped commands are counted; 41daa6d: the status bar says "Engine busy: N changes lost" |
 | T2 | done | the three personal JSON files are no longer tracked |
 | T4 | done | CLAUDE.md updated (again after each restructuring) |
 | U1 | skipped | saves a few lines per manager at the risk of the constructors `main.rs` calls |
@@ -64,9 +66,6 @@ Updated as items are implemented. Items not listed here are open.
 | M1, M2 | done | moved out of the loader into `src/migrate/project.rs` as upgrade steps 1-5 (with the rename tables, the Sin/Cos conversion and the override-port step); old files are converted on open with a backup |
 | M8 | kept | not a migration: untagged JSON cannot tell an Int from a Choice, so the value is read by the param's declared kind |
 | D3 | done | 679d718 |
-| D4 | done | 679d718 (rest) |
-| D12 | done | 679d718 (rest) |
-| D11 | done | b5a13bb (descriptions) |
 | D1 | done | 08e4962: no `allow(` left in `src`; nothing they covered was unused any more |
 | U2 | done | 2771dff: `ControllerBinding` in `widgets/nodes/io/controller_binding.rs` |
 | U3 | done | 4495924: `bind_controller` in `engine/nodes/io/status.rs` |
@@ -76,14 +75,9 @@ Updated as items are implemented. Items not listed here are open.
 | S7 | done | merge "feature/ports-once" (360a805 .. ab38a5d): 56 node types take their ports from one engine function (`ports()` / `ports_for(..)`), widgets convert with `UiPortDef::from_defs`. Not at runtime as sketched here: a widget must have its ports before the engine ticks. A test compares both halves of every node type. Found on the way: the Input Controller widget started without `connected` |
 | U4 | done | 71555bc .. 7049324: `node_identity!` (70 widgets) and `with_display` (22 uses); no base struct |
 | U7 | done | ee14615: `parking_lot::Mutex` (and `Condvar` in the MIDI hub) for all shared state; no `lock().unwrap()` left. A panic in a tick no longer poisons the UI's locks |
-| E8 (rest) | done | 21de914: `ParamDef` names and Choice options are `Cow<'static, str>`. The `Vec<ParamDef>` per call and the display re-boxing remain |
 | U5 | partly, by choice | 6c46d3a, a5cec79, 5403819: `FloatParam` / `IntParam` (`engine/param_spec.rs`) state name, range and clamp once on 24 nodes. Nodes whose `set_param` does real work keep theirs; the one-line port accessors were not turned into arrays (no gain) |
 | U6 | partly, by choice | b1b50f0 .. 122340f: Gain, Trigger Hold, XY Pad and Gradient Stops no longer save their params twice; Lookup, Gradient Source, Palette Select, Color Mixer, Peak Level Meter, Meter, Step Sequencer, Portals and Subgraph use one serde config struct on both sides, same keys. Fader/Button (null vs missing, click events) and one-key nodes are left |
 | T1 | done | 669a383 .. 0283812: `cargo clippy --all-targets -- -D warnings` is clean and a CI job runs it (Linux). `type_complexity` and `too_many_arguments` are switched off in `Cargo.toml`. No format check: the code stays unformatted by decision |
-| R2 (settings) | done | bea6940 |
-| R3 (project file) | done | 486e28d |
-| R5, R8 (UI part) | done | 41daa6d: the status bar says "Engine stopped" or "Engine busy: N changes lost" |
-| D8 (rest) | done | 8595998 |
 
 Checked against your own files on 2026-11-13: `setup.json` uses the new pixel
 format only (M3 can go), no saved Fader or Fader Group uses the old keys (M4,

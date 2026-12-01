@@ -22,19 +22,20 @@ tabs, DMX Monitor).
 
 ## Status
 
-Updated as items are implemented. Items not listed here are open.
+Updated as items are implemented. Each item has one row with its final state
+(rows are merged when a later commit finishes an item). Items not listed here
+are open.
 
 | Item | State | Commit / note |
 |---|---|---|
 | 1.1 - 1.9 | done | 8f0d27c |
 | 1.10 | done | 8f0d27c (outer wires), 8f6b1fc (wires on the bridges inside a subgraph and on Portal Receives) |
-| 2.2 | partly | merge "feature/setup-panels": "(missing)" placeholders everywhere. Open: "used by N" next to delete |
+| 2.2 | done | merge "feature/setup-panels": "(missing)" placeholders everywhere; 861674b: delete buttons say what uses the thing |
 | 2.3 | done | c53ff0e |
 | 3.1 - 3.9, 3.11, 3.13, 3.14 | done | merge "feature/setup-panels" (one commit per tab: ea4255e .. 41af053). Input controllers have no Enabled flag in the model, none was added |
-| 3.10 | partly | Audio Inputs' button is "Rescan". Open: status-bar Rescan, one banner text |
-| 3.12 | open | needs the gradient editor in the tab |
+| 3.10 | done | Audio Inputs' button is "Rescan"; 5c3cf3d: one Rescan and one banner |
 | 4.7 | done | 6f62bfd |
-| 10.1 - 10.3, 10.6 | partly | done inside the Setup tabs and the DMX monitor |
+| 10.1 - 10.3, 10.6 | done | inside the Setup tabs and the DMX monitor; 96e524b, 395d014 in the shell; b8b5759 for node widgets |
 | 2.1 | done | 0052003 |
 | 4.1 | done | c99970b |
 | 4.2 | done | 61118b6 |
@@ -43,10 +44,9 @@ Updated as items are implemented. Items not listed here are open.
 | 4.5 | done | 5436c27 |
 | 4.6 | done | 9bd6077 |
 | 4.9 | done | 850f5f3 |
-| 10.1, 10.2, 10.6 | partly | 96e524b, 395d014: done in the shell as well |
 | 4.8 | done | 0a5e293 |
 | 5.5 | done | b5a13bb |
-| 7 (name field row) | done | f8c616a. The rest of the table (port and param names) is open |
+| 7 (name field row) | done | f8c616a |
 | 8.1 | done | eb12e05 |
 | 8.2 | done | 5ee7cd7 |
 | 8.4 | done | f3e658d |
@@ -57,8 +57,6 @@ Updated as items are implemented. Items not listed here are open.
 | 10.4 | done | 10e86f5 |
 | 10.5 | done | ab42e63, 85e121b: one helper for unit fields (ms, s, fps, K, ch) |
 | 10.6 | done | b8b5759 for node widgets; what remains is computed from data |
-| 2.2 (rest) | done | 861674b: delete buttons say what uses the thing |
-| 3.10 (rest) | done | 5c3cf3d: one Rescan and one banner |
 | 3.12 | done | 18f19bf: presets are edited in their tab; "Update preset" on the Gradient Source (until the project is reloaded, the node does not remember the preset) |
 | 4.5 (rest) | done | b8254bb |
 | 5.1 | done | ad9061b: nodes are registered under the 14 quick-add groups; the panel, the menus and quick add agree |
