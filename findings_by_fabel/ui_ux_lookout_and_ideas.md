@@ -14,14 +14,25 @@ abstractions that are *orthogonal* to nesting:
 Plus one repair to nesting itself: **subgraphs that are instances of one
 definition** rather than copies.
 
-## Status (2026-11-19)
+## Status (2026-12-01)
 
-All five steps of section 7 are implemented (branches `feature/step1-navigation`
-to `feature/step5-desk`, merged together); `CLAUDE.md` section 3e describes
-what was built. Of section 6, items 1, 2 and 4 are done; 3 and 5 to 9 are open.
+All five steps of section 7 are implemented and released; `CLAUDE.md` section
+3e describes what was built, and `outlook_test_checklist.md` lists what to try
+by hand. Buses also cross subgraph ports and portals now.
+
+Still open, all from section 6 (navigation aids):
+
+- 3 Outline panel
+- 5 Semantic zoom: partly. Node bodies show less below 70 % and 45 % zoom
+  (`Detail`); nodes are not yet drawn as plain titled blocks.
+- 6 Bookmarks
+- 7 Back / forward
+- 8 Collapsible frames
+- 9 Port tags instead of Receive nodes
+
 Differences from the proposal: every instance of a linked subgraph keeps its
-full inner graph in the file (the file does not shrink); a bus cannot cross a
-subgraph port or a portal yet. The text below is the original proposal.
+full inner graph in the file (the file does not shrink); a Subgraph cannot
+itself be run as lanes. The text below is the original proposal.
 
 ---
 

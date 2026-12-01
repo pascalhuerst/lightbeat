@@ -13,6 +13,14 @@ view, linked subgraphs, find and bookmarks) are in
 
 Effort: S = a day or less, M = a few days, L = a week or more.
 
+## Status (2026-12-01)
+
+Proposals; none of the sections has been worked through. Built so far, each
+on request and not from this list: Phase Scaler settings as inputs (section 4,
+"yours"), a `connected` output on every hardware node, Art-Net node discovery,
+the DMX monitor's Fixtures view and object overlay, named effects. Everything
+else below is open. The open items of your own notes are in `things.txt`.
+
 ---
 
 ## 1. Playing live
