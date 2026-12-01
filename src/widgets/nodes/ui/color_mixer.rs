@@ -1,13 +1,39 @@
 use egui::{self, Ui};
 
 use crate::color::{ColorConvert, Hsv, Rgb};
-use crate::engine::nodes::ui::color_mixer::{
-    ColorMixerDisplay, MixerConfig, MixerMode, MixerView, MIXER_MODE_NAMES, MIXER_VIEW_NAMES,
-};
+use crate::engine::nodes::ui::color_mixer::{ColorMixerDisplay, MixerConfig, MixerMode};
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
+
+/// Room around the picture, the height of the brightness strip and of a row
+/// of numbers, the gap between the parts, the least height the plane keeps
+/// before rows of numbers are added, and the width of a row's caption: all at
+/// zoom 1.
+const PADDING: f32 = 6.0;
+const STRIP_HEIGHT: f32 = 14.0;
+const ROW_HEIGHT: f32 = 18.0;
+const GAP: f32 = 5.0;
+const PLANE_MIN_HEIGHT: f32 = 56.0;
+const CAPTION_WIDTH: f32 = 30.0;
+
+/// The rows of numbers under the plane, in the order they appear as the node
+/// grows.
+#[derive(Clone, Copy)]
+enum Row {
+    Rgb,
+    Hsv,
+    Hex,
+}
+
+const ROWS: [Row; 3] = [Row::Rgb, Row::Hsv, Row::Hex];
+
+/// How many rows of numbers fit under a plane of its least height.
+fn rows_that_fit(height: f32, zoom: f32) -> usize {
+    let fixed = (2.0 * PADDING + PLANE_MIN_HEIGHT + GAP + STRIP_HEIGHT) * zoom;
+    (((height - fixed) / ((ROW_HEIGHT + GAP) * zoom)).floor().max(0.0) as usize).min(ROWS.len())
+}
 
 /// Hue steps the plane is drawn with; the colors between them are blended.
 const HUE_STEPS: usize = 24;
@@ -17,7 +43,6 @@ pub struct ColorMixerWidget {
     shared: SharedState,
     name: String,
     mode: MixerMode,
-    view: MixerView,
     values: [f32; 3],
     /// Where the plane's marker stands. A color alone does not say: white has
     /// no hue and black neither hue nor saturation, so the marker would jump
@@ -105,7 +130,6 @@ impl ColorMixerWidget {
             shared,
             name: String::new(),
             mode: MixerMode::Rgb,
-            view: MixerView::Plane,
             values: [1.0; 3],
             held: Hsv::new(0.0, 0.0, 1.0),
             settle_until: 0.0,
@@ -117,14 +141,13 @@ impl ColorMixerWidget {
         with_display::<ColorMixerDisplay, _>(&self.shared, |d| {
             self.name = d.name.clone();
             self.mode = d.mode;
-            self.view = d.view;
             self.values = d.values;
         });
     }
 
     fn push_config(&self) {
         let mut s = self.shared.lock();
-        s.pending_config = Some(MixerConfig::new(&self.name, self.mode, self.values, self.view).to_value());
+        s.pending_config = Some(MixerConfig::new(&self.name, self.mode, self.values).to_value());
     }
 
     fn color(&self) -> Rgb {
@@ -135,111 +158,116 @@ impl ColorMixerWidget {
         self.values = self.mode.sliders_for(c);
     }
 
-    fn set_mode(&mut self, mode: MixerMode) {
-        if mode == self.mode { return; }
-        let c = self.color();
-        self.values = mode.sliders_for(c);
-        self.mode = mode;
-        self.push_config();
+    /// The marker moved (plane, strip or the HSV numbers): the color follows.
+    fn set_held(&mut self, held: Hsv, now: f64) {
+        self.held = held;
+        self.set_color(held.to_rgb());
+        self.settle_until = now + 0.2;
     }
 
-    /// The plane (hue across, saturation from full at the top to none at the
-    /// bottom) over a strip with the color and its brightness.
-    fn show_plane(&mut self, ui: &mut Ui, zoom: f32) -> bool {
-        let strip_height = 14.0 * zoom;
-        let gap = 4.0 * zoom;
-        // One allocation cut in two by hand: separate ones would put the
-        // layout's own spacing between them and no longer fit the node.
-        let (area, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-        let row_height = strip_height.min(area.height() / 3.0);
-        let row = egui::Rect::from_min_max(egui::pos2(area.left(), area.bottom() - row_height), area.max);
-        let plane = egui::Rect::from_min_max(area.min, egui::pos2(area.right(), (row.top() - gap).max(area.top())));
-        let swatch = egui::Rect::from_min_size(row.min, egui::vec2(row.height(), row.height()));
-        let strip = egui::Rect::from_min_max(egui::pos2((swatch.right() + gap).min(row.right()), row.top()), row.max);
-        let plane_response = ui.interact(plane, ui.id().with(("mixer_plane", self.id.0)), egui::Sense::click_and_drag());
-        let strip_response = ui.interact(strip, ui.id().with(("mixer_value", self.id.0)), egui::Sense::click_and_drag());
-
-        let now = ui.input(|i| i.time);
-        if now > self.settle_until {
-            self.held = marker_for(self.held, self.color());
+    /// The plane: hue across, saturation from full at the top to none at the
+    /// bottom.
+    fn show_plane(&mut self, ui: &mut Ui, plane: egui::Rect, zoom: f32, now: f64) -> bool {
+        let response = ui.interact(plane, ui.id().with(("mixer_plane", self.id.0)), egui::Sense::click_and_drag());
+        let picked = held_at(&response, plane).map(|(x, y)| Hsv::new(x, 1.0 - y, self.held.v));
+        if let Some(held) = picked {
+            self.set_held(held, now);
         }
-        let before = self.held;
-        if let Some((x, y)) = held_at(&plane_response, plane) {
-            self.held = Hsv::new(x, 1.0 - y, self.held.v);
-        }
-        if let Some((x, _)) = held_at(&strip_response, strip) {
-            self.held.v = x;
-        }
-        let changed = self.held != before;
-        if changed {
-            let c = self.held.to_rgb();
-            self.set_color(c);
-            self.settle_until = now + 0.2;
-        }
-
-        let painter = ui.painter();
+        let painter = ui.painter().with_clip_rect(plane.intersect(ui.clip_rect()));
         // Drawn at full brightness, so a color can be found while it is dark.
         let hues: Vec<egui::Color32> = (0..=HUE_STEPS)
             .map(|i| to_color32(Hsv::new(i as f32 / HUE_STEPS as f32, 1.0, 1.0).to_rgb()))
             .collect();
         let white = vec![to_color32(Rgb::WHITE); hues.len()];
-        blended_rect(painter, plane, &hues, &white);
+        blended_rect(&painter, plane, &hues, &white);
         let at = egui::pos2(
             egui::lerp(plane.left()..=plane.right(), self.held.h),
             egui::lerp(plane.top()..=plane.bottom(), 1.0 - self.held.s),
         );
-        painter.circle_stroke(at, 4.0 * zoom, egui::Stroke::new(2.5 * zoom, theme::BG_DEEP));
-        painter.circle_stroke(at, 4.0 * zoom, egui::Stroke::new(1.0 * zoom, theme::TEXT_BRIGHT));
+        painter.circle_stroke(at, 5.0 * zoom, egui::Stroke::new(3.0 * zoom, theme::BG_DEEP));
+        painter.circle_stroke(at, 5.0 * zoom, egui::Stroke::new(1.5 * zoom, theme::TEXT_BRIGHT));
+        picked.is_some()
+    }
 
+    /// The color as it is, and next to it the strip that sets its brightness.
+    fn show_strip(&mut self, ui: &mut Ui, row: egui::Rect, zoom: f32, now: f64) -> bool {
+        let swatch = egui::Rect::from_min_size(row.min, egui::vec2((CAPTION_WIDTH * zoom).min(row.width() / 3.0), row.height()));
+        let strip = egui::Rect::from_min_max(egui::pos2(swatch.right() + GAP * zoom, row.top()), row.max);
+        let response = ui.interact(strip, ui.id().with(("mixer_value", self.id.0)), egui::Sense::click_and_drag());
+        let picked = held_at(&response, strip).map(|(x, _)| Hsv::new(self.held.h, self.held.s, x));
+        if let Some(held) = picked {
+            self.set_held(held, now);
+        }
+        let painter = ui.painter();
+        let border = egui::Stroke::new(1.0 * zoom, theme::BG_HIGH);
         painter.rect_filled(swatch, 2.0 * zoom, to_color32(self.color()));
+        painter.rect_stroke(swatch, 2.0 * zoom, border, egui::StrokeKind::Inside);
         let ends = [to_color32(Rgb::BLACK), to_color32(Hsv::new(self.held.h, self.held.s, 1.0).to_rgb())];
         blended_rect(painter, strip, &ends, &ends);
+        painter.rect_stroke(strip, 0.0, border, egui::StrokeKind::Inside);
         let x = egui::lerp(strip.left()..=strip.right(), self.held.v);
-        painter.vline(x, strip.y_range(), egui::Stroke::new(3.0 * zoom, theme::BG_DEEP));
-        painter.vline(x, strip.y_range(), egui::Stroke::new(1.0 * zoom, theme::TEXT_BRIGHT));
-        changed
+        painter.vline(x, strip.y_range(), egui::Stroke::new(4.0 * zoom, theme::BG_DEEP));
+        painter.vline(x, strip.y_range(), egui::Stroke::new(1.5 * zoom, theme::TEXT_BRIGHT));
+        picked.is_some()
     }
 
-    fn show_sliders(&mut self, ui: &mut Ui, zoom: f32, detail: Detail) -> bool {
-        let mut changed = false;
-        ui.spacing_mut().slider_width = (ui.available_width() - 60.0 * zoom).max(40.0 * zoom);
-        for (name, v) in self.mode.channel_names().iter().zip(self.values.iter_mut()) {
-            let slider = egui::Slider::new(v, 0.0..=1.0).show_value(false);
-            let slider = if detail == Detail::Full { slider.text(*name) } else { slider };
-            changed |= ui.add(slider).changed();
-        }
-        changed
-    }
-
-    /// The three values as numbers in the mode's own units, and the color as hex.
-    fn show_numbers(&mut self, ui: &mut Ui) -> bool {
-        let mut changed = false;
-        let names = self.mode.channel_names();
-        let scales = self.mode.number_scales();
-        ui.horizontal(|ui| {
-            let gap = ui.spacing().item_spacing.x;
-            let width = ((ui.available_width() - 2.0 * gap) / 3.0).max(1.0);
-            let height = ui.spacing().interact_size.y;
-            for ((name, v), (full, unit)) in names.iter().zip(self.values.iter_mut()).zip(scales) {
+    /// One row of numbers: its caption, then three values or the hex field.
+    fn show_row(&mut self, ui: &mut Ui, row: Row, rect: egui::Rect, zoom: f32, now: f64) -> bool {
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+        let ui = &mut ui;
+        let caption = match row {
+            Row::Rgb => "RGB",
+            Row::Hsv => "HSV",
+            Row::Hex => "Hex",
+        };
+        ui.add_sized([CAPTION_WIDTH * zoom, rect.height()], egui::Label::new(egui::RichText::new(caption).color(theme::TEXT_DIM)).truncate());
+        ui.add_space((GAP * zoom - ui.spacing().item_spacing.x).max(0.0));
+        let gap = ui.spacing().item_spacing.x;
+        let third = ((ui.available_width() - 2.0 * gap) / 3.0).max(1.0);
+        // Three numbers shown as 0..`full`, kept as 0..1.
+        let numbers = |ui: &mut Ui, values: &mut [f32; 3], scales: [(f32, &str, &str); 3]| {
+            let mut changed = false;
+            for (v, (full, unit, name)) in values.iter_mut().zip(scales) {
                 let mut number = (*v * full).round();
                 let drag = egui::DragValue::new(&mut number).range(0.0..=full).speed(1.0).suffix(unit);
-                if ui.add_sized([width, height], drag).on_hover_text(*name).changed() {
+                if ui.add_sized([third, rect.height()], drag).on_hover_text(name).changed() {
                     *v = number / full;
                     changed = true;
                 }
             }
-        });
-        let mut text = self.hex.clone().unwrap_or_else(|| hex_of(self.color()));
-        let field = egui::TextEdit::singleline(&mut text)
-            .id(egui::Id::new(("mixer_hex", self.id.0)))
-            .desired_width(ui.available_width());
-        let response = ui.add(field).on_hover_text("The color as hex: RRGGBB or RGB");
-        if response.changed() && let Some(c) = parse_hex(&text) {
-            self.set_color(c);
-            changed = true;
+            changed
+        };
+        match row {
+            Row::Rgb => {
+                let c = self.color();
+                let mut values = [c.r, c.g, c.b];
+                let changed = numbers(ui, &mut values, [(255.0, "", "Red"), (255.0, "", "Green"), (255.0, "", "Blue")]);
+                if changed {
+                    self.set_color(Rgb::new(values[0], values[1], values[2]));
+                }
+                changed
+            }
+            Row::Hsv => {
+                let mut values = [self.held.h, self.held.s, self.held.v];
+                let changed = numbers(ui, &mut values, [(360.0, "\u{b0}", "Hue"), (100.0, "%", "Saturation"), (100.0, "%", "Brightness")]);
+                if changed {
+                    self.set_held(Hsv::new(values[0], values[1], values[2]), now);
+                }
+                changed
+            }
+            Row::Hex => {
+                let mut text = self.hex.clone().unwrap_or_else(|| hex_of(self.color()));
+                let field = egui::TextEdit::singleline(&mut text).id(egui::Id::new(("mixer_hex", self.id.0)));
+                let response = ui.add_sized([ui.available_width(), rect.height()], field).on_hover_text("RRGGBB or RGB");
+                let parsed = if response.changed() { parse_hex(&text) } else { None };
+                if let Some(c) = parsed {
+                    self.set_color(c);
+                }
+                self.hex = response.has_focus().then_some(text);
+                parsed.is_some()
+            }
         }
-        self.hex = response.has_focus().then_some(text);
-        changed
     }
 }
 
@@ -248,7 +276,7 @@ impl NodeWidget for ColorMixerWidget {
     node_identity!("Color Mixer");
     fn title(&self) -> &str { &self.name }
     fn description(&self) -> &'static str {
-        "A color picked on a plane (hue across, saturation down, brightness below), mixed with three sliders or typed as numbers and hex, in RGB, HSV or CMY. Switching view or mode keeps the color."
+        "Pick a color on the plane (hue across, saturation down) and set its brightness on the strip below. Made taller, the node also shows the color as RGB, HSV and hex numbers to type or drag."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&crate::engine::nodes::ui::color_mixer::ports().0) }
@@ -260,24 +288,42 @@ impl NodeWidget for ColorMixerWidget {
     }
 
     fn layout(&self) -> NodeLayout { NodeLayout::compact().with_side_inset(8.0) }
-    fn min_width(&self) -> f32 { 150.0 }
-    fn min_content_height(&self) -> f32 { 84.0 }
+    fn min_width(&self) -> f32 { 160.0 }
+    fn min_content_height(&self) -> f32 { 2.0 * PADDING + PLANE_MIN_HEIGHT + GAP + STRIP_HEIGHT }
     fn resizable(&self) -> bool { true }
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         self.sync_from_display();
-        // Under the point where a control can be grabbed only the swatch is
-        // left, and numbers need the full size to be read.
-        let changed = match (self.view, Detail::of(zoom)) {
-            (_, Detail::Minimal) | (MixerView::Numbers, Detail::Reduced) => false,
-            (MixerView::Plane, _) => self.show_plane(ui, zoom),
-            (MixerView::Sliders, detail) => self.show_sliders(ui, zoom, detail),
-            (MixerView::Numbers, Detail::Full) => self.show_numbers(ui),
-        };
-        let rest = ui.available_size();
-        if rest.y >= 1.0 {
-            let (rect, _) = ui.allocate_exact_size(rest, egui::Sense::hover());
-            ui.painter().rect_filled(rect, 3.0 * zoom, to_color32(self.color()));
+        let detail = Detail::of(zoom);
+        let (area, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+        let area = area.shrink2(egui::vec2(0.0, (PADDING * zoom).min(area.height() / 4.0)));
+        // Too small to grab anything: only the color.
+        if detail == Detail::Minimal {
+            ui.painter().rect_filled(area, 3.0 * zoom, to_color32(self.color()));
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        if now > self.settle_until {
+            self.held = marker_for(self.held, self.color());
+        }
+
+        // From the bottom up: the rows of numbers that fit, the strip, and
+        // the plane takes what is left.
+        let rows = if detail == Detail::Full { rows_that_fit(area.height() + 2.0 * PADDING * zoom, zoom) } else { 0 };
+        let step = (ROW_HEIGHT + GAP) * zoom;
+        let rows_top = area.bottom() - rows as f32 * step;
+        let strip = egui::Rect::from_min_max(
+            egui::pos2(area.left(), (rows_top - STRIP_HEIGHT * zoom).max(area.top())),
+            egui::pos2(area.right(), rows_top),
+        );
+        let plane = egui::Rect::from_min_max(area.min, egui::pos2(area.right(), (strip.top() - GAP * zoom).max(area.top())));
+
+        let mut changed = self.show_plane(ui, plane, zoom, now);
+        changed |= self.show_strip(ui, strip, zoom, now);
+        for (i, row) in ROWS.iter().take(rows).enumerate() {
+            let top = rows_top + GAP * zoom + i as f32 * step;
+            let rect = egui::Rect::from_min_max(egui::pos2(area.left(), top), egui::pos2(area.right(), top + ROW_HEIGHT * zoom));
+            changed |= self.show_row(ui, *row, rect, zoom, now);
         }
         if changed {
             self.push_config();
@@ -291,37 +337,6 @@ impl NodeWidget for ColorMixerWidget {
                 self.push_config();
             }
         });
-        ui.horizontal(|ui| {
-            ui.label("View");
-            let mut view = self.view;
-            egui::ComboBox::from_id_salt(("mixer_view", self.id))
-                .selected_text(MIXER_VIEW_NAMES[view.to_index()])
-                .show_ui(ui, |ui| {
-                    for (i, n) in MIXER_VIEW_NAMES.iter().enumerate() {
-                        ui.selectable_value(&mut view, MixerView::from_index(i), *n);
-                    }
-                });
-            if view != self.view {
-                self.view = view;
-                self.push_config();
-            }
-        })
-        .response
-        .on_hover_text("How the node sets its color: on a color plane, with three sliders, or as typed numbers");
-        ui.horizontal(|ui| {
-            ui.label("Mode");
-            let mut mode = self.mode;
-            egui::ComboBox::from_id_salt(("mixer_mode", self.id))
-                .selected_text(MIXER_MODE_NAMES[mode.to_index()])
-                .show_ui(ui, |ui| {
-                    for (i, n) in MIXER_MODE_NAMES.iter().enumerate() {
-                        ui.selectable_value(&mut mode, MixerMode::from_index(i), *n);
-                    }
-                });
-            self.set_mode(mode);
-        })
-        .response
-        .on_hover_text("What the sliders and the numbers are: RGB, HSV or CMY");
     }
 }
 
@@ -352,9 +367,11 @@ mod tests {
     }
 
     #[test]
-    fn every_mode_reads_a_full_slider_as_its_top_number() {
-        assert_eq!(MixerMode::Rgb.number_scales().map(|s| s.0), [255.0; 3]);
-        assert_eq!(MixerMode::Hsv.number_scales().map(|s| s.0), [360.0, 100.0, 100.0]);
-        assert_eq!(MixerMode::Cmy.number_scales().map(|s| s.0), [100.0; 3]);
+    fn rows_of_numbers_appear_as_the_node_grows() {
+        let least = 2.0 * PADDING + PLANE_MIN_HEIGHT + GAP + STRIP_HEIGHT;
+        assert_eq!(rows_that_fit(least, 1.0), 0);
+        assert_eq!(rows_that_fit(least + ROW_HEIGHT + GAP, 1.0), 1);
+        assert_eq!(rows_that_fit(2.0 * (least + ROW_HEIGHT + GAP), 2.0), 1);
+        assert_eq!(rows_that_fit(1000.0, 1.0), ROWS.len());
     }
 }
