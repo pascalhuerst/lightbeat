@@ -13,7 +13,7 @@
 //! 5: node types and settings carry their current names; Sin and Cos are LFOs.
 //! 6: the Launchpad S, the groups and the banks gained a bus output.
 //! 7: the XY Pad has one Position output instead of x and y.
-//! 8: the Color Mixer says how its body sets the color.
+//! 8: nothing (see `unchanged`).
 
 use std::collections::HashMap;
 
@@ -32,7 +32,7 @@ pub const SCHEMA: Schema = Schema {
         Step { to: 5, apply: current_names },
         Step { to: 6, apply: bus_outputs_first },
         Step { to: 7, apply: xy_pad_position_output },
-        Step { to: 8, apply: color_mixer_view },
+        Step { to: 8, apply: unchanged },
     ],
     nested: inner_graphs,
 };
@@ -314,18 +314,10 @@ fn xy_pad_position_output(level: &mut Value) {
 
 // --- 8 ----------------------------------------------------------------------
 
-/// The Color Mixer gained a "view" and a new one starts as a color plane (0).
-/// The ones in a file were made as sliders (1) and stay that way.
-fn color_mixer_view(level: &mut Value) {
-    for n in nodes_mut(level).filter(|n| n.get("type_name").and_then(Value::as_str) == Some("Color Mixer")) {
-        match n.get_mut("data") {
-            Some(Value::Object(data)) => {
-                data.entry("view").or_insert(json!(1));
-            }
-            _ => n["data"] = json!({"view": 1}),
-        }
-    }
-}
+/// A build that was tried but never released wrote files of version 8 (a
+/// Color Mixer setting that was dropped again; its key is ignored on load).
+/// The number stays taken so that those files still open.
+fn unchanged(_level: &mut Value) {}
 
 #[cfg(test)]
 mod tests {
@@ -587,15 +579,5 @@ mod tests {
         let inner = &root["nodes"][0]["inner_graph"];
         assert_eq!(wires(inner), [(8, 0, 2, 0), (1, 0, 8, 0)]);
         assert_eq!(root["nodes"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn color_mixers_of_a_file_keep_their_sliders() {
-        let mut saved = node("Color Mixer", 1);
-        saved["data"] = json!({"name": "Wash", "mode": 1, "values": [0.2, 0.4, 0.6]});
-        let out = upgraded(json!({"version": 7, "nodes": [saved, node("Color Mixer", 2), node("Add", 3)], "connections": []}));
-        assert_eq!(out["nodes"][0]["data"], json!({"name": "Wash", "mode": 1, "values": [0.2, 0.4, 0.6], "view": 1}));
-        assert_eq!(out["nodes"][1]["data"], json!({"view": 1}));
-        assert!(out["nodes"][2].get("data").is_none());
     }
 }

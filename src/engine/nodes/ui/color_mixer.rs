@@ -1,5 +1,6 @@
-//! Color Mixer: a color picked on a plane, mixed with three sliders or typed
-//! as numbers (RGB, HSV or CMY), output on a Color port.
+//! Color Mixer: a color picked on a plane or typed as numbers, output on a
+//! Color port. The three stored values are in the node's mode (RGB, HSV or
+//! CMY), which older projects chose; a new node is RGB.
 
 use crate::color::{ColorConvert, Hsv, Rgb};
 use serde::{Deserialize, Serialize};
@@ -11,39 +12,6 @@ pub enum MixerMode {
     Rgb,
     Hsv,
     Cmy,
-}
-
-pub const MIXER_MODE_NAMES: &[&str] = &["RGB", "HSV", "CMY"];
-
-/// How the node's body lets the color be set. The color is the same in all
-/// of them; the saved index is the order here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MixerView {
-    /// Hue across, saturation down, and a brightness strip.
-    Plane,
-    Sliders,
-    /// Typed values in the mode's own units, and a hex field.
-    Numbers,
-}
-
-pub const MIXER_VIEW_NAMES: &[&str] = &["Plane", "Sliders", "Numbers"];
-
-impl MixerView {
-    pub fn to_index(self) -> usize {
-        match self {
-            MixerView::Plane => 0,
-            MixerView::Sliders => 1,
-            MixerView::Numbers => 2,
-        }
-    }
-
-    pub fn from_index(i: usize) -> Self {
-        match i {
-            1 => MixerView::Sliders,
-            2 => MixerView::Numbers,
-            _ => MixerView::Plane,
-        }
-    }
 }
 
 /// The ports, stated once: the widget builds its own from this, so the two
@@ -69,24 +37,6 @@ impl MixerMode {
             1 => MixerMode::Hsv,
             2 => MixerMode::Cmy,
             _ => MixerMode::Rgb,
-        }
-    }
-
-    pub fn channel_names(self) -> [&'static str; 3] {
-        match self {
-            MixerMode::Rgb => ["R", "G", "B"],
-            MixerMode::Hsv => ["H", "S", "V"],
-            MixerMode::Cmy => ["C", "M", "Y"],
-        }
-    }
-
-    /// What a full slider reads as a number in this mode, and its unit:
-    /// bytes for RGB, degrees and percent for HSV, percent for CMY.
-    pub fn number_scales(self) -> [(f32, &'static str); 3] {
-        match self {
-            MixerMode::Rgb => [(255.0, ""); 3],
-            MixerMode::Hsv => [(360.0, "\u{b0}"), (100.0, "%"), (100.0, "%")],
-            MixerMode::Cmy => [(100.0, "%"); 3],
         }
     }
 
@@ -123,13 +73,11 @@ pub struct MixerConfig {
     mode: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     values: Option<Vec<f32>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    view: Option<usize>,
 }
 
 impl MixerConfig {
-    pub fn new(name: &str, mode: MixerMode, values: [f32; 3], view: MixerView) -> Self {
-        Self { name: Some(name.to_string()), mode: Some(mode.to_index()), values: Some(values.to_vec()), view: Some(view.to_index()) }
+    pub fn new(name: &str, mode: MixerMode, values: [f32; 3]) -> Self {
+        Self { name: Some(name.to_string()), mode: Some(mode.to_index()), values: Some(values.to_vec()) }
     }
 
     /// Malformed data loads as an empty update, which changes nothing.
@@ -145,7 +93,6 @@ impl MixerConfig {
 /// Display snapshot consumed by the widget each frame.
 pub struct ColorMixerDisplay {
     pub name: String,
-    pub view: MixerView,
     pub mode: MixerMode,
     pub values: [f32; 3],
 }
@@ -154,7 +101,6 @@ pub struct ColorMixerProcessNode {
     id: NodeId,
     name: String,
     mode: MixerMode,
-    view: MixerView,
     values: [f32; 3],
     out: [f32; 3],
     outputs: Vec<PortDef>,
@@ -167,7 +113,6 @@ impl ColorMixerProcessNode {
             id,
             name: String::new(),
             mode: MixerMode::Rgb,
-            view: MixerView::Plane,
             values: [1.0; 3],
             out: [1.0; 3],
             outputs,
@@ -193,7 +138,7 @@ impl ProcessNode for ColorMixerProcessNode {
     }
 
     fn save_data(&self) -> Option<serde_json::Value> {
-        Some(MixerConfig::new(&self.name, self.mode, self.values, self.view).to_value())
+        Some(MixerConfig::new(&self.name, self.mode, self.values).to_value())
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
@@ -203,9 +148,6 @@ impl ProcessNode for ColorMixerProcessNode {
         }
         if let Some(m) = cfg.mode {
             self.mode = MixerMode::from_index(m);
-        }
-        if let Some(v) = cfg.view {
-            self.view = MixerView::from_index(v);
         }
         if let Some(vs) = cfg.values {
             for (slot, x) in self.values.iter_mut().zip(vs) {
@@ -217,7 +159,6 @@ impl ProcessNode for ColorMixerProcessNode {
     fn update_display(&self, shared: &mut NodeSharedState) {
         shared.display = Some(Box::new(ColorMixerDisplay {
             name: self.name.clone(),
-            view: self.view,
             mode: self.mode,
             values: self.values,
         }));
@@ -242,13 +183,12 @@ mod tests {
 
     #[test]
     fn the_hand_written_save_shape_loads_and_saves_unchanged() {
-        let saved = serde_json::json!({ "name": "Wash", "mode": 1, "values": [0.25, 0.5, 0.75], "view": 2 });
+        let saved = serde_json::json!({ "name": "Wash", "mode": 1, "values": [0.25, 0.5, 0.75] });
         let mut n = ColorMixerProcessNode::new(NodeId(1));
         n.load_data(&saved);
         assert_eq!(n.name, "Wash");
         assert_eq!(n.mode, MixerMode::Hsv);
         assert_eq!(n.values, [0.25, 0.5, 0.75]);
-        assert_eq!(n.view, MixerView::Numbers);
         assert_eq!(n.save_data(), Some(saved));
     }
 
