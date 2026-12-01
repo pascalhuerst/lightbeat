@@ -119,6 +119,17 @@ impl NodeGraph {
         true
     }
 
+    /// Open a place the user did not come to by walking: the history keeps
+    /// the one it left and gets this one.
+    pub(super) fn jump_to_place(&mut self, place: &Place) -> bool {
+        self.observe_place();
+        let ok = self.restore_place(place);
+        if ok {
+            self.record_jump();
+        }
+        ok
+    }
+
     pub fn can_go_back(&self) -> bool {
         self.history.can_back(|p| self.level_for_path(&p.path).is_some())
     }

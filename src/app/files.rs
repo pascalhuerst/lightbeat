@@ -477,6 +477,7 @@ impl LightBeatApp {
             frames: Vec::new(),
             view: None,
             desk: None,
+            bookmarks: Vec::new(),
             bridge_in_pos: None,
             bridge_out_pos: None,
         };

@@ -33,6 +33,7 @@ impl LightBeatApp {
         self.update_check_tick();
         self.show_update_ui(ctx);
         self.show_shortcuts_window(ctx);
+        self.show_bookmark_rename(ctx);
         self.show_preferences_window(ctx);
 
         self.show_setup_window(ctx);
@@ -399,6 +400,7 @@ impl LightBeatApp {
                         ui.close_menu();
                         self.graph.go_forward();
                     }
+                    ui.menu_button("Bookmarks", |ui| self.bookmarks_menu(ui));
                     ui.separator();
                     if ui.checkbox(&mut self.show_add_nodes, "Add nodes").changed() {
                         ui.close_menu();
@@ -906,6 +908,15 @@ impl LightBeatApp {
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::FORWARD)) {
                 self.graph.go_forward();
+            }
+        }
+        if self.view == View::Patch && !typing
+            && let Some((slot, store)) = ctx.input(|i| shortcuts::bookmark_key(&i.events))
+        {
+            if store {
+                self.graph.store_bookmark(slot);
+            } else {
+                self.graph.go_bookmark(slot);
             }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {

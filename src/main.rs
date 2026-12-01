@@ -108,6 +108,8 @@ struct LightBeatApp {
     show_update_window: bool,
     show_about: bool,
     show_shortcuts: bool,
+    /// The bookmark being renamed (slot, text so far).
+    bookmark_rename: Option<(usize, String)>,
     show_preferences: bool,
     /// Serialized form (JSON) of the project at the moment it was last saved
     /// (or loaded). Comparing the current serialized project against this
@@ -255,6 +257,7 @@ impl LightBeatApp {
             show_update_window: false,
             show_about: false,
             show_shortcuts: false,
+            bookmark_rename: None,
             show_preferences: false,
             last_saved_project_json: None,
             last_autosave_time: 0.0,

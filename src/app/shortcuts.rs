@@ -12,6 +12,23 @@ pub(crate) const FORWARD: KeyboardShortcut = KeyboardShortcut::new(Modifiers::AL
 pub(crate) const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
+/// Ctrl+1..9 goes to a bookmark, Ctrl+Shift+1..9 stores the view in it.
+/// Returns the slot (0 to 8) and whether it is to be stored. The physical key
+/// counts too: with Shift held, the key of a layout that types "!" or a quote
+/// on it arrives under another name.
+pub(crate) fn bookmark_key(events: &[egui::Event]) -> Option<(usize, bool)> {
+    const DIGITS: [Key; 9] =
+        [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+    events.iter().find_map(|e| {
+        let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers, .. } = e else { return None };
+        if !modifiers.command || modifiers.alt {
+            return None;
+        }
+        let slot = DIGITS.iter().position(|d| d == key || Some(*d) == *physical_key)?;
+        Some((slot, modifiers.shift))
+    })
+}
+
 enum Keys {
     Shortcut(KeyboardShortcut),
     Text(&'static str),
@@ -60,6 +77,8 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("F or Home"), "Fit the view to everything"),
                 (Text("M"), "Show or hide the minimap"),
                 (Text("Double-click empty canvas"), "Leave a subgraph"),
+                (Text("Ctrl+1 to 9"), "Go to bookmark 1 to 9 (View, Bookmarks)"),
+                (Text("Ctrl+Shift+1 to 9"), "Store the current level and view as that bookmark"),
                 (Shortcut(BACK), "Back to the previous place (level and view); the mouse's back button too"),
                 (Shortcut(FORWARD), "Forward again; the mouse's forward button too"),
             ],
@@ -123,5 +142,34 @@ impl LightBeatApp {
                 });
             });
         self.show_shortcuts = open;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(key: Key, physical: Option<Key>, modifiers: Modifiers) -> egui::Event {
+        egui::Event::Key { key, physical_key: physical, pressed: true, repeat: false, modifiers }
+    }
+
+    #[test]
+    fn ctrl_digit_goes_and_ctrl_shift_digit_stores() {
+        let ctrl = Modifiers::COMMAND;
+        assert_eq!(bookmark_key(&[key(Key::Num3, None, ctrl)]), Some((2, false)));
+        assert_eq!(bookmark_key(&[key(Key::Num9, None, ctrl.plus(Modifiers::SHIFT))]), Some((8, true)));
+    }
+
+    #[test]
+    fn the_physical_key_counts_when_shift_renames_the_key() {
+        let both = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+        assert_eq!(bookmark_key(&[key(Key::Exclamationmark, Some(Key::Num1), both)]), Some((0, true)));
+    }
+
+    #[test]
+    fn a_plain_digit_or_alt_is_not_a_bookmark() {
+        assert_eq!(bookmark_key(&[key(Key::Num1, None, Modifiers::NONE)]), None);
+        assert_eq!(bookmark_key(&[key(Key::Num1, None, Modifiers::COMMAND.plus(Modifiers::ALT))]), None);
+        assert_eq!(bookmark_key(&[key(Key::Num0, None, Modifiers::COMMAND)]), None);
     }
 }

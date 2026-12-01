@@ -1,3 +1,4 @@
+pub mod bookmarks;
 pub mod desk;
 pub mod graph;
 pub mod node;

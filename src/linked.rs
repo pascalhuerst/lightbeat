@@ -303,6 +303,7 @@ fn empty_level(like: &ProjectFile) -> ProjectFile {
         frames: Vec::new(),
         view: None,
         desk: None,
+        bookmarks: Vec::new(),
         bridge_in_pos: None,
         bridge_out_pos: None,
     }
@@ -363,6 +364,7 @@ pub fn sync_level(src: &ProjectFile, dst: &ProjectFile, known: &Known, alloc: &m
         frames: src.frames.clone(),
         view: None,
         desk: None,
+        bookmarks: Vec::new(),
         bridge_in_pos: src.bridge_in_pos,
         bridge_out_pos: src.bridge_out_pos,
     }
@@ -815,6 +817,7 @@ mod tests {
             frames: Vec::new(),
             view: None,
             desk: None,
+            bookmarks: Vec::new(),
             bridge_in_pos: None,
             bridge_out_pos: None,
         }

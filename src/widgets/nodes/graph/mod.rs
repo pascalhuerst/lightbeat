@@ -11,6 +11,7 @@ mod draw;
 mod wires;
 mod find;
 mod history;
+mod bookmarks;
 mod panel;
 mod desk;
 mod desk_view;
@@ -271,6 +272,8 @@ pub struct NodeGraph {
     find: Option<find::FindState>,
     /// Where the user has been, for Back and Forward (not saved).
     history: history::History,
+    /// Nine numbered places, saved at the root of the project.
+    bookmarks: crate::widgets::nodes::bookmarks::Bookmarks,
     /// A node to jump to, set by a double-click on a Portal Receive.
     pending_jump: Option<NodeId>,
     /// A portal waiting for its name before it is put on the canvas.
@@ -383,6 +386,7 @@ impl NodeGraph {
             quick_add: None,
             find: None,
             history: Default::default(),
+            bookmarks: Default::default(),
             pending_jump: None,
             portal_prompt: None,
             pending_macro_request: None,
