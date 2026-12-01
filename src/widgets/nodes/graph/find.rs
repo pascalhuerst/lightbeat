@@ -146,14 +146,15 @@ impl NodeGraph {
     }
 
     /// Open `level` the way a double-click on each subgraph on the way would
-    /// (so the breadcrumb and the bridge ports are right), select the node or
-    /// frame and put it in the middle of the canvas.
+    /// (so the breadcrumb and the bridge ports are right) and clear the
+    /// selection. `None` when it cannot be reached.
     ///
     /// A locked macro is not opened by a double-click (it is embedded first),
     /// and a jump may not get in either: it stops at the outermost locked
-    /// Subgraph on the way and selects that node.
-    pub fn go_to(&mut self, level: usize, target: &FindTarget) {
-        let Some(mut chain) = self.level_chain(level) else { return };
+    /// Subgraph on the way, whose id is returned as `Some(Some(id))`; a level
+    /// that was opened gives `Some(None)`.
+    pub(super) fn open_level(&mut self, level: usize) -> Option<Option<NodeId>> {
+        let mut chain = self.level_chain(level)?;
         let mut redirected = None;
         let mut cur = 0;
         for (k, sid) in chain.iter().enumerate() {
@@ -167,26 +168,35 @@ impl NodeGraph {
                 redirected = Some((k, *sid));
                 break;
             }
-            let Some(next) = self.levels.iter().position(|l| l.subgraph_id == Some(*sid)) else { return };
-            cur = next;
+            cur = self.levels.iter().position(|l| l.subgraph_id == Some(*sid))?;
         }
-        let redirect_target;
-        let target = match redirected {
-            Some((k, sid)) => {
-                chain.truncate(k);
-                redirect_target = FindTarget::Node(sid);
-                &redirect_target
-            }
-            None => target,
-        };
+        if let Some((k, _)) = redirected {
+            chain.truncate(k);
+        }
         self.active_level = 0;
         for sid in chain {
-            let Some(idx) = self.active().nodes.iter().position(|n| n.node_id() == sid) else { return };
+            let idx = self.active().nodes.iter().position(|n| n.node_id() == sid)?;
             self.navigate_into(idx);
         }
         self.selected_nodes.clear();
         self.selected_frames.clear();
         self.selected_connections.clear();
+        Some(redirected.map(|(_, sid)| sid))
+    }
+
+    /// Open `level`, select the node or frame and put it in the middle of the
+    /// canvas. The place left and the place arrived at go in the history.
+    pub fn go_to(&mut self, level: usize, target: &FindTarget) {
+        self.observe_place();
+        let Some(redirect) = self.open_level(level) else { return };
+        let redirect_target;
+        let target = match redirect {
+            Some(sid) => {
+                redirect_target = FindTarget::Node(sid);
+                &redirect_target
+            }
+            None => target,
+        };
 
         let canvas = self.canvas_rect;
         let lvl = &self.levels[self.active_level];
@@ -210,6 +220,7 @@ impl NodeGraph {
         if canvas.is_positive() {
             lvl.pan = pan_to_centre(canvas.size(), lvl.zoom, centre);
         }
+        self.record_jump();
     }
 
     pub(super) fn show_find(&mut self, ui: &mut Ui) {
@@ -424,6 +435,43 @@ mod tests {
         g.levels[0].nodes.remove(0);
         g.levels[0].states.remove(0);
         assert!(g.find("master").iter().all(|h| h.level == 0));
+    }
+
+    #[test]
+    fn back_and_forward_walk_the_jumps_and_skip_dead_levels() {
+        let mut g = project();
+        g.observe_place();
+        g.active_mut().pan = Vec2::new(33.0, 44.0);
+        g.go_to(2, &FindTarget::Node(NodeId(3)));
+        g.go_to(0, &FindTarget::Node(NodeId(4)));
+        assert!(g.can_go_back());
+        g.go_back();
+        assert_eq!(g.active_level_index(), 2);
+        g.go_back();
+        assert_eq!(g.active_level_index(), 0);
+        assert_eq!(g.active().pan, Vec2::new(33.0, 44.0), "the view the user left");
+        assert!(!g.can_go_back());
+        g.go_forward();
+        assert_eq!(g.active_level_index(), 2);
+        // The nested level dies: Forward skips it.
+        g.go_back();
+        g.levels[1].nodes.retain(|n| n.node_id() != NodeId(2));
+        g.levels[1].states.retain(|s| s.id != NodeId(2));
+        g.go_forward();
+        assert_eq!(g.active_level_index(), 0, "the last entry is the root again");
+    }
+
+    #[test]
+    fn walking_into_a_subgraph_is_an_entry_too() {
+        let mut g = project();
+        g.observe_place();
+        g.navigate_into_by_index(0);
+        g.observe_place();
+        assert_eq!(g.active_level_index(), 1);
+        g.go_back();
+        assert_eq!(g.active_level_index(), 0);
+        g.go_forward();
+        assert_eq!(g.active_level_index(), 1);
     }
 
     #[test]

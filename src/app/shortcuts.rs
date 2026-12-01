@@ -7,6 +7,8 @@ pub(crate) const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMA
 pub(crate) const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 pub(crate) const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 pub(crate) const FIND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::F);
+pub(crate) const BACK: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
+pub(crate) const FORWARD: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 pub(crate) const REDO: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 
@@ -58,6 +60,8 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("F or Home"), "Fit the view to everything"),
                 (Text("M"), "Show or hide the minimap"),
                 (Text("Double-click empty canvas"), "Leave a subgraph"),
+                (Shortcut(BACK), "Back to the previous place (level and view); the mouse's back button too"),
+                (Shortcut(FORWARD), "Forward again; the mouse's forward button too"),
             ],
         ),
         (

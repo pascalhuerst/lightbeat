@@ -390,6 +390,16 @@ impl LightBeatApp {
                         ui.close_menu();
                     }
                     ui.separator();
+                    let patch = self.view == View::Patch;
+                    if ui.add_enabled(patch && self.graph.can_go_back(), egui::Button::new("Back").shortcut_text(ctx.format_shortcut(&shortcuts::BACK))).clicked() {
+                        ui.close_menu();
+                        self.graph.go_back();
+                    }
+                    if ui.add_enabled(patch && self.graph.can_go_forward(), egui::Button::new("Forward").shortcut_text(ctx.format_shortcut(&shortcuts::FORWARD))).clicked() {
+                        ui.close_menu();
+                        self.graph.go_forward();
+                    }
+                    ui.separator();
                     if ui.checkbox(&mut self.show_add_nodes, "Add nodes").changed() {
                         ui.close_menu();
                     }
@@ -889,6 +899,14 @@ impl LightBeatApp {
         }
         if super::view::find_allowed(self.view, typing) && ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::F)) {
             self.graph.open_find();
+        }
+        if self.view == View::Patch && !typing {
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::BACK)) {
+                self.graph.go_back();
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::FORWARD)) {
+                self.graph.go_forward();
+            }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             widgets::nodes::desk::toggle_fullscreen(ctx);
