@@ -87,7 +87,7 @@ src/
 │   └── effects/                  # Effects and the Effect Stack: hub, stack,
 │                                 # geometry, node (the shared ProcessNode),
 │                                 # direction (shared travel directions),
-│                                 # fill, bar, wave, ripple, spark, comet, flash.
+│                                 # fill, bar, wave, ripple, spark, comet, flash, chase.
 ├── widgets/
 │   ├── inspector.rs              # show_inspector(node) — generic params/ports
 │   │                             # view, plus the multi-selection variant.
@@ -246,7 +246,7 @@ import; the project only when saved.
   picture.
 
 ### Effects and stacks (`engine/effects/`, `widgets/nodes/output/effect*.rs`)
-- An **effect** is a small node (Fill, Bar, Wave Loop, Ripple Burst, Spark Burst, Comet Burst, Flash Burst, ...) with control
+- An **effect** is a small node (Fill, Bar, Wave Loop, Ripple Burst, Spark Burst, Comet Burst, Flash Burst, Chase Loop, ...) with control
   inputs and no outputs. It picks an **Effect Stack** by name in its inspector,
   renders its own pixel layer about 60 times a second and hands it to the
   `EffectHub`. The stack blends its linked effects' layers in the order of its

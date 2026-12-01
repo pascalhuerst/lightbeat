@@ -60,6 +60,7 @@ use crate::engine::nodes::math::position_ops::{PositionMergeProcessNode, Positio
 use crate::engine::effects::bar::Bar;
 use crate::engine::effects::fill::Fill;
 use crate::engine::effects::node::EffectNode;
+use crate::engine::effects::chase::Chase;
 use crate::engine::effects::comet::Comet;
 use crate::engine::effects::flash::Flash;
 use crate::engine::effects::ripple::Ripple;
@@ -738,6 +739,11 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::FLASH_BURST, ctx.stack_names.clone())),
         |id, ctx| Box::new(EffectNode::new(id, Flash::default(), ctx.effect_hub.clone())),
     ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::CHASE_LOOP.type_name, (48, 0),
+        |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::CHASE_LOOP, ctx.stack_names.clone())),
+        |id, ctx| Box::new(EffectNode::new(id, Chase::default(), ctx.effect_hub.clone())),
+    ));
     // The panel starts a heading whenever the category changes, so the entries
     // of one group must be next to each other.
     table.sort_by_key(|d| CATEGORIES.iter().position(|c| *c == d.category).unwrap_or(CATEGORIES.len()));
@@ -941,6 +947,7 @@ mod tests {
         ("Spark Burst", &["stack", "name"]),
         ("Comet Burst", &["stack", "name"]),
         ("Flash Burst", &["stack", "name"]),
+        ("Chase Loop", &["stack", "name"]),
     ];
 
     #[test]
@@ -1171,7 +1178,7 @@ mod tests {
             // The bus tools themselves.
             "Bus Merge", "Bus Split", "Bus Pick",
         ];
-        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst"]);
+        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop"]);
         expected.sort();
         assert_eq!(limited, expected);
     }
