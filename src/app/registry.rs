@@ -913,7 +913,7 @@ mod tests {
         ("Button Group", &["cols", "inputs_enabled", "mode", "name", "override_enabled", "override_states", "reset_mode", "rows", "states"]),
         ("Fader Group", &["bipolar", "cols", "inputs_enabled", "mouse_override", "mouse_values", "name", "outputs_enabled", "override_values", "rows"]),
         ("XY Pad", &["name"]),
-        ("Color Mixer", &["mode", "name", "values"]),
+        ("Color Mixer", &["mode", "name", "values", "view"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
         ("Step Sequencer", &["mode", "values"]),
