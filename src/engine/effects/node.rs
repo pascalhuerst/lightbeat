@@ -65,6 +65,8 @@ pub struct EffectNode<E: EffectKind> {
     gradient_wired: bool,
     white: Gradient,
     stack: String,
+    /// The user's name for this effect; only kept here so that it is saved.
+    name: String,
     gate: RenderGate,
     last_tick: Option<Instant>,
     buf: LayerBuffer,
@@ -94,6 +96,7 @@ impl<E: EffectKind> EffectNode<E> {
             gradient_wired: false,
             white: Gradient::two(Rgb::WHITE, Rgb::WHITE),
             stack: String::new(),
+            name: String::new(),
             gate: RenderGate::new(),
             last_tick: None,
             buf: Vec::new(),
@@ -210,10 +213,13 @@ impl<E: EffectKind> ProcessNode for EffectNode<E> {
     fn set_param(&mut self, index: usize, value: ParamValue) { self.kind.set_param(index, value) }
 
     fn save_data(&self) -> Option<serde_json::Value> {
-        Some(serde_json::json!({ "stack": self.stack }))
+        Some(serde_json::json!({ "stack": self.stack, "name": self.name }))
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
+        if let Some(name) = data.get("name").and_then(|v| v.as_str()) {
+            self.name = name.to_string();
+        }
         if let Some(name) = data.get("stack").and_then(|v| v.as_str())
             && name != self.stack
         {

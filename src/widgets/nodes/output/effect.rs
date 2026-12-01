@@ -129,12 +129,15 @@ pub struct EffectWidget {
     spec: EffectSpec,
     names: SharedStackNames,
     stack: String,
+    /// The user's name for this effect, shown as its title and in its
+    /// stack's list; empty means the type name stands.
+    name: String,
     links: LinkJump,
 }
 
 impl EffectWidget {
     pub fn new(id: NodeId, shared: SharedState, spec: EffectSpec, names: SharedStackNames) -> Self {
-        Self { id, shared, spec, names, stack: String::new(), links: LinkJump::default() }
+        Self { id, shared, spec, names, stack: String::new(), name: String::new(), links: LinkJump::default() }
     }
 
     #[cfg(test)]
@@ -144,7 +147,16 @@ impl EffectWidget {
 
     pub fn set_stack(&mut self, name: &str) {
         self.stack = name.to_string();
-        self.shared.lock().pending_config = Some(serde_json::json!({ "stack": self.stack }));
+        self.push_config();
+    }
+
+    pub fn set_name(&mut self, name: &str) {
+        self.name = name.to_string();
+        self.push_config();
+    }
+
+    fn push_config(&self) {
+        self.shared.lock().pending_config = Some(serde_json::json!({ "stack": self.stack, "name": self.name }));
     }
 
     fn display(&self) -> Option<(bool, f32)> {
@@ -159,10 +171,16 @@ impl EffectWidget {
 
 impl NodeWidget for EffectWidget {
     fn restore_from_save(&mut self, data: Option<&serde_json::Value>, _params: &[(usize, crate::engine::types::ParamValue)]) {
-        if let Some(name) = data.and_then(|d| d.get("stack")).and_then(|v| v.as_str()) {
-            self.set_stack(name);
+        let text = |key: &str| data.and_then(|d| d.get(key)).and_then(|v| v.as_str()).map(str::to_string);
+        if let Some(name) = text("name") {
+            self.name = name;
+        }
+        if let Some(stack) = text("stack") {
+            self.set_stack(&stack);
         }
     }
+
+    fn title(&self) -> &str { &self.name }
 
     node_identity!(by |w| w.spec.type_name);
     fn description(&self) -> &'static str { self.spec.description }
@@ -220,6 +238,14 @@ impl NodeWidget for EffectWidget {
     }
 
     fn show_inspector(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            let mut name = self.name.clone();
+            let field = egui::TextEdit::singleline(&mut name).hint_text(self.spec.type_name).desired_width(140.0);
+            if ui.add(field).on_hover_text("Shown on the node and in its stack's list").changed() {
+                self.set_name(&name);
+            }
+        });
         ui.horizontal(|ui| {
             ui.label("Stack");
             let names = self.names.lock().names.clone();
@@ -287,6 +313,24 @@ mod tests {
         assert_eq!(w.linked_stack().as_deref(), Some("Shelf"));
         let sent = w.shared.lock().pending_config.take().unwrap();
         assert_eq!(sent["stack"], "Shelf");
+    }
+
+    #[test]
+    fn a_name_is_the_title_and_survives_saving() {
+        let mut w = ripple();
+        assert_eq!(w.display_title(), "Ripple Burst");
+        w.set_name("Kick ring");
+        assert_eq!(w.display_title(), "Kick ring");
+        let sent = w.shared.lock().pending_config.clone().unwrap();
+        assert_eq!(sent, serde_json::json!({ "stack": "", "name": "Kick ring" }));
+
+        let mut loaded = ripple();
+        loaded.restore_from_save(Some(&serde_json::json!({ "stack": "Main", "name": "Kick ring" })), &[]);
+        assert_eq!((loaded.display_title(), loaded.stack()), ("Kick ring", "Main"));
+        // A project from before effects had names.
+        let mut old = ripple();
+        old.restore_from_save(Some(&serde_json::json!({ "stack": "Main" })), &[]);
+        assert_eq!(old.display_title(), "Ripple Burst");
     }
 
     #[test]

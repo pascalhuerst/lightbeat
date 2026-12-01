@@ -291,6 +291,11 @@ import; the project only when saved.
   stack stores order, blend, opacity, mute and solo per effect; linked nodes
   share an accent colour (`theme::link_color`) and are highlighted together via
   `NodeWidget::link_key`.
+- An effect can be given a **name** in its inspector (saved as `name` next to
+  `stack` in its data); it is the node's title and what its stack's list
+  shows. Without one the type name stands. In the list a layer is selected by
+  a click anywhere on its row or on its drag handle and is framed in
+  `SEM_PRIMARY`; its blend and opacity are in the stack's inspector.
 - Positions: `Geometry::position` gives (x, y), both 0..1 in the group's space
   (y from the top). A strip's `StripLayout::y` and a fixture's
   `FixturePlacement` (x, y) are set by hand in the group editor's "Space"

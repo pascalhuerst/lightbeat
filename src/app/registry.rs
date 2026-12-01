@@ -922,11 +922,11 @@ mod tests {
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
         ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "mode", "name", "parent", "targets"]),
-        ("Fill", &["stack"]),
-        ("Bar", &["stack"]),
-        ("Wave Loop", &["stack"]),
-        ("Ripple Burst", &["stack"]),
-        ("Spark Burst", &["stack"]),
+        ("Fill", &["stack", "name"]),
+        ("Bar", &["stack", "name"]),
+        ("Wave Loop", &["stack", "name"]),
+        ("Ripple Burst", &["stack", "name"]),
+        ("Spark Burst", &["stack", "name"]),
     ];
 
     #[test]
