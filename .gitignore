@@ -6,3 +6,6 @@ settings.json
 setup.json
 project.json
 *.bad
+# Backups the upgrade of an older file leaves next to it.
+setup.v*.json
+project.v*.json

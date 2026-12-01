@@ -996,10 +996,10 @@ commit messages).
 When in doubt about a design choice, prefer **flexibility presented in an
 easy-to-understand way** — the user's stated guiding principle.
 
-`findings_by_fabel/` holds an audit from 2026-11-13: UI/UX inconsistencies
-(`ui_ux_streamlining.md`), dead code and cleanups (`code_cleanups.md`), feature
-ideas, and an outlook on big graphs (buses, front panels, linked subgraphs, a
-Desk view). The first two are implemented; the status table at the top of each
-says what was done, what was dropped and why. The file:line references in them
-are stale. The outlook's five steps are implemented (section 3e); the feature
-ideas are proposals, not started.
+`findings_by_fabel/` holds what is left of an audit from 2026-11-13: an outlook
+on big graphs (`ui_ux_lookout_and_ideas.md`; its five steps are built, section
+3e; the status at its top lists the navigation aids still open), a checklist
+of what to try by hand for them, and feature ideas (proposals, not started).
+The audit's streamlining and cleanup documents were implemented completely and
+removed; they are in the git history. `things.txt` is the user's list of open
+items.
