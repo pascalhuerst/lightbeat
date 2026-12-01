@@ -16,6 +16,8 @@ pub enum Op {
 pub enum Ast {
     Number(f64),
     Name(String),
+    /// `@input.analyzer.setting`, kept as the text after the `@`.
+    Reference(String),
     Neg(Box<Ast>),
     Binary(Op, Box<Ast>, Box<Ast>),
     Call(String, Vec<Ast>),
@@ -144,6 +146,7 @@ impl Parser<'_> {
                 self.close_bracket()?;
                 Ok(inner)
             }
+            Some(b'@') => self.reference(),
             Some(c) if c.is_ascii_digit() => self.number(),
             Some(c) if c.is_ascii_alphabetic() || c == b'_' => self.name_or_call(),
             Some(_) => Err(format!("unexpected character at byte {}", self.pos)),
@@ -189,6 +192,23 @@ impl Parser<'_> {
         // Only ASCII was consumed, so this is valid text.
         let text = String::from_utf8_lossy(&self.src[start..self.pos]);
         text.parse::<f64>().map(Ast::Number).map_err(|_| format!("bad number at byte {start}"))
+    }
+
+    /// `@input.analyzer.setting`: three non-empty runs of a-z, 0-9 and `_`.
+    /// Whether it names anything is not known here.
+    fn reference(&mut self) -> Result<Ast, String> {
+        let at = self.pos;
+        self.pos += 1;
+        let start = self.pos;
+        while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.')) {
+            self.pos += 1;
+        }
+        let text = String::from_utf8_lossy(&self.src[start..self.pos]).into_owned();
+        let parts: Vec<&str> = text.split('.').collect();
+        if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
+            return Err(format!("a reference reads @input.analyzer.setting (byte {at})"));
+        }
+        Ok(Ast::Reference(text))
     }
 
     fn name_or_call(&mut self) -> Result<Ast, String> {

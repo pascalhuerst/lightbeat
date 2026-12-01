@@ -1,7 +1,12 @@
 mod syntax;
 
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
 use syntax::{Ast, Op};
 
+use crate::audio::manager::SharedAudioInputs;
+use crate::audio::references;
 
 use crate::engine::types::*;
 
@@ -32,6 +37,7 @@ fn expression_of(formula: &str) -> &str {
 enum Expr {
     Number(f64),
     Input,
+    Reference(Reference),
     Neg(Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
     One(fn(f64) -> f64, Box<Expr>),
@@ -40,6 +46,17 @@ enum Expr {
     Max(Vec<Expr>),
     Min(Vec<Expr>),
 }
+
+/// A setting of an audio analyzer, by name. The node writes the value into the
+/// cell a few dozen times a second; evaluating only reads it.
+struct Reference {
+    path: String,
+    value: Cell<f64>,
+}
+
+/// How often the references are looked up: the analyzer settings are behind
+/// locks, and nothing moves faster than a hand.
+const LOOKUP_EVERY: Duration = Duration::from_millis(16);
 
 /// The ports, stated once: the widget builds its own from this, so the two
 /// halves cannot disagree.
@@ -51,10 +68,29 @@ pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
 }
 
 impl Expr {
+    fn each_reference(&self, f: &mut dyn FnMut(&Reference)) {
+        match self {
+            Expr::Number(_) | Expr::Input => {}
+            Expr::Reference(r) => f(r),
+            Expr::Neg(a) | Expr::One(_, a) => a.each_reference(f),
+            Expr::Binary(_, a, b) | Expr::Two(_, a, b) => {
+                a.each_reference(f);
+                b.each_reference(f);
+            }
+            Expr::Clamp(a, b, c) => {
+                a.each_reference(f);
+                b.each_reference(f);
+                c.each_reference(f);
+            }
+            Expr::Max(args) | Expr::Min(args) => args.iter().for_each(|a| a.each_reference(f)),
+        }
+    }
+
     fn eval(&self, input: f64) -> f64 {
         match self {
             Expr::Number(n) => *n,
             Expr::Input => input,
+            Expr::Reference(r) => r.value.get(),
             Expr::Neg(a) => -a.eval(input),
             Expr::Binary(op, a, b) => {
                 let (a, b) = (a.eval(input), b.eval(input));
@@ -125,6 +161,7 @@ fn resolve(ast: &Ast) -> Result<Expr, String> {
         Ast::Name(name) => {
             variable(name).ok_or_else(|| format!("unknown name '{name}': the input is x (or i)"))
         }
+        Ast::Reference(path) => Ok(Expr::Reference(Reference { path: path.clone(), value: Cell::new(0.0) })),
         Ast::Neg(a) => Ok(Expr::Neg(Box::new(resolve(a)?))),
         Ast::Binary(op, a, b) => {
             let a = resolve(a)?;
@@ -178,6 +215,10 @@ pub struct FormulaProcessNode {
     id: NodeId,
     formula: String,
     compiled: Result<Expr, String>,
+    audio: SharedAudioInputs,
+    /// The first reference that names no running setting, as of the last lookup.
+    unresolved: Option<String>,
+    next_lookup: Instant,
     input: f32,
     out: f32,
     inputs: Vec<PortDef>,
@@ -185,13 +226,22 @@ pub struct FormulaProcessNode {
 }
 
 impl FormulaProcessNode {
+    /// A formula with no audio inputs to refer to.
+    #[cfg(test)]
     pub fn new(id: NodeId) -> Self {
+        Self::with_audio(id, SharedAudioInputs::default())
+    }
+
+    pub fn with_audio(id: NodeId, audio: SharedAudioInputs) -> Self {
         let formula = "x".to_string();
         let (inputs, outputs) = ports();
         Self {
             id,
             compiled: compile(&formula),
             formula,
+            audio,
+            unresolved: None,
+            next_lookup: Instant::now(),
             input: 0.0,
             out: 0.0,
             inputs,
@@ -202,6 +252,33 @@ impl FormulaProcessNode {
     fn set_formula(&mut self, formula: &str) {
         self.formula = formula.to_string();
         self.compiled = compile(formula);
+        self.refresh_references();
+    }
+
+    /// Read every referenced setting now and note the first one that is not
+    /// there; the lookup after it is `LOOKUP_EVERY` away.
+    fn refresh_references(&mut self) {
+        self.next_lookup = Instant::now() + LOOKUP_EVERY;
+        self.unresolved = None;
+        let Ok(expr) = &self.compiled else { return };
+        let mut missing = None;
+        expr.each_reference(&mut |r| match references::lookup(&self.audio, &r.path) {
+            Some(v) => r.value.set(f64::from(v)),
+            None => {
+                r.value.set(0.0);
+                missing.get_or_insert_with(|| r.path.clone());
+            }
+        });
+        self.unresolved = missing;
+    }
+
+    /// What the widget shows in red: a formula that does not parse, or a
+    /// reference to something that is not there.
+    fn problem(&self) -> Option<String> {
+        match &self.compiled {
+            Err(e) => Some(e.clone()),
+            Ok(_) => self.unresolved.as_ref().map(|p| format!("no setting @{p}: output is 0")),
+        }
     }
 }
 
@@ -219,7 +296,10 @@ impl ProcessNode for FormulaProcessNode {
     }
 
     fn process(&mut self) {
-        let Ok(expr) = &self.compiled else {
+        if Instant::now() >= self.next_lookup {
+            self.refresh_references();
+        }
+        let (Ok(expr), None) = (&self.compiled, &self.unresolved) else {
             self.out = 0.0;
             return;
         };
@@ -246,7 +326,7 @@ impl ProcessNode for FormulaProcessNode {
     fn update_display(&self, shared: &mut NodeSharedState) {
         shared.display = Some(Box::new(FormulaDisplay {
             formula: self.formula.clone(),
-            error: self.compiled.as_ref().err().cloned(),
+            error: self.problem(),
         }));
     }
 }
@@ -532,5 +612,68 @@ mod tests {
         let mut n = FormulaProcessNode::new(NodeId(1));
         n.load_data(&serde_json::json!({ "formula": "x*3" }));
         assert_eq!(n.save_data().unwrap()["formula"], "x*3");
+    }
+
+    fn node_with_inputs(formula: &str, running: bool) -> (FormulaProcessNode, SharedAudioInputs) {
+        use crate::audio::analyzers::AnalyzerKind;
+        let inputs = vec![crate::audio::references::tests::input("Master In", &[AnalyzerKind::BeatClock], running)];
+        let audio: SharedAudioInputs = std::sync::Arc::new(parking_lot::Mutex::new(inputs));
+        let mut n = FormulaProcessNode::with_audio(NodeId(1), audio.clone());
+        n.load_data(&serde_json::json!({ "formula": formula }));
+        (n, audio)
+    }
+
+    #[test]
+    fn a_reference_is_one_token_and_needs_three_parts() {
+        let ast = syntax::parse("2 * @master_in.beat_clock.min_bpm + x").unwrap();
+        let Ast::Binary(Op::Add, left, _) = ast else { panic!("sum expected") };
+        let Ast::Binary(Op::Mul, _, right) = *left else { panic!("product expected") };
+        assert!(matches!(*right, Ast::Reference(ref p) if p == "master_in.beat_clock.min_bpm"));
+        for bad in ["@", "@a.b", "@a..c", "@a.b.c.d", "@.b.c"] {
+            let Err(msg) = syntax::parse(bad) else { panic!("{bad:?} should not parse") };
+            assert!(msg.contains("@input.analyzer.setting"), "{bad:?}: {msg}");
+        }
+    }
+
+    #[test]
+    fn a_resolved_reference_feeds_its_value_and_follows_the_setting() {
+        use crate::engine::types::ParamValue;
+        let (mut n, audio) = node_with_inputs("@master_in.beat_clock.min_bpm * x", true);
+        n.write_input(0, 2.0);
+        n.refresh_references();
+        n.process();
+        let default = crate::audio::references::lookup(&audio, "master_in.beat_clock.min_bpm").unwrap();
+        assert_eq!(n.read_output(0), default * 2.0);
+        audio.lock()[0].analyzer_handles[0].set_param(0, ParamValue::Float(100.0));
+        n.refresh_references();
+        n.process();
+        assert_eq!(n.read_output(0), 200.0);
+        assert_eq!(n.problem(), None);
+    }
+
+    #[test]
+    fn an_unresolved_reference_outputs_zero_and_names_itself() {
+        let (mut n, audio) = node_with_inputs("1 + @master_in.beat_clock.min_bpm", false);
+        n.process();
+        assert_eq!(n.read_output(0), 0.0, "an input without a stream has nothing to read");
+        let problem = n.problem().unwrap();
+        assert!(problem.contains("@master_in.beat_clock.min_bpm"), "{problem}");
+        let mut shared = NodeSharedState::new(1, 1);
+        n.update_display(&mut shared);
+        let shown = shared.display.as_ref().and_then(|d| d.downcast_ref::<FormulaDisplay>()).unwrap();
+        assert_eq!(shown.error.as_deref(), Some(problem.as_str()));
+
+        // The name comes back, and so does the value: nothing was stored.
+        audio.lock()[0].analyzer_handles = vec![crate::audio::analyzers::create_analyzer(crate::audio::analyzers::AnalyzerKind::BeatClock, 48_000).0];
+        n.refresh_references();
+        n.process();
+        assert!(n.read_output(0) > 1.0);
+        assert_eq!(n.problem(), None);
+    }
+
+    #[test]
+    fn a_reference_with_a_syntax_error_reports_the_syntax() {
+        let (n, _) = node_with_inputs("@master_in.beat_clock", true);
+        assert!(n.problem().unwrap().contains("@input.analyzer.setting"));
     }
 }

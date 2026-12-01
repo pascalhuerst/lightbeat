@@ -10,6 +10,9 @@ mod subgraph_ops;
 mod draw;
 mod wires;
 mod find;
+mod history;
+mod bookmarks;
+mod outline;
 mod panel;
 mod desk;
 mod desk_view;
@@ -205,6 +208,8 @@ impl GraphFrame {
 pub struct ViewState {
     per_level: Vec<(Option<NodeId>, Vec2, f32)>,
     active_path: Vec<NodeId>,
+    /// Back / forward survives an undo, which rebuilds the whole graph.
+    history: history::History,
 }
 
 /// Right-click action on a Subgraph node that the app needs to handle
@@ -268,6 +273,12 @@ pub struct NodeGraph {
     quick_add: Option<QuickAdd>,
     /// The Ctrl+F search box.
     find: Option<find::FindState>,
+    /// Where the user has been, for Back and Forward (not saved).
+    history: history::History,
+    /// Nine numbered places, saved at the root of the project.
+    bookmarks: crate::widgets::nodes::bookmarks::Bookmarks,
+    /// The Outline tab's tree and the fingerprint it was built for.
+    outline_cache: Option<(u64, outline::OutlineLevel)>,
     /// A node to jump to, set by a double-click on a Portal Receive.
     pending_jump: Option<NodeId>,
     /// A portal waiting for its name before it is put on the canvas.
@@ -379,6 +390,9 @@ impl NodeGraph {
             port_menu: None,
             quick_add: None,
             find: None,
+            history: Default::default(),
+            bookmarks: Default::default(),
+            outline_cache: None,
             pending_jump: None,
             portal_prompt: None,
             pending_macro_request: None,
@@ -652,12 +666,14 @@ impl NodeGraph {
                 .map(|l| (l.subgraph_id, l.pan, l.zoom))
                 .collect(),
             active_path: self.current_subgraph_path(),
+            history: self.history.clone(),
         }
     }
 
     /// Restore pan/zoom on each existing level by matching subgraph_id,
     /// then navigate to the saved active subgraph path (best effort).
     pub fn restore_view_state(&mut self, state: &ViewState) {
+        self.history = state.history.clone();
         for (sid, pan, zoom) in &state.per_level {
             if let Some(level) = self.levels.iter_mut().find(|l| l.subgraph_id == *sid) {
                 level.pan = *pan;
@@ -709,6 +725,7 @@ impl NodeGraph {
         // Desk at all, on whatever level it sits.
         self.refresh_panels(0);
         self.place_new_desk_items();
+        self.observe_place();
     }
 
     pub fn show(&mut self, ui: &mut Ui, snap_to_grid: bool) {
@@ -757,6 +774,18 @@ impl NodeGraph {
             ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let canvas_rect = response.rect;
         self.canvas_rect = canvas_rect;
+
+        // The mouse's thumb buttons, as in a browser.
+        if response.contains_pointer() {
+            let (back, forward) = ui.input(|i| {
+                (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2))
+            });
+            if back {
+                self.go_back();
+            } else if forward {
+                self.go_forward();
+            }
+        }
 
         // Fit view to content if requested.
         if self.fit_pending {

@@ -20,6 +20,14 @@ pub(crate) enum SetupTab {
     DmxInputs,
 }
 
+/// The tabs of the left panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) enum LeftTab {
+    #[default]
+    AddNodes,
+    Outline,
+}
+
 const SETUP_TABS: &[(SetupTab, &str)] = &[
     (SetupTab::Interfaces, "Interfaces"),
     (SetupTab::FixtureTemplates, "Fixture templates"),
@@ -44,18 +52,26 @@ pub(crate) struct NodeDragPayload {
 pub(crate) struct FrameDragPayload;
 
 impl LightBeatApp {
-    pub(crate) fn show_add_nodes_panel(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn show_left_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Add nodes");
-            if ui.small_button(egui_phosphor::regular::ARROWS_CLOCKWISE)
-                .on_hover_text("Refresh macro library")
-                .clicked()
+            ui.selectable_value(&mut self.left_tab, LeftTab::AddNodes, "Add nodes");
+            ui.selectable_value(&mut self.left_tab, LeftTab::Outline, "Outline");
+            if self.left_tab == LeftTab::AddNodes
+                && ui.small_button(egui_phosphor::regular::ARROWS_CLOCKWISE)
+                    .on_hover_text("Refresh macro library")
+                    .clicked()
             {
                 self.library.rescan();
             }
         });
         ui.separator();
+        match self.left_tab {
+            LeftTab::AddNodes => self.show_add_nodes_panel(ui),
+            LeftTab::Outline => self.graph.show_outline(ui, &mut self.outline_filter),
+        }
+    }
 
+    fn show_add_nodes_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(egui_phosphor::regular::MAGNIFYING_GLASS);
             ui.add(egui::TextEdit::singleline(&mut self.library_search)

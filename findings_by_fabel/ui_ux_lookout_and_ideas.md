@@ -20,13 +20,13 @@ All five steps of section 7 are implemented and released; `CLAUDE.md` section
 3e describes what was built, and `outlook_test_checklist.md` lists what to try
 by hand. Buses also cross subgraph ports and portals now.
 
+Done since: 3 Outline panel, 6 Bookmarks and 7 Back / forward (CLAUDE.md
+section 3e).
+
 Still open, all from section 6 (navigation aids):
 
-- 3 Outline panel
 - 5 Semantic zoom: partly. Node bodies show less below 70 % and 45 % zoom
   (`Detail`); nodes are not yet drawn as plain titled blocks.
-- 6 Bookmarks
-- 7 Back / forward
 - 8 Collapsible frames
 - 9 Port tags instead of Receive nodes
 
@@ -180,7 +180,7 @@ natural case for instances.
 A subgraph's node already shows the Value and LED Displays inside it
 (`inner_value_displays`). Take that one step further:
 
-- Any control inside (Fader, Button, XY Pad, Color Mixer, a promoted param) can
+- Any control inside (Fader, Button, XY Pad, Color Picker, a promoted param) can
   be marked **"Show on parent"**.
 - The subgraph node then draws those controls on its body, live and usable, in a
   simple grid you can arrange.
@@ -210,7 +210,7 @@ Proposal: a second view on the same project, toggled with `Tab`.
 
 - **Patch** is today's canvas.
 - **Desk** shows only the nodes that are controls or displays (Button, Fader,
-  groups, XY Pad, Color Mixer, meters, Scope, Effect Stack preview, snapshot
+  groups, XY Pad, Color Picker, meters, Scope, Effect Stack preview, snapshot
   lists, front panels from section 4), without wires, laid out freely on
   **pages**. Controls from any nesting level can be placed on it, so the depth of
   the patch stops mattering.

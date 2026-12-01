@@ -60,6 +60,9 @@ use crate::engine::nodes::math::position_ops::{PositionMergeProcessNode, Positio
 use crate::engine::effects::bar::Bar;
 use crate::engine::effects::fill::Fill;
 use crate::engine::effects::node::EffectNode;
+use crate::engine::effects::chase::Chase;
+use crate::engine::effects::comet::Comet;
+use crate::engine::effects::flash::Flash;
 use crate::engine::effects::ripple::Ripple;
 use crate::engine::effects::spark::SparkBurst;
 use crate::engine::effects::stack::EffectStackProcessNode;
@@ -325,14 +328,14 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, _| Box::new(FaderGroupWidget::new(id, s)),
         |id, _| Box::new(FaderGroupProcessNode::new(id)),
     ));
-    // No inputs; outputs x and y (0..1).
+    // No inputs; one Position output (x, y in 0..1).
     table.push(node(
         "Input", "XY Pad", (0, 2),
         |id, s, _| Box::new(XyPadWidget::new(id, s)),
         |id, _| Box::new(XyPadProcessNode::new(id)),
     ));
     table.push(node(
-        "Input", "Color Mixer", (0, 3),
+        "Input", "Color Picker", (0, 3),
         |id, s, _| Box::new(ColorMixerWidget::new(id, s)),
         |id, _| Box::new(ColorMixerProcessNode::new(id)),
     ));
@@ -373,8 +376,8 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     ));
     table.push(node(
         "Math", "Formula", (1, 1),
-        |id, s, _| Box::new(FormulaWidget::new(id, s)),
-        |id, _| Box::new(FormulaProcessNode::new(id)),
+        |id, s, ctx| Box::new(FormulaWidget::new(id, s, ctx.audio_inputs.clone())),
+        |id, ctx| Box::new(FormulaProcessNode::with_audio(id, ctx.audio_inputs.clone())),
     ));
     table.push(node(
         "Signal", "Random", (1, 1),
@@ -726,6 +729,21 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::SPARK_BURST, ctx.stack_names.clone())),
         |id, ctx| Box::new(EffectNode::new(id, SparkBurst::default(), ctx.effect_hub.clone())),
     ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::COMET_BURST.type_name, (48, 0),
+        |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::COMET_BURST, ctx.stack_names.clone())),
+        |id, ctx| Box::new(EffectNode::new(id, Comet::default(), ctx.effect_hub.clone())),
+    ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::FLASH_BURST.type_name, (48, 0),
+        |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::FLASH_BURST, ctx.stack_names.clone())),
+        |id, ctx| Box::new(EffectNode::new(id, Flash::default(), ctx.effect_hub.clone())),
+    ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::CHASE_LOOP.type_name, (48, 0),
+        |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::CHASE_LOOP, ctx.stack_names.clone())),
+        |id, ctx| Box::new(EffectNode::new(id, Chase::default(), ctx.effect_hub.clone())),
+    ));
     // The panel starts a heading whenever the category changes, so the entries
     // of one group must be next to each other.
     table.sort_by_key(|d| CATEGORIES.iter().position(|c| *c == d.category).unwrap_or(CATEGORIES.len()));
@@ -877,7 +895,7 @@ mod tests {
 
     /// Every top-level key a node type saves in `data` and that is NOT running
     /// state: setup, which follows the definition in a linked subgraph. A
-    /// control's value (Fader, Button, the groups, Color Mixer) is the user's
+    /// control's value (Fader, Button, the groups, Color Picker) is the user's
     /// setting and counts as setup unless the control is on the front panel.
     /// Running state is declared by the node (`running_state_keys`); a type that
     /// saves a key found in neither list fails `every_saved_key_is_classified`.
@@ -895,7 +913,7 @@ mod tests {
         ("Button Group", &["cols", "inputs_enabled", "mode", "name", "override_enabled", "override_states", "reset_mode", "rows", "states"]),
         ("Fader Group", &["bipolar", "cols", "inputs_enabled", "mouse_override", "mouse_values", "name", "outputs_enabled", "override_values", "rows"]),
         ("XY Pad", &["name"]),
-        ("Color Mixer", &["mode", "name", "values"]),
+        ("Color Picker", &["mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
         ("Step Sequencer", &["mode", "values"]),
@@ -927,6 +945,9 @@ mod tests {
         ("Wave Loop", &["stack", "name"]),
         ("Ripple Burst", &["stack", "name"]),
         ("Spark Burst", &["stack", "name"]),
+        ("Comet Burst", &["stack", "name"]),
+        ("Flash Burst", &["stack", "name"]),
+        ("Chase Loop", &["stack", "name"]),
     ];
 
     #[test]
@@ -1150,14 +1171,14 @@ mod tests {
             "Link Clock", "Internal Clock", "Input Controller", "DMX Input", "MIDI Input", "MIDI Output",
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
-            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Mixer", "Peak Level Meter",
+            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Picker", "Peak Level Meter",
             "Trigger Bank", "Toggle Bank",
             // Structure.
             "Subgraph", "Portal Send", "Portal Receive", "Effect Stack",
             // The bus tools themselves.
             "Bus Merge", "Bus Split", "Bus Pick",
         ];
-        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst"]);
+        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop"]);
         expected.sort();
         assert_eq!(limited, expected);
     }
@@ -1173,7 +1194,7 @@ mod tests {
         shown.sort_unstable();
         let mut expected = vec![
             // Controls played or set by hand in the node's body.
-            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Color Mixer", "Gain",
+            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Color Picker", "Gain",
             "Const Value", "Const Logic", "Const Phase", "Step Sequencer", "Envelope",
             "Gradient Source", "Palette to Gradient", "Phase Scaler", "Trigger Delay", "Clock Divider",
             // Displays that exist to be looked at.

@@ -1,5 +1,6 @@
-//! Color Mixer: three sliders that mix a color in RGB, HSV or CMY and output
-//! it on a Color port.
+//! Color Picker: a color picked on a plane or typed as numbers, output on a
+//! Color port. The three stored values are in the node's mode (RGB, HSV or
+//! CMY), which older projects chose; a new node is RGB.
 
 use crate::color::{ColorConvert, Hsv, Rgb};
 use serde::{Deserialize, Serialize};
@@ -12,8 +13,6 @@ pub enum MixerMode {
     Hsv,
     Cmy,
 }
-
-pub const MIXER_MODE_NAMES: &[&str] = &["RGB", "HSV", "CMY"];
 
 /// The ports, stated once: the widget builds its own from this, so the two
 /// halves cannot disagree.
@@ -41,14 +40,6 @@ impl MixerMode {
         }
     }
 
-    pub fn channel_names(self) -> [&'static str; 3] {
-        match self {
-            MixerMode::Rgb => ["R", "G", "B"],
-            MixerMode::Hsv => ["H", "S", "V"],
-            MixerMode::Cmy => ["C", "M", "Y"],
-        }
-    }
-
     /// The color three slider values in this mode stand for.
     pub fn to_rgb(self, v: [f32; 3]) -> Rgb {
         let v = v.map(|x| x.clamp(0.0, 1.0));
@@ -72,7 +63,6 @@ impl MixerMode {
     }
 }
 
-/// Display snapshot consumed by the widget each frame.
 /// The node's settings, as saved and as the widget pushes them.
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -100,6 +90,7 @@ impl MixerConfig {
     }
 }
 
+/// Display snapshot consumed by the widget each frame.
 pub struct ColorMixerDisplay {
     pub name: String,
     pub mode: MixerMode,
@@ -133,7 +124,7 @@ impl ProcessNode for ColorMixerProcessNode {
     fn max_lanes(&self) -> usize { 1 }
 
     fn node_id(&self) -> NodeId { self.id }
-    fn type_name(&self) -> &'static str { "Color Mixer" }
+    fn type_name(&self) -> &'static str { "Color Picker" }
     fn inputs(&self) -> &[PortDef] { &[] }
     fn outputs(&self) -> &[PortDef] { &self.outputs }
 

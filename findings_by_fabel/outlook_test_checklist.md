@@ -56,7 +56,7 @@ Jumps
       Button, Const, Gain, Step Sequencer, Envelope, Value Display, Scope, ...),
       not for an Add, a Bus Split or a Portal Receive; the pin next to `in` is
       offered for every node. A Subgraph is offered only once it has a panel.
-- [ ] Dragging a Fader, Button, XY Pad or Color Mixer on the panel does not
+- [ ] Dragging a Fader, Button, XY Pad or Color Picker on the panel does not
       drag the Subgraph node or start a lasso.
 - [ ] Double-click on a panel control does not open the subgraph.
 - [ ] Resize the Subgraph node: the cells wrap; the header does not overlap
@@ -177,7 +177,7 @@ between sessions, selecting a Desk item does not drive the inspector.
 ## Zoom and Desk sizes
 
 - [ ] Zoom the canvas from far out to far in with a Fader, Button, XY Pad,
-      Color Mixer, Gain, Envelope, Step Sequencer, Scope, a Value Display and
+      Color Picker, Gain, Envelope, Step Sequencer, Scope, a Value Display and
       an Effect Stack on it: the content always stays inside its node and
       grows and shrinks with it (fonts, drag values, buttons, strokes).
 - [ ] Zoomed far out (below about 45%) only the state picture is left: fader

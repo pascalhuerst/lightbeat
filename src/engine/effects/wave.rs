@@ -3,11 +3,11 @@
 
 use crate::engine::types::*;
 
+use super::direction::{DIRECTIONS, axis};
 use super::node::{EffectKind, RenderCtx};
 use super::{LayerBuffer, Pixel};
 
 const SHAPES: [&str; 4] = ["Sine", "Triangle", "Saw", "Square"];
-const DIRECTIONS: [&str; 6] = ["Right", "Left", "Outward", "Inward", "Down", "Up"];
 
 pub struct Wave {
     wavelength: f32,
@@ -65,14 +65,7 @@ impl EffectKind for Wave {
             for (i, px) in strip.iter_mut().enumerate() {
                 let (x, y) = ctx.geometry.position(t, i);
                 // Distance along the direction of travel.
-                let (u, sign) = match self.direction {
-                    0 => (x, -1.0),
-                    1 => (x, 1.0),
-                    2 => ((x - 0.5).abs() * 2.0, -1.0),
-                    3 => ((x - 0.5).abs() * 2.0, 1.0),
-                    4 => (y, -1.0),
-                    _ => (y, 1.0),
-                };
+                let (u, sign) = axis(self.direction, x, y);
                 let v = shape_value(self.shape, u / self.wavelength + sign * phase);
                 let (color, alpha) = ctx.gradient.sample_with_alpha(x.clamp(0.0, 1.0));
                 *px = Pixel { color, alpha: alpha * v * self.intensity };

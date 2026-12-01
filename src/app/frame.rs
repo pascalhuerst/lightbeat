@@ -33,6 +33,7 @@ impl LightBeatApp {
         self.update_check_tick();
         self.show_update_ui(ctx);
         self.show_shortcuts_window(ctx);
+        self.show_bookmark_rename(ctx);
         self.show_preferences_window(ctx);
 
         self.show_setup_window(ctx);
@@ -44,7 +45,7 @@ impl LightBeatApp {
             egui::SidePanel::left("add_nodes_panel")
                 .default_width(220.0)
                 .show(ctx, |ui| {
-                    self.show_add_nodes_panel(ui);
+                    self.show_left_panel(ui);
                 });
         }
 
@@ -113,12 +114,14 @@ impl LightBeatApp {
         let panels_changed = self.config.show_add_nodes != self.show_add_nodes
             || self.config.show_setup != self.show_setup
             || self.config.show_dmx_monitor != self.show_dmx_monitor
-            || self.config.setup_tab != self.setup_active_tab;
+            || self.config.setup_tab != self.setup_active_tab
+            || self.config.left_tab != self.left_tab;
         if panels_changed {
             self.config.show_add_nodes = self.show_add_nodes;
             self.config.show_setup = self.show_setup;
             self.config.show_dmx_monitor = self.show_dmx_monitor;
             self.config.setup_tab = self.setup_active_tab;
+            self.config.left_tab = self.left_tab;
             self.save_settings();
         }
 
@@ -390,7 +393,18 @@ impl LightBeatApp {
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.checkbox(&mut self.show_add_nodes, "Add nodes").changed() {
+                    let patch = self.view == View::Patch;
+                    if ui.add_enabled(patch && self.graph.can_go_back(), egui::Button::new("Back").shortcut_text(ctx.format_shortcut(&shortcuts::BACK))).clicked() {
+                        ui.close_menu();
+                        self.graph.go_back();
+                    }
+                    if ui.add_enabled(patch && self.graph.can_go_forward(), egui::Button::new("Forward").shortcut_text(ctx.format_shortcut(&shortcuts::FORWARD))).clicked() {
+                        ui.close_menu();
+                        self.graph.go_forward();
+                    }
+                    ui.menu_button("Bookmarks", |ui| self.bookmarks_menu(ui));
+                    ui.separator();
+                    if ui.checkbox(&mut self.show_add_nodes, "Side panel (Add nodes, Outline)").changed() {
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut self.show_setup, "Setup").changed() {
@@ -890,6 +904,23 @@ impl LightBeatApp {
         if super::view::find_allowed(self.view, typing) && ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::F)) {
             self.graph.open_find();
         }
+        if self.view == View::Patch && !typing {
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::BACK)) {
+                self.graph.go_back();
+            }
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcuts::FORWARD)) {
+                self.graph.go_forward();
+            }
+        }
+        if self.view == View::Patch && !typing
+            && let Some((slot, store)) = ctx.input(|i| shortcuts::bookmark_key(&i.events))
+        {
+            if store {
+                self.graph.store_bookmark(slot);
+            } else {
+                self.graph.go_bookmark(slot);
+            }
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             widgets::nodes::desk::toggle_fullscreen(ctx);
         }
@@ -1061,6 +1092,7 @@ impl LightBeatApp {
                             // recovering from autosave should NOT silently save
                             // over the project file — user has to hit Save.
                             self.project_undoer = egui::util::undoer::Undoer::default();
+                            self.graph.forget_places();
                             // Recovered content is "unsaved" — leave the
                             // baseline pointing at the on-disk project so the
                             // dirty flag reads true until the user saves.
