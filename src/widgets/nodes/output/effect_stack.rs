@@ -515,12 +515,8 @@ impl NodeWidget for EffectStackWidget {
                 self.config.layers[i].solo = !self.config.layers[i].solo;
                 changed = true;
             }
-            if let Some(n) = select {
-                // A second click on the selected row lets go of it.
-                self.selected = if self.selected == Some(n) { None } else { Some(n) };
-            }
-            if grabbed.is_some() {
-                self.selected = grabbed;
+            if let Some(n) = select.or(grabbed) {
+                self.selected = Some(n);
             }
         }
 
