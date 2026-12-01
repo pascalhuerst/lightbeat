@@ -12,6 +12,7 @@ mod wires;
 mod find;
 mod history;
 mod bookmarks;
+mod outline;
 mod panel;
 mod desk;
 mod desk_view;
@@ -274,6 +275,8 @@ pub struct NodeGraph {
     history: history::History,
     /// Nine numbered places, saved at the root of the project.
     bookmarks: crate::widgets::nodes::bookmarks::Bookmarks,
+    /// The Outline tab's tree and the fingerprint it was built for.
+    outline_cache: Option<(u64, outline::OutlineLevel)>,
     /// A node to jump to, set by a double-click on a Portal Receive.
     pending_jump: Option<NodeId>,
     /// A portal waiting for its name before it is put on the canvas.
@@ -387,6 +390,7 @@ impl NodeGraph {
             find: None,
             history: Default::default(),
             bookmarks: Default::default(),
+            outline_cache: None,
             pending_jump: None,
             portal_prompt: None,
             pending_macro_request: None,

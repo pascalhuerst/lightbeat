@@ -184,7 +184,7 @@ src/
 Menu bar (File, Edit, View, Help; version on the right). Undo/Redo is one pair
 that acts on whichever of project and setup changed last (`app/undo.rs`);
 Edit also has Preferences (`app/preferences.rs`, the settings in
-`settings.json`); Help lists the keyboard shortcuts (`app/shortcuts.rs`). Left: the "Add Nodes" panel (search, node types by
+`settings.json`); Help lists the keyboard shortcuts (`app/shortcuts.rs`). Left: the "Add Nodes" panel with its second tab "Outline" (search, node types by
 category, macros; an entry is clicked or dragged onto the canvas). Centre: the canvas.
 Right: the inspector (Show/Auto/Hide), with the snapshot panel under it when one
 node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
@@ -708,6 +708,37 @@ declarations named below.
   on any level and are the one way to do that. Double-click a Portal Receive
   for its Send; inspectors of portals, effects and stacks list their
   counterparts (`NodeWidget::set_link_peers` / `take_jump`, `LinkJump`).
+  `go_to` is built on `open_level` (opens a level, stops at a locked macro).
+- **Back / forward** (`graph/history.rs`): `History` is a list of `Place`s
+  (subgraph-id path, pan, zoom), 50 at most, not saved. `maintain()` calls
+  `observe_place` every frame: panning and zooming only update the entry being
+  stood on, arriving on another level (a double-click, a breadcrumb) pushes one.
+  Jumps (`go_to`, `go_to_level`, bookmarks) push explicitly through
+  `record_jump`; entries whose level is gone are skipped (`level_for_path`).
+  `Alt+Left` / `Alt+Right` and the mouse's extra buttons over the canvas; View
+  menu. A new graph (undo, opening a project) starts a new history. Anything
+  that moves between levels must go through `open_level` / `go_to` so that it
+  lands here.
+- **Bookmarks** (`widgets/nodes/bookmarks.rs`, `graph/bookmarks.rs`,
+  `app/bookmarks.rs`): nine slots, each a level (ids of the Subgraph nodes
+  from the root, so renames and moves do not lose it), pan, zoom and an
+  optional name (default: the level's title, "Root"). `Ctrl+1..9` goes (through
+  the history), `Ctrl+Shift+1..9` stores (`shortcuts::bookmark_key` also reads
+  the physical key, since Shift renames digit keys on some layouts); View,
+  Bookmarks has the list with Rename and Clear. Saved in
+  `ProjectFile::bookmarks` (root only, a list of `{slot, path, pan, zoom, name}`,
+  omitted when empty, so no upgrade step was needed), and so part of undo and
+  the unsaved-changes check like the Desk. A bookmark whose level was deleted
+  shows "(level gone)" and is not followed.
+- **Outline** (`graph/outline.rs`, tab "Outline" of the left panel, the tab is
+  remembered in `AppConfig::left_tab`): the levels as a tree (Root, then each
+  Subgraph by title, nested; instances are levels of their own), each with its
+  frames, its named nodes under a collapsed "Nodes" entry and a dim count of
+  the nodes without a name (those are not listed). A click goes through
+  `go_to` / `go_to_level`; the open level is highlighted; the filter uses
+  Find's `search_score`. The tree is cached and rebuilt only when
+  `outline_signature` (ids, titles, frame titles, levels) changes, and only
+  while the tab is shown.
 - **Front panels** (`graph/panel.rs`, `widgets/nodes/panel.rs`): a node inside
   a subgraph flagged "Show on parent" (`NodeSharedState::panel`, saved as
   `SavedNode.panel`: whole node and/or single params) is drawn, live, on the
@@ -915,7 +946,9 @@ declarations named below.
   (wheel events in points) pans and Ctrl+scroll or a pinch zooms; middle drag,
   Shift+drag or Space+drag on empty canvas pan; `F`/Home fits the selection (or
   everything); `M` toggles the minimap (top right of the canvas, click or drag
-  to move the view; `show_minimap`, `content_bounds`).
+  to move the view; `show_minimap`, `content_bounds`); `Alt+Left`/`Alt+Right`
+  go back/forward through visited places, `Ctrl+1..9` / `Ctrl+Shift+1..9` go to /
+  store bookmarks (section 3e).
 - **Reset to default**: double-clicking a setting's name or its slider in the
   inspector (also for several selected nodes) puts it back to what the node was
   made with. The engine records that in `NodeSharedState::default_params` when a

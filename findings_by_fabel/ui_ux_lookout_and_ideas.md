@@ -20,13 +20,13 @@ All five steps of section 7 are implemented and released; `CLAUDE.md` section
 3e describes what was built, and `outlook_test_checklist.md` lists what to try
 by hand. Buses also cross subgraph ports and portals now.
 
+Done since: 3 Outline panel, 6 Bookmarks and 7 Back / forward (CLAUDE.md
+section 3e).
+
 Still open, all from section 6 (navigation aids):
 
-- 3 Outline panel
 - 5 Semantic zoom: partly. Node bodies show less below 70 % and 45 % zoom
   (`Detail`); nodes are not yet drawn as plain titled blocks.
-- 6 Bookmarks
-- 7 Back / forward
 - 8 Collapsible frames
 - 9 Port tags instead of Receive nodes
 

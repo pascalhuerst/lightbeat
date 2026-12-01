@@ -149,6 +149,9 @@ struct LightBeatApp {
     show_dmx_monitor: bool,
     show_setup: bool,
     setup_active_tab: SetupTab,
+    left_tab: app::panels::LeftTab,
+    /// The Outline tab's filter text.
+    outline_filter: String,
     dmx_monitor: widgets::dmx_monitor::DmxMonitor,
     dmx_shared: dmx_io::SharedDmxState,
     object_store: dmx_io::SharedObjectStore,
@@ -202,8 +205,8 @@ impl LightBeatApp {
         if config.msaa_samples > 0 {
             cc.egui_ctx.tessellation_options_mut(|o| o.feathering = false);
         }
-        let (open_add_nodes, open_setup, open_monitor, setup_tab) =
-            (config.show_add_nodes, config.show_setup, config.show_dmx_monitor, config.setup_tab);
+        let (open_add_nodes, open_setup, open_monitor, setup_tab, left_tab) =
+            (config.show_add_nodes, config.show_setup, config.show_dmx_monitor, config.setup_tab, config.left_tab);
         let beat_clock = BeatClock::new(4.0);
         let snapshot = beat_clock.snapshot();
         let dmx_shared = dmx_io::new_shared_dmx_state();
@@ -278,6 +281,8 @@ impl LightBeatApp {
             show_dmx_monitor: open_monitor,
             show_setup: open_setup,
             setup_active_tab: setup_tab,
+            left_tab,
+            outline_filter: String::new(),
             dmx_monitor: widgets::dmx_monitor::DmxMonitor::new(),
             dmx_shared,
             object_store,

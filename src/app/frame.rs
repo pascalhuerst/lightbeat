@@ -45,7 +45,7 @@ impl LightBeatApp {
             egui::SidePanel::left("add_nodes_panel")
                 .default_width(220.0)
                 .show(ctx, |ui| {
-                    self.show_add_nodes_panel(ui);
+                    self.show_left_panel(ui);
                 });
         }
 
@@ -114,12 +114,14 @@ impl LightBeatApp {
         let panels_changed = self.config.show_add_nodes != self.show_add_nodes
             || self.config.show_setup != self.show_setup
             || self.config.show_dmx_monitor != self.show_dmx_monitor
-            || self.config.setup_tab != self.setup_active_tab;
+            || self.config.setup_tab != self.setup_active_tab
+            || self.config.left_tab != self.left_tab;
         if panels_changed {
             self.config.show_add_nodes = self.show_add_nodes;
             self.config.show_setup = self.show_setup;
             self.config.show_dmx_monitor = self.show_dmx_monitor;
             self.config.setup_tab = self.setup_active_tab;
+            self.config.left_tab = self.left_tab;
             self.save_settings();
         }
 
@@ -402,7 +404,7 @@ impl LightBeatApp {
                     }
                     ui.menu_button("Bookmarks", |ui| self.bookmarks_menu(ui));
                     ui.separator();
-                    if ui.checkbox(&mut self.show_add_nodes, "Add nodes").changed() {
+                    if ui.checkbox(&mut self.show_add_nodes, "Side panel (Add nodes, Outline)").changed() {
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut self.show_setup, "Setup").changed() {
