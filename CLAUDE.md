@@ -389,6 +389,13 @@ import; the project only when saved.
   a two-row picture (asked for / sent) and the bytes of the pixel clicked.
   It reads the bytes from the shared DMX state, so overrides show, and the
   asked-for values from the object store.
+  Besides single bytes it controls whole values: a colour picker per colour
+  channel and per strip (every pixel), a slider for a dimmer, Pan/Tilt drags
+  (coarse and fine bytes together). They set byte overrides through
+  `encode_value`, which runs `Channel::write_dmx` (the live encoder: white
+  modes, the Separate white level, 16 bit), so a wrong white is found by asking
+  for a known colour. A channel with an overridden byte shows its name in the
+  override colour and a Release button; each object has one for all its bytes.
 - The Channels grid has an "Objects" checkbox (`overlay_marks`): a frame in
   the object's colour around its channels and, along the bottom of every group
   of channels that make one value, that value: the colour sent (per pixel on

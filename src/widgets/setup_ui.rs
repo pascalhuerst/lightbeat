@@ -28,6 +28,11 @@ pub fn delete_button(ui: &mut Ui, hover: &str) -> bool {
     ui.small_button(icon::X).on_hover_text(hover).clicked()
 }
 
+/// A small counter-clockwise arrow that hands overridden values back.
+pub fn release_button(ui: &mut Ui, hover: &str) -> bool {
+    ui.small_button(icon::ARROW_COUNTER_CLOCKWISE).on_hover_text(hover).clicked()
+}
+
 pub fn duplicate_button(ui: &mut Ui, hover: &str) -> bool {
     ui.small_button(icon::COPY).on_hover_text(hover).clicked()
 }
