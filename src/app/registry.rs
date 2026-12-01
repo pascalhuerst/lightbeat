@@ -325,7 +325,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, _| Box::new(FaderGroupWidget::new(id, s)),
         |id, _| Box::new(FaderGroupProcessNode::new(id)),
     ));
-    // No inputs; outputs x and y (0..1).
+    // No inputs; one Position output (x, y in 0..1).
     table.push(node(
         "Input", "XY Pad", (0, 2),
         |id, s, _| Box::new(XyPadWidget::new(id, s)),

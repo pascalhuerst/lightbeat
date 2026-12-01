@@ -60,6 +60,7 @@ impl NodeGraph {
             (PortDir::Input, PortType::Phase) => &["Const Phase", "Fader"],
             (PortDir::Input, PortType::Any) => &["Const Value", "Button", "Fader"],
             (PortDir::Input, PortType::Color) => &["Color Mixer"],
+            (PortDir::Input, PortType::Position) => &["XY Pad"],
             (PortDir::Output, PortType::Logic) => &["LED Display", "Scope"],
             (PortDir::Output, PortType::Untyped | PortType::Phase | PortType::Any) => {
                 &["Value Display", "Scope"]

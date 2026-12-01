@@ -53,8 +53,8 @@ impl NodeWidget for XyPadWidget {
     node_identity!("XY Pad");
     fn title(&self) -> &str { &self.name }
     fn description(&self) -> &'static str {
-        "Draggable point inside a unit square. Outputs the point's x and y \
-         coordinates, each clamped to 0..1."
+        "Draggable point inside a unit square. Outputs the point as a \
+         Position (x, y), each clamped to 0..1."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&ports().0) }

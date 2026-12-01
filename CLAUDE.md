@@ -201,7 +201,7 @@ import; the project only when saved.
 
 ### Port types (`engine::types::PortType`)
 - `Logic` (yellow), `Phase` (purple), `Untyped` (red), `Any` (gray, accepts
-  anything), `Color` (cyan, 3 channels), `Position` (greenish, 2 channels),
+  anything), `Color` (cyan, 3 channels), `Position` (greenish, 2 channels; the XY Pad outputs one and a Position input's port menu offers it),
   `Palette` (warm white, 12 channels = 4×RGB), `Gradient` (turquoise, 40
   channels = 8 stops × (r,g,b,a,position); stops with alpha < 0 are unused).
 - Colors for ports come from `theme::TYPE_*`; never put inline `Color32`s in
