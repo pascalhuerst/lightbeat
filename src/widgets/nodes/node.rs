@@ -81,6 +81,8 @@ pub struct StackMember {
     pub node_id: NodeId,
     pub label: String,
     pub kind: &'static str,
+    /// The node type ("Ripple Burst", "Effect Stack"), shown next to a name the user gave.
+    pub type_name: &'static str,
 }
 
 /// A node that another is linked to by name (a Portal Send and its Receives,

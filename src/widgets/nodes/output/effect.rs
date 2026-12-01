@@ -215,11 +215,16 @@ impl NodeWidget for EffectWidget {
         let detail = Detail::of(zoom);
         let (linked, level) = self.display().unwrap_or((false, 0.0));
         ui.horizontal(|ui| {
-            if detail >= Detail::Reduced {
+            // A named effect shows its type as text below, which leaves no room for the icon.
+            if detail >= Detail::Reduced && (self.name.is_empty() || detail != Detail::Full) {
                 let icon = if self.spec.kind == "Burst" { egui_phosphor::regular::LIGHTNING } else { egui_phosphor::regular::WAVE_SINE };
                 ui.colored_label(theme::TEXT_DIM, icon);
             }
             if detail == Detail::Full {
+                // The title shows the name, so the type moves in here.
+                if !self.name.is_empty() {
+                    ui.colored_label(theme::TEXT_DIM, self.spec.type_name);
+                }
                 if self.stack.is_empty() {
                     ui.colored_label(theme::SEM_WARNING, "no stack");
                 } else if !linked {

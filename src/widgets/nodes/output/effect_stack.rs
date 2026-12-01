@@ -209,6 +209,12 @@ impl EffectStackWidget {
         self.push_config();
     }
 
+    /// The node type of a layer, when its label does not already say it
+    /// (the user named it).
+    fn type_beside(&self, node_id: u64) -> Option<&'static str> {
+        self.members.iter().find(|m| m.node_id.0 == node_id).filter(|m| m.label != m.type_name).map(|m| m.type_name)
+    }
+
     fn kind_of(&self, node_id: u64) -> &'static str {
         self.members.iter().find(|m| m.node_id.0 == node_id).map(|m| m.kind).unwrap_or("")
     }
@@ -464,7 +470,14 @@ impl NodeWidget for EffectStackWidget {
                                 } else {
                                     name
                                 };
-                                let label = egui::Label::new(egui::RichText::new(name).color(color))
+                                // One label, so that name and type are cut as one text.
+                                let font = egui::TextStyle::Body.resolve(ui.style());
+                                let mut text = egui::text::LayoutJob::default();
+                                text.append(&name, 0.0, egui::TextFormat::simple(font.clone(), color));
+                                if let Some(type_name) = self.type_beside(layer.node_id) {
+                                    text.append(type_name, 6.0 * zoom, egui::TextFormat::simple(font, theme::TEXT_DIM));
+                                }
+                                let label = egui::Label::new(text)
                                     .sense(Sense::click())
                                     .truncate();
                                 if ui.add(label).clicked() {
@@ -620,8 +633,12 @@ impl NodeWidget for EffectStackWidget {
             }
             Some(i) => {
                 let label = self.label_of(self.config.layers[i].node_id);
-                let kind = self.kind_of(self.config.layers[i].node_id);
-                ui.colored_label(theme::TEXT, format!("{label}  ({kind})"));
+                let type_name = self.members.iter().find(|m| m.node_id.0 == self.config.layers[i].node_id).map(|m| m.type_name).unwrap_or("");
+                if label == type_name {
+                    ui.colored_label(theme::TEXT, label);
+                } else {
+                    ui.colored_label(theme::TEXT, format!("{label}  ({type_name})"));
+                }
                 if ui.button(format!("{} Go to it", egui_phosphor::regular::ARROW_SQUARE_OUT)).clicked() {
                     self.links.request(NodeId(self.config.layers[i].node_id));
                 }
@@ -657,7 +674,7 @@ mod tests {
     use crate::widgets::group_context::new_shared_group_context;
 
     fn member(id: u64, label: &str) -> StackMember {
-        StackMember { node_id: NodeId(id), label: label.into(), kind: "Burst" }
+        StackMember { node_id: NodeId(id), label: label.into(), kind: "Burst", type_name: "Ripple Burst" }
     }
 
     fn stack() -> EffectStackWidget {
