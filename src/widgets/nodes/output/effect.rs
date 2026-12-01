@@ -246,11 +246,10 @@ impl NodeWidget for EffectWidget {
         ui.horizontal(|ui| {
             ui.label("Name");
             let mut name = self.name.clone();
-            // A fixed id: the first letter turns the type into a named title,
-            // which adds a line above and would renumber an automatic id,
-            // dropping the focus.
+            // The id `node::name_edit` uses, for the reason given there; built
+            // by hand for the hint text.
             let field = egui::TextEdit::singleline(&mut name)
-                .id(egui::Id::new(("effect_name", self.id.0)))
+                .id(egui::Id::new(("node_name", self.id.0)))
                 .hint_text(self.spec.type_name)
                 .desired_width(140.0);
             if ui.add(field).on_hover_text("Shown on the node and in its stack's list").changed() {

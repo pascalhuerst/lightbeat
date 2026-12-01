@@ -88,7 +88,7 @@ impl NodeWidget for ColorMixerWidget {
     fn show_inspector(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label("Name");
-            if ui.text_edit_singleline(&mut self.name).changed() {
+            if crate::widgets::nodes::node::name_edit(ui, self.id, &mut self.name).changed() {
                 self.push_config();
             }
         });

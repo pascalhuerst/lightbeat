@@ -163,7 +163,7 @@ impl NodeWidget for PeakMeterWidget {
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label("Name");
-            if ui.text_edit_singleline(&mut self.name).changed() {
+            if crate::widgets::nodes::node::name_edit(ui, self.id, &mut self.name).changed() {
                 changed = true;
             }
         });
