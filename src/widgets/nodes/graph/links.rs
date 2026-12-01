@@ -233,6 +233,7 @@ impl NodeGraph {
                             node_id: node.node_id(),
                             label: node.display_title().to_string(),
                             kind: node.effect_kind(),
+                            type_name: node.type_name(),
                         },
                         stack.clone(),
                     ));

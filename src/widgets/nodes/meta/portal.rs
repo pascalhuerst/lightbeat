@@ -136,7 +136,7 @@ impl NodeWidget for PortalSendWidget {
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label("Name");
-            if ui.text_edit_singleline(&mut self.name).changed() { changed = true; }
+            if crate::widgets::nodes::node::name_edit(ui, self.id, &mut self.name).changed() { changed = true; }
         });
         if self.name.is_empty() {
             ui.colored_label(theme::SEM_WARNING, "Give it a name: nothing is sent without one.");

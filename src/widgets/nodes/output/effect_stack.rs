@@ -209,6 +209,12 @@ impl EffectStackWidget {
         self.push_config();
     }
 
+    /// The node type of a layer, when its label does not already say it
+    /// (the user named it).
+    fn type_beside(&self, node_id: u64) -> Option<&'static str> {
+        self.members.iter().find(|m| m.node_id.0 == node_id).filter(|m| m.label != m.type_name).map(|m| m.type_name)
+    }
+
     fn kind_of(&self, node_id: u64) -> &'static str {
         self.members.iter().find(|m| m.node_id.0 == node_id).map(|m| m.kind).unwrap_or("")
     }
@@ -397,6 +403,7 @@ impl NodeWidget for EffectStackWidget {
             let mut mute_toggle: Option<usize> = None;
             let mut solo_toggle: Option<usize> = None;
             let mut select: Option<u64> = None;
+            let mut grabbed: Option<u64> = None;
 
             if layers.is_empty() {
                 ui.colored_label(theme::TEXT_DIM, "Nothing linked. Pick this stack in an effect's or a stack's inspector.");
@@ -409,17 +416,36 @@ impl NodeWidget for EffectStackWidget {
                 let weight = scenes.as_ref().and_then(|(w, _)| w.iter().find(|(n, _)| *n == layer.node_id)).map(|(_, w)| *w);
                 let asked = scenes.as_ref().is_some_and(|(_, target)| *target == i);
 
+                // The whole row selects, not only the name. It has to be
+                // asked for before the row's buttons are added so that they
+                // stay on top of it, hence the rect of the last frame.
+                let rect_id = row_id.with("rect");
+                let row_click = ui.data(|d| d.get_temp::<egui::Rect>(rect_id))
+                    .map(|rect| ui.interact(rect, row_id.with("select"), Sense::click()));
+                if row_click.as_ref().is_some_and(|r| r.clicked()) {
+                    select = Some(layer.node_id);
+                }
+                // By the pointer's place, not the row's own hover, which the
+                // handle and the buttons on top of the row take away from it.
+                let hovered = row_click.as_ref().is_some_and(|r| ui.rect_contains_pointer(r.rect));
+                let background = ui.painter().add(egui::Shape::Noop);
+
                 let (_, dropped) = ui.dnd_drop_zone::<usize, _>(egui::Frame::new(), |ui| {
-                    egui::Frame::new()
-                        .fill(if selected { theme::BG_HIGH } else { theme::CLEAR })
+                    let row = egui::Frame::new()
                         .inner_margin(egui::Margin::symmetric(2, 1))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.dnd_drag_source(row_id, i, |ui| {
-                                    ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(theme::TEXT_DIM));
+                                let handle = ui.dnd_drag_source(row_id, i, |ui| {
+                                    let color = if selected { theme::SEM_PRIMARY } else { theme::TEXT_DIM };
+                                    ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(color));
                                 })
                                 .response
                                 .on_hover_text("Drag to reorder");
+                                // Taking a layer by its handle selects it too
+                                // (on the press, since a drag is never a click).
+                                if handle.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
+                                    grabbed = Some(layer.node_id);
+                                }
 
                                 let mute_text = if layer.muted { egui_phosphor::regular::EYE_SLASH } else { egui_phosphor::regular::EYE };
                                 if ui.small_button(mute_text).on_hover_text("Mute").clicked() {
@@ -444,7 +470,14 @@ impl NodeWidget for EffectStackWidget {
                                 } else {
                                     name
                                 };
-                                let label = egui::Label::new(egui::RichText::new(name).color(color))
+                                // One label, so that name and type are cut as one text.
+                                let font = egui::TextStyle::Body.resolve(ui.style());
+                                let mut text = egui::text::LayoutJob::default();
+                                text.append(&name, 0.0, egui::TextFormat::simple(font.clone(), color));
+                                if let Some(type_name) = self.type_beside(layer.node_id) {
+                                    text.append(type_name, 6.0 * zoom, egui::TextFormat::simple(font, theme::TEXT_DIM));
+                                }
+                                let label = egui::Label::new(text)
                                     .sense(Sense::click())
                                     .truncate();
                                 if ui.add(label).clicked() {
@@ -462,6 +495,16 @@ impl NodeWidget for EffectStackWidget {
                                 p.rect_filled(bar, 1.0, theme::SEM_SUCCESS);
                             });
                         });
+                    let mut rect = row.response.rect;
+                    rect.set_right(rect.right().max(ui.max_rect().right()));
+                    ui.data_mut(|d| d.insert_temp(rect_id, rect));
+                    if hovered {
+                        ui.painter().set(background, egui::Shape::rect_filled(rect, 2.0 * zoom, theme::BG_HIGH));
+                    }
+                    // Drawn after the row, so that nothing in it covers the frame.
+                    if selected {
+                        ui.painter().rect_stroke(rect, 2.0 * zoom, egui::Stroke::new(1.5 * zoom, theme::SEM_PRIMARY), egui::StrokeKind::Inside);
+                    }
                 });
                 if let Some(from) = dropped {
                     moved = Some((*from, i));
@@ -485,7 +528,7 @@ impl NodeWidget for EffectStackWidget {
                 self.config.layers[i].solo = !self.config.layers[i].solo;
                 changed = true;
             }
-            if let Some(n) = select {
+            if let Some(n) = select.or(grabbed) {
                 self.selected = Some(n);
             }
         }
@@ -586,12 +629,16 @@ impl NodeWidget for EffectStackWidget {
         setup_ui::section(ui, "Selected layer");
         match self.selected.and_then(|n| self.config.layers.iter().position(|l| l.node_id == n)) {
             None => {
-                ui.colored_label(theme::TEXT_DIM, "Click a layer in the stack.");
+                ui.colored_label(theme::TEXT_DIM, "Click a layer on the stack node to edit its blend, opacity, mute and solo here.");
             }
             Some(i) => {
                 let label = self.label_of(self.config.layers[i].node_id);
-                let kind = self.kind_of(self.config.layers[i].node_id);
-                ui.colored_label(theme::TEXT, format!("{label}  ({kind})"));
+                let type_name = self.members.iter().find(|m| m.node_id.0 == self.config.layers[i].node_id).map(|m| m.type_name).unwrap_or("");
+                if label == type_name {
+                    ui.colored_label(theme::TEXT, label);
+                } else {
+                    ui.colored_label(theme::TEXT, format!("{label}  ({type_name})"));
+                }
                 if ui.button(format!("{} Go to it", egui_phosphor::regular::ARROW_SQUARE_OUT)).clicked() {
                     self.links.request(NodeId(self.config.layers[i].node_id));
                 }
@@ -627,7 +674,7 @@ mod tests {
     use crate::widgets::group_context::new_shared_group_context;
 
     fn member(id: u64, label: &str) -> StackMember {
-        StackMember { node_id: NodeId(id), label: label.into(), kind: "Burst" }
+        StackMember { node_id: NodeId(id), label: label.into(), kind: "Burst", type_name: "Ripple Burst" }
     }
 
     fn stack() -> EffectStackWidget {

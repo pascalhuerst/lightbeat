@@ -6,6 +6,14 @@ use crate::engine::types::{NodeId, ParamDef, ParamValue, PortDef, PortDir, Promo
 
 use super::types::UiPortDef;
 
+/// The text field for a node's own name in its inspector. Its id is fixed:
+/// the inspector shows a heading above while the name is not empty, so the
+/// first letter typed (or the last one deleted) would renumber an automatic
+/// id and the field would lose the focus.
+pub fn name_edit(ui: &mut Ui, node: NodeId, name: &mut String) -> egui::Response {
+    ui.add(egui::TextEdit::singleline(name).id(egui::Id::new(("node_name", node.0))))
+}
+
 /// The saved value of a param as an index, for widgets whose ports follow a
 /// choice or a count.
 /// How a count of copies reads on a node: "x16". The Subgraph widget (instances
@@ -81,6 +89,8 @@ pub struct StackMember {
     pub node_id: NodeId,
     pub label: String,
     pub kind: &'static str,
+    /// The node type ("Ripple Burst", "Effect Stack"), shown next to a name the user gave.
+    pub type_name: &'static str,
 }
 
 /// A node that another is linked to by name (a Portal Send and its Receives,

@@ -224,7 +224,7 @@ impl NodeWidget for ButtonWidget {
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label("Name");
-            if ui.text_edit_singleline(&mut self.label).changed() {
+            if crate::widgets::nodes::node::name_edit(ui, self.id, &mut self.label).changed() {
                 changed = true;
             }
         });
