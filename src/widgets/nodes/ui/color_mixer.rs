@@ -273,7 +273,7 @@ impl ColorMixerWidget {
 
 impl NodeWidget for ColorMixerWidget {
     fn shows_on_surfaces(&self) -> bool { true }
-    node_identity!("Color Mixer");
+    node_identity!("Color Picker");
     fn title(&self) -> &str { &self.name }
     fn description(&self) -> &'static str {
         "Pick a color on the plane (hue across, saturation down) and set its brightness on the strip below. Made taller, the node also shows the color as RGB, HSV and hex numbers to type or drag."

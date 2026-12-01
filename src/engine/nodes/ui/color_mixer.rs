@@ -1,4 +1,4 @@
-//! Color Mixer: a color picked on a plane or typed as numbers, output on a
+//! Color Picker: a color picked on a plane or typed as numbers, output on a
 //! Color port. The three stored values are in the node's mode (RGB, HSV or
 //! CMY), which older projects chose; a new node is RGB.
 
@@ -124,7 +124,7 @@ impl ProcessNode for ColorMixerProcessNode {
     fn max_lanes(&self) -> usize { 1 }
 
     fn node_id(&self) -> NodeId { self.id }
-    fn type_name(&self) -> &'static str { "Color Mixer" }
+    fn type_name(&self) -> &'static str { "Color Picker" }
     fn inputs(&self) -> &[PortDef] { &[] }
     fn outputs(&self) -> &[PortDef] { &self.outputs }
 

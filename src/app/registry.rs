@@ -335,7 +335,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, _| Box::new(XyPadProcessNode::new(id)),
     ));
     table.push(node(
-        "Input", "Color Mixer", (0, 3),
+        "Input", "Color Picker", (0, 3),
         |id, s, _| Box::new(ColorMixerWidget::new(id, s)),
         |id, _| Box::new(ColorMixerProcessNode::new(id)),
     ));
@@ -895,7 +895,7 @@ mod tests {
 
     /// Every top-level key a node type saves in `data` and that is NOT running
     /// state: setup, which follows the definition in a linked subgraph. A
-    /// control's value (Fader, Button, the groups, Color Mixer) is the user's
+    /// control's value (Fader, Button, the groups, Color Picker) is the user's
     /// setting and counts as setup unless the control is on the front panel.
     /// Running state is declared by the node (`running_state_keys`); a type that
     /// saves a key found in neither list fails `every_saved_key_is_classified`.
@@ -913,7 +913,7 @@ mod tests {
         ("Button Group", &["cols", "inputs_enabled", "mode", "name", "override_enabled", "override_states", "reset_mode", "rows", "states"]),
         ("Fader Group", &["bipolar", "cols", "inputs_enabled", "mouse_override", "mouse_values", "name", "outputs_enabled", "override_values", "rows"]),
         ("XY Pad", &["name"]),
-        ("Color Mixer", &["mode", "name", "values"]),
+        ("Color Picker", &["mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
         ("Step Sequencer", &["mode", "values"]),
@@ -1171,7 +1171,7 @@ mod tests {
             "Link Clock", "Internal Clock", "Input Controller", "DMX Input", "MIDI Input", "MIDI Output",
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
-            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Mixer", "Peak Level Meter",
+            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Picker", "Peak Level Meter",
             "Trigger Bank", "Toggle Bank",
             // Structure.
             "Subgraph", "Portal Send", "Portal Receive", "Effect Stack",
@@ -1194,7 +1194,7 @@ mod tests {
         shown.sort_unstable();
         let mut expected = vec![
             // Controls played or set by hand in the node's body.
-            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Color Mixer", "Gain",
+            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Color Picker", "Gain",
             "Const Value", "Const Logic", "Const Phase", "Step Sequencer", "Envelope",
             "Gradient Source", "Palette to Gradient", "Phase Scaler", "Trigger Delay", "Clock Divider",
             // Displays that exist to be looked at.
