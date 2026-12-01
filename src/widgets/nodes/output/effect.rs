@@ -13,6 +13,7 @@ use egui::{self, Color32, Sense, Ui, Vec2};
 use crate::engine::effects::bar::Bar;
 use crate::engine::effects::comet::Comet;
 use crate::engine::effects::fill::Fill;
+use crate::engine::effects::flash::Flash;
 use crate::engine::effects::node::{EffectDisplay, EffectKind};
 use crate::engine::effects::ripple::Ripple;
 use crate::engine::effects::spark::SparkBurst;
@@ -129,6 +130,13 @@ pub const COMET_BURST: EffectSpec = EffectSpec {
     kind: "Burst",
     description: "A head of light that crosses the group once each time it is triggered, with a tail fading out behind it. The gradient runs from the head to the end of the tail.",
     inputs: || Comet::default().inputs(),
+};
+
+pub const FLASH_BURST: EffectSpec = EffectSpec {
+    type_name: "Flash Burst",
+    kind: "Burst",
+    description: "Lights the whole group each time it is triggered and lets it fade out. A new trigger starts again at full.",
+    inputs: || Flash::default().inputs(),
 };
 
 pub struct EffectWidget {
@@ -369,5 +377,6 @@ mod tests {
         assert_eq!(BAR_LOOP.type_name, Bar::default().type_name());
         assert_eq!(RIPPLE_BURST.type_name, Ripple::default().type_name());
         assert_eq!(COMET_BURST.type_name, Comet::default().type_name());
+        assert_eq!(FLASH_BURST.type_name, Flash::default().type_name());
     }
 }

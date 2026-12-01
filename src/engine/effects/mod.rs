@@ -19,6 +19,7 @@ pub mod bar;
 pub mod comet;
 pub mod direction;
 pub mod fill;
+pub mod flash;
 pub mod geometry;
 pub mod hub;
 pub mod node;
