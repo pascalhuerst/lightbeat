@@ -429,10 +429,9 @@ impl NodeWidget for EffectStackWidget {
                         .inner_margin(egui::Margin::symmetric(2, 1))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                // Room for the bar that marks the selected row.
-                                ui.add_space(3.0 * zoom);
                                 let handle = ui.dnd_drag_source(row_id, i, |ui| {
-                                    ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(theme::TEXT_DIM));
+                                    let color = if selected { theme::SEM_PRIMARY } else { theme::TEXT_DIM };
+                                    ui.label(egui::RichText::new(egui_phosphor::regular::DOTS_SIX_VERTICAL).color(color));
                                 })
                                 .response
                                 .on_hover_text("Drag to reorder");
@@ -486,15 +485,12 @@ impl NodeWidget for EffectStackWidget {
                     let mut rect = row.response.rect;
                     rect.set_right(rect.right().max(ui.max_rect().right()));
                     ui.data_mut(|d| d.insert_temp(rect_id, rect));
-                    if selected {
-                        let mut bar = rect;
-                        bar.set_width(3.0 * zoom);
-                        ui.painter().set(background, egui::Shape::Vec(vec![
-                            egui::Shape::rect_filled(rect, 2.0 * zoom, theme::SEM_PRIMARY_FILL),
-                            egui::Shape::rect_filled(bar, 1.0 * zoom, theme::SEM_PRIMARY),
-                        ]));
-                    } else if hovered {
+                    if hovered {
                         ui.painter().set(background, egui::Shape::rect_filled(rect, 2.0 * zoom, theme::BG_HIGH));
+                    }
+                    // Drawn after the row, so that nothing in it covers the frame.
+                    if selected {
+                        ui.painter().rect_stroke(rect, 2.0 * zoom, egui::Stroke::new(1.5 * zoom, theme::SEM_PRIMARY), egui::StrokeKind::Inside);
                     }
                 });
                 if let Some(from) = dropped {
