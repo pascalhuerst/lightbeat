@@ -12,6 +12,7 @@
 //!    setting" became promoted params.
 //! 5: node types and settings carry their current names; Sin and Cos are LFOs.
 //! 6: the Launchpad S, the groups and the banks gained a bus output.
+//! 7: the XY Pad has one Position output instead of x and y.
 
 use std::collections::HashMap;
 
@@ -29,6 +30,7 @@ pub const SCHEMA: Schema = Schema {
         Step { to: 4, apply: override_ports_to_promoted },
         Step { to: 5, apply: current_names },
         Step { to: 6, apply: bus_outputs_first },
+        Step { to: 7, apply: xy_pad_position_output },
     ],
     nested: inner_graphs,
 };
@@ -39,6 +41,10 @@ fn inner_graphs(level: &mut Value) -> Vec<&mut Value> {
 
 fn nodes_mut(level: &mut Value) -> impl Iterator<Item = &mut Value> {
     level.get_mut("nodes").and_then(Value::as_array_mut).into_iter().flatten()
+}
+
+fn nodes_ref(level: &Value) -> impl Iterator<Item = &Value> {
+    level.get("nodes").and_then(Value::as_array).into_iter().flatten()
 }
 
 fn connections_mut(level: &mut Value) -> impl Iterator<Item = &mut Value> {
@@ -254,6 +260,56 @@ fn bus_outputs_first(level: &mut Value) {
     }
 }
 
+// --- 7 ----------------------------------------------------------------------
+
+/// Where the splitter goes, in canvas units right of the pad's corner, when the
+/// pad has no saved size.
+const PAD_WIDTH: f64 = 160.0;
+const SPLITTER_GAP: f64 = 40.0;
+
+/// The pad had outputs x (0) and y (1); now it has one Position (0). Wires
+/// that left it go through a "Position to Pan Tilt" node placed to its right,
+/// whose outputs are the two values again. In a linked subgraph the new node
+/// gets a definition key from the level's own keys, so every instance, which
+/// has the same keys, gives it the same one.
+fn xy_pad_position_output(level: &mut Value) {
+    let pads: Vec<(u64, [f64; 2], bool)> = nodes_mut(level)
+        .filter(|n| n.get("type_name").and_then(Value::as_str) == Some("XY Pad"))
+        .filter_map(|n| {
+            let pos = n.get("pos")?.as_array()?;
+            let x = pos.first()?.as_f64()?;
+            let y = pos.get(1)?.as_f64()?;
+            let width = n.pointer("/size/0").and_then(Value::as_f64).unwrap_or(PAD_WIDTH);
+            Some((n.get("id")?.as_u64()?, [x + width + SPLITTER_GAP, y], n.get("def_node").is_some()))
+        })
+        .collect();
+    for (pad, pos, linked) in pads {
+        let used = connections_mut(level)
+            .any(|c| c.get("from_node").and_then(Value::as_u64) == Some(pad));
+        if !used {
+            continue;
+        }
+        let keys = || nodes_ref(level).filter_map(|n| n.get("id")?.as_u64().map(|id| (id, n.get("def_node").and_then(Value::as_u64))));
+        let id = keys().map(|(id, _)| id).max().unwrap_or(0) + 1;
+        let key = keys().map(|(id, def)| def.unwrap_or(id)).max().unwrap_or(0) + 1;
+        let mut splitter = json!({"type_name": "Position to Pan Tilt", "id": id, "pos": pos, "params": []});
+        if linked {
+            splitter["def_node"] = json!(key);
+        }
+        for c in connections_mut(level) {
+            if c.get("from_node").and_then(Value::as_u64) == Some(pad) {
+                c["from_node"] = json!(id);
+            }
+        }
+        if let Some(nodes) = level.get_mut("nodes").and_then(Value::as_array_mut) {
+            nodes.push(splitter);
+        }
+        if let Some(wires) = level.get_mut("connections").and_then(Value::as_array_mut) {
+            wires.push(json!({"from_node": pad, "from_port": 0, "to_node": id, "to_port": 0}));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,5 +484,91 @@ mod tests {
         assert_eq!(inner["version"], SCHEMA.current());
         assert_eq!(ports(inner), [(0, 1)]);
         assert_eq!(inner["nodes"][1]["type_name"], "Tick Delay");
+    }
+
+    fn splitter_of(level: &Value) -> &Value {
+        level["nodes"].as_array().unwrap().iter().find(|n| n["type_name"] == "Position to Pan Tilt").unwrap()
+    }
+
+    /// (from_node, from_port, to_node, to_port) of every wire.
+    fn wires(level: &Value) -> Vec<(u64, u64, u64, u64)> {
+        level["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let n = |k: &str| c[k].as_u64().unwrap();
+                (n("from_node"), n("from_port"), n("to_node"), n("to_port"))
+            })
+            .collect()
+    }
+
+    fn pad_level(wires: Value) -> Value {
+        let mut pad = node("XY Pad", 1);
+        pad["pos"] = json!([100.0, 50.0]);
+        json!({"version": 6, "nodes": [pad, node("Add", 2), node("Gain", 7)], "connections": wires})
+    }
+
+    #[test]
+    fn xy_pad_wires_go_through_a_position_splitter() {
+        let out = upgraded(pad_level(json!([wire((1, 0), (2, 0)), wire((1, 1), (7, 0))])));
+        let splitter = splitter_of(&out);
+        assert_eq!(splitter["id"], 8, "above every id of the level");
+        assert_eq!(splitter["pos"], json!([300.0, 50.0]));
+        assert_eq!(splitter["params"], json!([]));
+        assert!(splitter.get("def_node").is_none());
+        assert_eq!(wires(&out), [(8, 0, 2, 0), (8, 1, 7, 0), (1, 0, 8, 0)]);
+    }
+
+    #[test]
+    fn xy_pad_with_only_y_wired_and_a_fanned_out_x() {
+        let only_y = upgraded(pad_level(json!([wire((1, 1), (2, 1))])));
+        assert_eq!(wires(&only_y), [(8, 1, 2, 1), (1, 0, 8, 0)]);
+
+        let fan = upgraded(pad_level(json!([wire((1, 0), (2, 0)), wire((1, 0), (7, 0))])));
+        assert_eq!(wires(&fan), [(8, 0, 2, 0), (8, 0, 7, 0), (1, 0, 8, 0)]);
+        let splitters = fan["nodes"].as_array().unwrap().iter().filter(|n| n["type_name"] == "Position to Pan Tilt").count();
+        assert_eq!(splitters, 1, "one splitter per pad");
+    }
+
+    #[test]
+    fn xy_pad_without_wires_or_without_pad_is_left_alone() {
+        let out = upgraded(pad_level(json!([wire((2, 0), (7, 0))])));
+        assert_eq!(out["nodes"].as_array().unwrap().len(), 3);
+        assert_eq!(wires(&out), [(2, 0, 7, 0)]);
+        let none = upgraded(json!({"version": 6, "nodes": [node("Add", 2)], "connections": []}));
+        assert_eq!(none["nodes"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn two_xy_pads_each_get_their_own_splitter_and_a_linked_one_a_definition_key() {
+        let mut a = node("XY Pad", 1);
+        a["def_node"] = json!(10);
+        a["size"] = json!([200.0, 200.0]);
+        let mut b = node("XY Pad", 2);
+        b["def_node"] = json!(11);
+        let out = upgraded(json!({
+            "version": 6,
+            "nodes": [a, b, node("Add", 3)],
+            "connections": [wire((1, 0), (3, 0)), wire((2, 1), (3, 1))],
+        }));
+        let nodes = out["nodes"].as_array().unwrap();
+        assert_eq!((nodes[3]["id"].as_u64(), nodes[3]["def_node"].as_u64()), (Some(4), Some(12)));
+        assert_eq!((nodes[4]["id"].as_u64(), nodes[4]["def_node"].as_u64()), (Some(5), Some(13)));
+        assert_eq!(nodes[3]["pos"], json!([240.0, 0.0]));
+        assert_eq!(wires(&out), [(4, 0, 3, 0), (5, 1, 3, 1), (1, 0, 4, 0), (2, 0, 5, 0)]);
+    }
+
+    #[test]
+    fn xy_pads_in_an_inner_graph_are_upgraded_on_their_own() {
+        let mut subgraph = node("Subgraph", 1);
+        let mut inner = pad_level(json!([wire((1, 0), (2, 0))]));
+        inner["version"] = json!(6);
+        subgraph["inner_graph"] = inner;
+        let mut root = json!({"version": 5, "nodes": [subgraph], "connections": []});
+        SCHEMA.upgrade(&mut root).unwrap();
+        let inner = &root["nodes"][0]["inner_graph"];
+        assert_eq!(wires(inner), [(8, 0, 2, 0), (1, 0, 8, 0)]);
+        assert_eq!(root["nodes"].as_array().unwrap().len(), 1);
     }
 }
