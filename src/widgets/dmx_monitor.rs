@@ -6,6 +6,7 @@ use crate::color::Rgb;
 use crate::color::convert::cmy_to_rgb;
 use crate::dmx_io::{SharedDmxState, SharedObjectStore, UniverseKey};
 use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel};
+use std::ops::Range;
 use crate::objects::object::Object;
 use crate::theme;
 use crate::widgets::setup_ui::{self, Status};
@@ -37,6 +38,10 @@ pub struct DmxMonitor {
     show_objects: bool,
     /// The pixel whose bytes are shown, per strip (object id, channel index).
     strip_pixel: HashMap<(u32, usize), usize>,
+    /// The colour last picked per colour channel or strip (object id, channel
+    /// index). Kept because the bytes sent are lossy (a white takes part of
+    /// the colour), so deriving the picker's value from them would make it jump.
+    picked: HashMap<(u32, usize), [f32; 3]>,
 }
 
 impl DmxMonitor {
@@ -47,6 +52,7 @@ impl DmxMonitor {
             view: View::Channels,
             show_objects: true,
             strip_pixel: HashMap::new(),
+            picked: HashMap::new(),
         }
     }
 
@@ -504,6 +510,55 @@ struct Universe<'a> {
     sent: &'a Sent,
 }
 
+impl Universe<'_> {
+    /// Overrides the bytes from `start` on, one per value.
+    fn set_bytes(&self, start: usize, bytes: &[u8]) {
+        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
+            for (ch, byte) in (start..).zip(bytes) {
+                uni.overrides.set(ch, *byte);
+            }
+        }
+    }
+
+    fn release(&self, range: Range<usize>) {
+        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
+            for ch in range {
+                uni.overrides.clear(ch);
+            }
+        }
+    }
+
+    fn any_overridden(&self, range: Range<usize>) -> bool {
+        self.sent.overridden.get(range).is_some_and(|run| run.contains(&true))
+    }
+}
+
+/// The bytes a channel would send for `values` (its own meaning: RGB for a
+/// colour or one strip pixel, a level for a dimmer, pan and tilt), made by the
+/// same `Channel::write_dmx` the live output uses, so white modes, CMY, 16 bit
+/// and the white level of a Separate layout come out exactly as on the wire.
+/// A strip yields the bytes of ONE pixel.
+fn encode_value(channel: &Channel, values: &[f32]) -> Vec<u8> {
+    let kind = match &channel.kind {
+        ChannelKind::LedStrip { format, .. } => ChannelKind::LedStrip { count: 1, format: format.clone() },
+        other => other.clone(),
+    };
+    let probe = Channel { name: String::new(), kind, offset: 0, values: values.to_vec(), white_level: channel.white_level };
+    let mut buf = [0u8; 512];
+    probe.write_dmx(&mut buf, 0);
+    buf[..probe.kind.dmx_channel_count().min(512)].to_vec()
+}
+
+/// Pan and tilt (0..1) as the bytes sent for them, 8 or 16 bit.
+fn pan_tilt_of(fine: bool, bytes: &[u8]) -> [f32; 2] {
+    let at = |i: usize| bytes.get(i).copied().unwrap_or(0) as f32;
+    if fine {
+        [(at(0) * 256.0 + at(1)) / 65535.0, (at(2) * 256.0 + at(3)) / 65535.0]
+    } else {
+        [at(0) / 255.0, at(1) / 255.0]
+    }
+}
+
 fn to_color32(rgb: Rgb) -> Color32 {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     Color32::from_rgb(byte(rgb.r), byte(rgb.g), byte(rgb.b))
@@ -617,9 +672,16 @@ impl DmxMonitor {
                             ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the object's interface is missing or switched off.");
                             return;
                         };
+                        let universe = Universe { shared, key, sent };
+                        let footprint = object.address.base_offset() as usize..(object.address.base_offset() as usize + object.dmx_footprint()).min(CHANNEL_COUNT);
+                        if universe.any_overridden(footprint.clone())
+                            && setup_ui::release_button(ui, "Hand every overridden byte of this object back")
+                        {
+                            universe.release(footprint);
+                        }
                         for (index, channel) in object.channels.iter().enumerate() {
                             ui.push_id(index, |ui| {
-                                self.show_channel(ui, &Universe { shared, key, sent }, object, index, channel);
+                                self.show_channel(ui, &universe, object, index, channel);
                             });
                         }
                     });
@@ -638,9 +700,13 @@ impl DmxMonitor {
             let bpp = format.bytes_per_pixel();
             // Only the pixels that fit into the universe are sent.
             let count = CHANNEL_COUNT.saturating_sub(start).checked_div(bpp).map_or(0, |fit| fit.min(*count));
+            let run = start..start + count * bpp;
             ui.horizontal(|ui| {
-                ui.add_sized([NAME_WIDTH, 18.0], egui::Label::new(&channel.name).truncate());
+                ui.add_sized([NAME_WIDTH, 18.0], name_label(&channel.name, universe.any_overridden(run.clone())));
                 ui.colored_label(theme::TEXT_DIM, format!("{} x {}", count, format.label()));
+                if count > 0 {
+                    color_controls(ui, self.picked.entry((object.id, index)).or_insert_with(|| rgb_array(channel.color_rgb())), channel, universe, run, "Every pixel of the strip");
+                }
             });
             if count == 0 {
                 return;
@@ -694,23 +760,75 @@ impl DmxMonitor {
         }
 
         ui.horizontal(|ui| {
-            ui.add_sized([NAME_WIDTH, 18.0], egui::Label::new(&channel.name).truncate());
             let end = (start + labels.len()).min(CHANNEL_COUNT);
+            let run = start..end;
+            ui.add_sized([NAME_WIDTH, 18.0], name_label(&channel.name, universe.any_overridden(run.clone())));
             if start >= end {
                 ui.colored_label(theme::SEM_WARNING, "Past the end of the universe");
                 return;
             }
-            if let ChannelKind::Color { mode } = &channel.kind {
-                swatch(ui, channel.color_rgb(), "The colour asked for");
-                byte_cells(ui, universe, start, &labels);
-                if let Some(color) = sent_color(mode, &sent.channels[start..end]) {
-                    swatch(ui, color, "What the bytes sent add up to");
+            let bytes = &sent.channels[run.clone()];
+            match &channel.kind {
+                ChannelKind::Color { mode } => {
+                    swatch(ui, channel.color_rgb(), "The colour asked for");
+                    byte_cells(ui, universe, start, &labels);
+                    if let Some(color) = sent_color(mode, bytes) {
+                        swatch(ui, color, "What the bytes sent add up to");
+                    }
+                    color_controls(ui, self.picked.entry((object.id, index)).or_insert_with(|| rgb_array(channel.color_rgb())), channel, universe, run, "The channel");
                 }
-            } else {
-                byte_cells(ui, universe, start, &labels);
+                ChannelKind::Dimmer => {
+                    byte_cells(ui, universe, start, &labels);
+                    let mut level = bytes[0] as f32 / 255.0;
+                    if ui.add(egui::Slider::new(&mut level, 0.0..=1.0)).on_hover_text("Override the dimmer with this level").changed() {
+                        universe.set_bytes(start, &encode_value(channel, &[level]));
+                    }
+                    release_control(ui, universe, run);
+                }
+                ChannelKind::PanTilt { fine } => {
+                    byte_cells(ui, universe, start, &labels);
+                    let mut position = pan_tilt_of(*fine, bytes);
+                    let mut changed = false;
+                    for (value, caption) in position.iter_mut().zip(["Pan", "Tilt"]) {
+                        let drag = egui::DragValue::new(value).range(0.0..=1.0).speed(0.002).fixed_decimals(3).prefix(format!("{caption} "));
+                        changed |= ui.add(drag).on_hover_text("Override with this position, coarse and fine byte together").changed();
+                    }
+                    if changed {
+                        universe.set_bytes(start, &encode_value(channel, &position));
+                    }
+                    release_control(ui, universe, run);
+                }
+                _ => byte_cells(ui, universe, start, &labels),
             }
         });
     }
+}
+
+fn rgb_array(rgb: Rgb) -> [f32; 3] {
+    [rgb.r, rgb.g, rgb.b]
+}
+
+/// The channel name, in the override colour while any of its bytes is held.
+fn name_label(name: &str, overridden: bool) -> egui::Label {
+    let text = egui::RichText::new(name);
+    egui::Label::new(if overridden { text.color(OVERRIDE_COLOR) } else { text }).truncate()
+}
+
+/// "Release" for the bytes of `run`, shown only while one of them is overridden.
+fn release_control(ui: &mut Ui, universe: &Universe, run: Range<usize>) {
+    if universe.any_overridden(run.clone()) && setup_ui::release_button(ui, "Hand this channel's bytes back") {
+        universe.release(run);
+    }
+}
+
+/// A colour picker that overrides every byte of `run` with the colour encoded
+/// the way the fixture's own output encodes it (a strip: that colour per pixel).
+fn color_controls(ui: &mut Ui, picked: &mut [f32; 3], channel: &Channel, universe: &Universe, run: Range<usize>, target: &str) {
+    if ui.color_edit_button_rgb(picked).on_hover_text(format!("{target} is asked for this colour, sent as overrides")).changed() {
+        let bytes: Vec<u8> = encode_value(channel, picked).into_iter().cycle().take(run.len()).collect();
+        universe.set_bytes(run.start, &bytes);
+    }
+    release_control(ui, universe, run);
 }
 
 /// A row of cells, one per DMX byte from `start` on: the name on top, a bar
@@ -857,5 +975,65 @@ mod tests {
         let mut bytes = [0u8; 4];
         format.encode(Rgb::new(0.5, 0.5, 0.5), 0.0, &mut bytes);
         assert!(format.decode(&bytes).r > 0.6);
+    }
+
+    fn strip_of(format: PixelFormat, white_level: f32) -> Channel {
+        let mut ch = Channel::led_strip("Strip", 4, format);
+        ch.white_level = white_level;
+        ch
+    }
+
+    #[test]
+    fn a_picked_rgb_colour_is_sent_as_its_three_bytes() {
+        let ch = Channel::color("C", ColorMode::rgb());
+        assert_eq!(encode_value(&ch, &[1.0, 0.5, 0.0]), vec![255, 128, 0]);
+    }
+
+    #[test]
+    fn a_blended_white_takes_over_the_part_of_the_colour_it_makes() {
+        let format = PixelFormat::grbww(3000, 6500).with_white(WhiteMode::Blend);
+        let ch = strip_of(format.clone(), 0.0);
+        let bytes = encode_value(&ch, &[1.0, 1.0, 1.0]);
+        assert_eq!(bytes.len(), 5);
+        let mut expected = [0u8; 5];
+        format.encode(Rgb::new(1.0, 1.0, 1.0), 0.0, &mut expected);
+        assert_eq!(bytes, expected);
+        assert!(bytes[3] > 0 || bytes[4] > 0, "no white in {bytes:?}");
+        assert!(bytes[0] < 255, "the colour was not reduced in {bytes:?}");
+    }
+
+    #[test]
+    fn a_separate_white_uses_the_white_level_of_the_channel() {
+        let format = PixelFormat::grbww(3000, 6500).with_white(WhiteMode::Separate);
+        let low = encode_value(&strip_of(format.clone(), 0.0), &[0.2, 0.4, 0.6]);
+        let high = encode_value(&strip_of(format, 1.0), &[0.2, 0.4, 0.6]);
+        assert_eq!(low[..3], high[..3]);
+        assert_eq!(&low[3..], &[0, 0]);
+        assert!(high[3] > 0 && high[4] > 0, "{high:?}");
+    }
+
+    #[test]
+    fn a_strip_gets_one_pixel_of_bytes_to_repeat() {
+        let ch = strip_of(PixelFormat::grb(), 0.0);
+        assert_eq!(encode_value(&ch, &[1.0, 0.0, 0.5]), vec![0, 255, 128]);
+    }
+
+    #[test]
+    fn pan_and_tilt_are_split_into_coarse_and_fine_bytes() {
+        let fine = Channel::pan_tilt("PT", true);
+        let bytes = encode_value(&fine, &[0.5, 1.0]);
+        assert_eq!(bytes, vec![128, 0, 255, 255]);
+        let back = pan_tilt_of(true, &bytes);
+        assert!((back[0] - 0.5).abs() < 0.001 && back[1] == 1.0);
+
+        let coarse = Channel::pan_tilt("PT", false);
+        let bytes = encode_value(&coarse, &[0.0, 1.0]);
+        assert_eq!(bytes, vec![0, 255]);
+        assert_eq!(pan_tilt_of(false, &bytes), [0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_dimmer_level_becomes_one_byte() {
+        assert_eq!(encode_value(&Channel::dimmer("D"), &[0.5]), vec![128]);
     }
 }
