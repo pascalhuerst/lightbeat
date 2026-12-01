@@ -24,7 +24,7 @@ impl Place {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct History {
     entries: Vec<Place>,
     /// Index of the place the user is at.
@@ -94,6 +94,11 @@ impl NodeGraph {
     pub(super) fn current_place(&self) -> Place {
         let level = self.active();
         Place { path: self.current_subgraph_path(), pan: level.pan, zoom: level.zoom }
+    }
+
+    /// Another project is on screen: the places of the old one mean nothing.
+    pub fn forget_places(&mut self) {
+        self.history = History::default();
     }
 
     /// Per-frame upkeep (`maintain`).

@@ -208,6 +208,8 @@ impl GraphFrame {
 pub struct ViewState {
     per_level: Vec<(Option<NodeId>, Vec2, f32)>,
     active_path: Vec<NodeId>,
+    /// Back / forward survives an undo, which rebuilds the whole graph.
+    history: history::History,
 }
 
 /// Right-click action on a Subgraph node that the app needs to handle
@@ -664,12 +666,14 @@ impl NodeGraph {
                 .map(|l| (l.subgraph_id, l.pan, l.zoom))
                 .collect(),
             active_path: self.current_subgraph_path(),
+            history: self.history.clone(),
         }
     }
 
     /// Restore pan/zoom on each existing level by matching subgraph_id,
     /// then navigate to the saved active subgraph path (best effort).
     pub fn restore_view_state(&mut self, state: &ViewState) {
+        self.history = state.history.clone();
         for (sid, pan, zoom) in &state.per_level {
             if let Some(level) = self.levels.iter_mut().find(|l| l.subgraph_id == *sid) {
                 level.pan = *pan;

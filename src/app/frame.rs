@@ -1092,6 +1092,7 @@ impl LightBeatApp {
                             // recovering from autosave should NOT silently save
                             // over the project file — user has to hit Save.
                             self.project_undoer = egui::util::undoer::Undoer::default();
+                            self.graph.forget_places();
                             // Recovered content is "unsaved" — leave the
                             // baseline pointing at the on-disk project so the
                             // dirty flag reads true until the user saves.

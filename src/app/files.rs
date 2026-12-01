@@ -447,6 +447,7 @@ impl LightBeatApp {
                 self.project_path = Some(path.to_path_buf());
                 // Reset history so undo doesn't go back to the empty pre-load graph.
                 self.project_undoer = egui::util::undoer::Undoer::default();
+                self.graph.forget_places();
                 self.mark_project_saved();
                 self.config.push_recent_project(path);
                 self.save_settings();
@@ -486,6 +487,7 @@ impl LightBeatApp {
         // Drop undo history so the first undo doesn't resurrect the previous
         // project's graph.
         self.project_undoer = egui::util::undoer::Undoer::default();
+        self.graph.forget_places();
         // Baseline the dirty detector against the empty graph — a freshly
         // created project isn't "unsaved" until the user actually edits it.
         self.mark_project_saved();
