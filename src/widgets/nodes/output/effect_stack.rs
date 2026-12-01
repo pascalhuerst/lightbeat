@@ -470,29 +470,35 @@ impl NodeWidget for EffectStackWidget {
                                 } else {
                                     name
                                 };
-                                // One label, so that name and type are cut as one text.
-                                let font = egui::TextStyle::Body.resolve(ui.style());
-                                let mut text = egui::text::LayoutJob::default();
-                                text.append(&name, 0.0, egui::TextFormat::simple(font.clone(), color));
-                                if let Some(type_name) = self.type_beside(layer.node_id) {
-                                    text.append(type_name, 6.0 * zoom, egui::TextFormat::simple(font, theme::TEXT_DIM));
-                                }
-                                let label = egui::Label::new(text)
-                                    .sense(Sense::click())
-                                    .truncate();
-                                if ui.add(label).clicked() {
-                                    select = Some(layer.node_id);
-                                }
-                                if ui.small_button(egui_phosphor::regular::ARROW_SQUARE_OUT).on_hover_text("Go to this node").clicked() {
-                                    self.links.request(NodeId(layer.node_id));
-                                }
+                                // The row fills the node: activity and the jump stand
+                                // at its right edge and the name takes what is between.
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    // Activity: lights up when the effect is drawing.
+                                    let (r, p) = ui.allocate_painter(Vec2::new(18.0, 8.0), Sense::hover());
+                                    p.rect_filled(r.rect, 1.0, theme::BG_DEEP);
+                                    let mut bar = r.rect;
+                                    bar.set_width(r.rect.width() * weight.unwrap_or(level).clamp(0.0, 1.0));
+                                    p.rect_filled(bar, 1.0, theme::SEM_SUCCESS);
+                                    if ui.small_button(egui_phosphor::regular::ARROW_SQUARE_OUT).on_hover_text("Go to this node").clicked() {
+                                        self.links.request(NodeId(layer.node_id));
+                                    }
 
-                                // Activity: lights up when the effect is drawing.
-                                let (r, p) = ui.allocate_painter(Vec2::new(18.0, 8.0), Sense::hover());
-                                p.rect_filled(r.rect, 1.0, theme::BG_DEEP);
-                                let mut bar = r.rect;
-                                bar.set_width(r.rect.width() * weight.unwrap_or(level).clamp(0.0, 1.0));
-                                p.rect_filled(bar, 1.0, theme::SEM_SUCCESS);
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        // One label, so that name and type are cut as one text.
+                                        let font = egui::TextStyle::Body.resolve(ui.style());
+                                        let mut text = egui::text::LayoutJob::default();
+                                        text.append(&name, 0.0, egui::TextFormat::simple(font.clone(), color));
+                                        if let Some(type_name) = self.type_beside(layer.node_id) {
+                                            text.append(type_name, 6.0 * zoom, egui::TextFormat::simple(font, theme::TEXT_DIM));
+                                        }
+                                        let label = egui::Label::new(text)
+                                            .sense(Sense::click())
+                                            .truncate();
+                                        if ui.add(label).clicked() {
+                                            select = Some(layer.node_id);
+                                        }
+                                    });
+                                });
                             });
                         });
                     let mut rect = row.response.rect;
