@@ -1,0 +1,174 @@
+# Node: AND
+Gives a logic level that is high only while all of its inputs are high.
+
+## Why
+AND is a permission check: do this only if everything is true. An effect that fires on the beat only while a Const Logic switch is on, a chase that runs only when the level is high and the button is down, a flash that needs both a trigger and a gate.
+
+## How
+- An input counts as high at 0.5 or more. The output is 1 while all inputs are high, otherwise 0.
+- An input with no wire counts as low, so one unwired input keeps the output low. To ignore an input, wire a Const Logic set to HIGH to it.
+- It starts with two inputs, a and b. Drag a wire to the green + port at the bottom to add another one.
+- It is a level, not a pulse. When it is used to let a trigger through, wire the trigger to one input and the permission to the other: the pulse comes through only while the other is high.
+- The Operation setting turns this node into OR or XOR in place. The wires stay.
+
+## Inputs
+- a: The first input.
+- b: The second input.
+- c: The third input. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: The fourth input.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: High while every input is high.
+
+## Settings
+- Operation: Turns the node into AND, OR or XOR. The inputs and wires stay as they are.
+
+## See
+- OR
+- NOT
+- triggers-and-gates
+- >=
+
+# Node: OR
+Gives a logic level that is high while any of its inputs is high.
+
+## Why
+OR joins several reasons into one: a flash from the kick or the snare, an effect that runs when either button is pressed, a gate that opens for any of several triggers. It is the way to merge triggers into one wire.
+
+## How
+- An input counts as high at 0.5 or more. The output is 1 while at least one input is high, otherwise 0.
+- An input with no wire counts as low, so unused inputs do no harm.
+- It starts with two inputs, a and b. Drag a wire to the green + port at the bottom to add another one.
+- Used on triggers, the output gets a rising edge whenever one of them rises while the others are low. Two pulses at the same time give one.
+- The Operation setting turns this node into AND or XOR in place. The wires stay.
+
+## Inputs
+- a: The first input.
+- b: The second input.
+- c: The third input. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: The fourth input.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: High while at least one input is high.
+
+## Settings
+- Operation: Turns the node into AND, OR or XOR. The inputs and wires stay as they are.
+
+## See
+- AND
+- NOT
+- triggers-and-gates
+- Toggle Bank
+
+# Node: XOR
+Gives a logic level that is high while an odd number of its inputs are high.
+
+## Why
+With two inputs XOR is "one or the other, but not both": a light that changes when either of two switches is flipped, a signal that is on while two things disagree. With more inputs it is high for one, three, five high inputs, like a hall light with many switches.
+
+## How
+- An input counts as high at 0.5 or more. The output is 1 while the number of high inputs is odd, otherwise 0.
+- An input with no wire counts as low.
+- It starts with two inputs, a and b. Drag a wire to the green + port at the bottom to add another one.
+- To detect a change of a level in either direction, use a Change Detect instead.
+- The Operation setting turns this node into AND or OR in place. The wires stay.
+
+## Inputs
+- a: The first input.
+- b: The second input.
+- c: The third input. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: The fourth input.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: High while an odd number of inputs is high.
+
+## Settings
+- Operation: Turns the node into AND, OR or XOR. The inputs and wires stay as they are.
+
+## See
+- AND
+- OR
+- Change Detect
+- Toggle Bank
+
+# Node: NOT
+Turns a logic level upside down: high becomes low and low becomes high.
+
+## Why
+Use it when something should happen while another is not: a strobe that runs only while the hold button is not pressed, a scene that is on while the kick is quiet. It is also how you get "strictly greater than" from a compare, or the opposite of a gate.
+
+## How
+- An input counts as high at 0.5 or more. The output is 0 while it is high and 1 otherwise.
+- An unwired input counts as low, so the output is high with nothing wired.
+- It is a level. A rising edge on the output happens when the input falls, so NOT after a trigger turns a falling edge into a pulse.
+- It has no settings and one input only.
+
+## Inputs
+- in: The logic level to turn around.
+
+## Outputs
+- out: High while `in` is low.
+
+## See
+- AND
+- OR
+- >=
+- triggers-and-gates
+
+# Node: SR Flip-Flop
+A memory for one on-or-off state: a pulse on S turns it on, a pulse on R turns it off, and it stays that way.
+
+## Why
+A trigger only lasts a moment, but you often want something to stay on until another event: a strobe that starts on a button and stops on another, a mode that a drop switches on and a breakdown switches off. The flip-flop remembers.
+
+## How
+- S and R work on the level. A level of 0.5 or more counts as high. While S is high Q is on, while R is high Q is off. With both low it keeps what it had.
+- If both are high, reset wins and Q is off.
+- Q is the state, !Q is the opposite. Use !Q when you need the other one.
+- It starts off. The state is saved with the project.
+- For one button that flips on each press, use a Toggle Bank. For one that follows the beat, a JK Flip-Flop.
+
+## Inputs
+- S: Set. While high, the flip-flop is on.
+- R: Reset. While high, the flip-flop is off. It wins over S.
+
+## Outputs
+- Q: High while the flip-flop is on.
+- !Q: High while the flip-flop is off.
+
+## See
+- JK Flip-Flop
+- Toggle Bank
+- triggers-and-gates
+- NOT
+
+# Node: JK Flip-Flop
+A memory for one on-or-off state that changes only on the rising edge of its trigger, as J and K say.
+
+## Why
+It makes a one-bit sequence from a beat. With J and K both high, every trigger flips the state: a light that goes on and off on alternate beats, a signal at half the speed of the clock. With J or K alone it sets or clears at the trigger, so the change lines up with the beat.
+
+## How
+- At each rising edge of `trigger`, look at J and K. J high and K low: on. J low and K high: off. Both high: flip. Both low: keep.
+- J and K count as high at 0.5 or more. Between triggers they do nothing.
+- Wire a Const Logic set to HIGH to J and K to make a toggle that flips on every trigger, or a clock divider by two.
+- Q is the state, !Q is the opposite. It starts off. The state is saved with the project.
+- For a flip-flop that works on levels and not on a clock edge, use an SR Flip-Flop.
+
+## Inputs
+- J: Set. With K low, the next trigger turns it on.
+- K: Reset. With J low, the next trigger turns it off.
+- trigger: The clock. A rising edge applies J and K.
+
+## Outputs
+- Q: High while the flip-flop is on.
+- !Q: High while the flip-flop is off.
+
+## See
+- SR Flip-Flop
+- Toggle Bank
+- Clock Divider
+- triggers-and-gates
