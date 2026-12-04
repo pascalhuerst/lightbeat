@@ -2,6 +2,7 @@ use egui::{self, Ui};
 
 use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel, PixelFormat, WhiteMode};
 use crate::objects::fixture::Fixture;
+use crate::objects::fixture_presets::{self, DEFAULT_PIXELS};
 use crate::theme;
 use crate::widgets::setup_ui::{self, ItemHeader, Move};
 
@@ -61,14 +62,36 @@ impl FixtureManager {
         }
 
         ui.separator();
-        if setup_ui::add_button(ui, "Add template") {
-            let id = self.next_id;
-            self.next_id += 1;
-            let mut fixture = Fixture::new(id, format!("Template {}", id));
-            fixture.add_channel(Channel::dimmer("Dimmer"));
-            fixture.add_channel(Channel::color("Color", ColorMode::rgb()));
-            self.fixtures.push(fixture);
+        ui.horizontal(|ui| {
+            if setup_ui::add_button(ui, "Add template") {
+                let id = self.next_id;
+                self.next_id += 1;
+                let mut fixture = Fixture::new(id, format!("Template {}", id));
+                fixture.add_channel(Channel::dimmer("Dimmer"));
+                fixture.add_channel(Channel::color("Color", ColorMode::rgb()));
+                self.fixtures.push(fixture);
+            }
+            let items = fixture_presets::presets().iter().enumerate()
+                .map(|(i, p)| (i, p.name.to_string()))
+                .collect();
+            if let Some(i) = setup_ui::add_menu(ui, "add_from_preset", "Add from preset", items) {
+                let preset = &fixture_presets::presets()[i];
+                self.add(preset.build(DEFAULT_PIXELS, &PixelFormat::rgb()));
+            }
+        });
+    }
+
+    /// Adds a template under a fresh id and returns it. A template with the
+    /// same name and channels is used instead of making a twin.
+    pub fn add(&mut self, mut fixture: Fixture) -> u32 {
+        if let Some(same) = self.fixtures.iter().find(|f| f.name == fixture.name && f.channels == fixture.channels) {
+            return same.id;
         }
+        fixture.id = self.next_id;
+        self.next_id += 1;
+        let id = fixture.id;
+        self.fixtures.push(fixture);
+        id
     }
 
     /// A copy right after the original, with a fresh id.
@@ -353,6 +376,19 @@ mod tests {
             }
             assert_eq!(PixelFormat::from_letters(&preset.label(), &preset.channels), preset.channels);
         }
+    }
+
+    #[test]
+    fn adding_the_same_preset_twice_reuses_the_template() {
+        let mut m = FixtureManager::from_fixtures(vec![sample()]);
+        let a = m.add(fixture_presets::rgb());
+        let b = m.add(fixture_presets::rgb());
+        assert_eq!(a, b);
+        assert_eq!(m.fixtures.len(), 2);
+        assert_eq!(a, 2);
+        let strip = m.add(fixture_presets::led_strip(10, PixelFormat::grb()));
+        assert_ne!(strip, a);
+        assert_ne!(m.add(fixture_presets::led_strip(11, PixelFormat::grb())), strip);
     }
 
     #[test]

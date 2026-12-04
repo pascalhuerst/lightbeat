@@ -345,6 +345,33 @@ fn layout_canvas(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
     changed
 }
 
+impl GroupManager {
+    /// Appends objects to a group, skipping those already in it.
+    pub fn add_members(&mut self, group_id: u32, ids: &[u32]) {
+        let Some(group) = self.groups.iter_mut().find(|g| g.id == group_id) else { return };
+        let before = group.object_ids.len();
+        for id in ids {
+            if !group.object_ids.contains(id) {
+                group.object_ids.push(*id);
+            }
+        }
+        if group.object_ids.len() != before {
+            self.needs_refresh = true;
+        }
+    }
+
+    /// Makes a group holding `ids`, in that order, and returns its id.
+    pub fn add_group_with(&mut self, name: &str, ids: &[u32]) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut group = Group::new(id, name);
+        group.object_ids = ids.to_vec();
+        self.groups.push(group);
+        self.needs_refresh = true;
+        id
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,6 +387,29 @@ mod tests {
         assert_eq!(m.groups[1].id, 4);
         assert_eq!(m.groups[1].name, "Shelf copy");
         assert_eq!(m.groups[1].object_ids, vec![1, 2]);
+        assert!(m.needs_refresh);
+    }
+}
+
+#[cfg(test)]
+mod add_members_tests {
+    use super::*;
+
+    #[test]
+    fn members_are_appended_once_and_a_new_group_gets_a_fresh_id() {
+        let mut g = Group::new(3, "Shelf");
+        g.object_ids = vec![1];
+        let mut m = GroupManager::from_groups(vec![g]);
+        m.needs_refresh = false;
+        m.add_members(3, &[1, 2, 3]);
+        assert_eq!(m.groups[0].object_ids, vec![1, 2, 3]);
+        assert!(m.needs_refresh);
+        m.needs_refresh = false;
+        m.add_members(3, &[2]);
+        assert!(!m.needs_refresh);
+        let id = m.add_group_with("New", &[7, 8]);
+        assert_eq!(id, 4);
+        assert_eq!(m.groups[1].object_ids, vec![7, 8]);
         assert!(m.needs_refresh);
     }
 }

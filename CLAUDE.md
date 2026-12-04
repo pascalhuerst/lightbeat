@@ -101,7 +101,8 @@ src/
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
-│   ├── object_list.rs            # Fixture instances (address, interface).
+│   ├── object_list.rs            # Fixture instances: table with row selection
+│   │                             # and bulk edits, and the one "Add fixtures" step.
 │   ├── group_list.rs             # Groups, strip layout, the "Space" picture,
 │   │                             # member reorder. group_context.rs shares the
 │   │                             # groups with the node widgets.
@@ -140,6 +141,9 @@ src/
 │   │                             # Vec<PixelChannel>.
 │   ├── fixture.rs                # Fixture template (id, name, channels).
 │   ├── object.rs                 # Object: instance with DMX address + iface.
+│   ├── fixture_presets.rs        # Built-in templates (RGB, moving head, strip...).
+│   ├── patch.rs                  # Pure patching: next free channel, runs over
+│   │                             # universes, renumber, bulk output/address.
 │   ├── group.rs                  # Group + StripLayout (logical_start/end, y)
 │   │                             # + FixturePlacement.
 │   ├── color_palette.rs          # ColorPalette (4 colors), ColorPaletteGroup.

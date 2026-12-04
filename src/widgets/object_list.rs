@@ -1,34 +1,96 @@
-use egui::{self, Ui};
+use egui::{self, RichText, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::objects::fixture::{DmxAddress, Fixture};
+use crate::objects::fixture_presets::{self, DEFAULT_PIXELS};
+use crate::objects::group::Group;
 use crate::objects::object::Object;
+use crate::objects::patch::{self, UNIVERSE_CHANNELS};
 use crate::theme;
+use crate::widgets::fixture_list::FixtureManager;
+use crate::widgets::group_list::GroupManager;
 use crate::widgets::setup_ui;
+
+const NOT_SENT: &str = "This fixture is not sent anywhere";
+
+/// What the "Add fixtures" step makes: one of the user's templates or a
+/// built-in preset (which becomes a template on Add).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeChoice {
+    Template(u32),
+    Preset(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroupChoice {
+    NoGroup,
+    Existing(u32),
+    New,
+}
+
+/// The fields of the "Add fixtures" step. They stay between frames and adds,
+/// so adding a second run starts where the first stopped.
+struct AddForm {
+    kind: TypeChoice,
+    count: i32,
+    /// None follows the default (last used, most used, first).
+    output: Option<u32>,
+    last_output: Option<u32>,
+    /// `start_channel` is the one shown in the form.
+    address: DmxAddress,
+    gap: i32,
+    /// True once the start channel was typed in for the current combination
+    /// of output, address and footprint; until then it is proposed.
+    start_manual: bool,
+    start_key: Option<(u32, u8, u8, u8, usize)>,
+    pixels: i32,
+    layout: usize,
+    group: GroupChoice,
+    new_group_name: String,
+}
+
+impl AddForm {
+    fn new() -> Self {
+        Self {
+            kind: TypeChoice::Preset(0),
+            count: 1,
+            output: None,
+            last_output: None,
+            address: DmxAddress::default(),
+            gap: 0,
+            start_manual: false,
+            start_key: None,
+            pixels: DEFAULT_PIXELS as i32,
+            layout: 0,
+            group: GroupChoice::NoGroup,
+            new_group_name: String::new(),
+        }
+    }
+}
+
+/// Fields of the bar that edits the selected rows.
+struct BulkForm {
+    net: u8,
+    subnet: u8,
+    universe: u8,
+    start_channel: i32,
+    gap: i32,
+}
 
 /// Manages object instances.
 pub struct ObjectManager {
     pub objects: Vec<Object>,
     pub needs_sync: bool,
     next_id: u32,
-    // Batch creation state.
-    batch_count: i32,
-    batch_start_ch: i32,
-    batch_gap: i32,
-    batch_fixture_idx: usize,
+    selected: Vec<u32>,
+    last_clicked: Option<u32>,
+    bulk: BulkForm,
+    add: AddForm,
 }
 
 impl ObjectManager {
     pub fn new() -> Self {
-        Self {
-            objects: Vec::new(),
-            needs_sync: false,
-            next_id: 1,
-            batch_count: 1,
-            batch_start_ch: 1,
-            batch_gap: 0,
-            batch_fixture_idx: 0,
-        }
+        Self::from_objects(Vec::new())
     }
 
     pub fn from_objects(objects: Vec<Object>) -> Self {
@@ -37,11 +99,21 @@ impl ObjectManager {
             objects,
             needs_sync: false,
             next_id,
-            batch_count: 1,
-            batch_start_ch: 1,
-            batch_gap: 0,
-            batch_fixture_idx: 0,
+            selected: Vec::new(),
+            last_clicked: None,
+            bulk: BulkForm { net: 0, subnet: 0, universe: 0, start_channel: 1, gap: 0 },
+            add: AddForm::new(),
         }
+    }
+
+    /// The ids of the rows ticked in the table.
+    pub fn selected(&self) -> &[u32] {
+        &self.selected
+    }
+
+    /// The selection in the order of the table, which is the order it is patched in.
+    fn selected_in_order(&self) -> Vec<u32> {
+        self.objects.iter().map(|o| o.id).filter(|id| self.selected.contains(id)).collect()
     }
 
     /// A copy right after the original, with a fresh id. It is patched right
@@ -61,184 +133,501 @@ impl ObjectManager {
         self.needs_sync = true;
     }
 
-    /// `group_object_ids`: the member ids of every group, to say what uses an object.
-    pub fn show(&mut self, ui: &mut Ui, fixtures: &[Fixture], interface_names: &[(u32, String)], group_object_ids: &[u32]) {
-        if self.objects.is_empty() {
-            setup_ui::empty_state(ui, "No objects yet. Add some from a template below.");
-        } else {
-            let mut remove_id = None;
-            let mut duplicate_id = None;
-            let mut dirty = false;
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        fixtures: &mut FixtureManager,
+        groups: &mut GroupManager,
+        interface_names: &[(u32, String)],
+    ) {
+        self.selected.retain(|id| self.objects.iter().any(|o| o.id == *id));
 
-            TableBuilder::new(ui)
-                .striped(true)
-                .column(Column::remainder().at_least(120.0).clip(true)) // Name
-                .column(Column::remainder().at_least(120.0).clip(true)) // Template
-                .column(Column::exact(60.0))   // Ch
-                .column(Column::exact(150.0))  // Address
-                .column(Column::initial(140.0).at_least(100.0).clip(true)) // Interface
-                .column(Column::exact(50.0))   // Foot
-                .column(Column::exact(52.0))   // duplicate and delete
-                .header(20.0, |mut header| {
-                    header.col(|ui| { ui.strong("Name"); });
-                    header.col(|ui| { ui.strong("Template"); });
-                    header.col(|ui| { ui.strong("Ch").on_hover_text("Start channel"); });
-                    header.col(|ui| { ui.strong("Address").on_hover_text("Net.subnet.universe"); });
-                    header.col(|ui| { ui.strong("Interface"); });
-                    header.col(|ui| { ui.strong("Foot").on_hover_text("DMX footprint in channels"); });
-                    header.col(|_ui| {});
-                })
-                .body(|mut body| {
-                    for obj in &mut self.objects {
-                        body.row(22.0, |mut row| {
-                            row.col(|ui| {
-                                ui.add_sized(
-                                    [ui.available_width(), 20.0],
-                                    egui::TextEdit::singleline(&mut obj.name)
-                                        .id_salt(("name", obj.id)),
-                                );
+        if self.objects.is_empty() {
+            setup_ui::empty_state(ui, "No objects yet. Add some below.");
+        } else {
+            if !self.selected().is_empty() {
+                self.show_bulk_bar(ui, groups, interface_names);
+            }
+            self.show_table(ui, &fixtures.fixtures, &groups.groups, interface_names);
+        }
+
+        ui.separator();
+        self.show_add(ui, fixtures, groups, interface_names);
+    }
+
+    fn show_table(&mut self, ui: &mut Ui, fixtures: &[Fixture], groups: &[Group], interface_names: &[(u32, String)]) {
+        let group_object_ids: Vec<u32> = groups.iter().flat_map(|g| g.object_ids.iter().copied()).collect();
+        let mut remove_id = None;
+        let mut duplicate_id = None;
+        let mut dirty = false;
+        let mut clicked: Option<(u32, bool, bool)> = None;
+        let mut toggle_all: Option<bool> = None;
+        let all_selected = !self.objects.is_empty() && self.selected.len() == self.objects.len();
+        let selected = &self.selected;
+
+        TableBuilder::new(ui)
+            .striped(true)
+            .column(Column::exact(24.0))   // selection
+            .column(Column::remainder().at_least(120.0).clip(true)) // Name
+            .column(Column::remainder().at_least(120.0).clip(true)) // Template
+            .column(Column::exact(60.0))   // Ch
+            .column(Column::exact(150.0))  // Address
+            .column(Column::initial(140.0).at_least(100.0).clip(true)) // Interface
+            .column(Column::exact(50.0))   // Foot
+            .column(Column::exact(52.0))   // duplicate and delete
+            .header(20.0, |mut header| {
+                header.col(|ui| {
+                    let mut on = all_selected;
+                    if ui.checkbox(&mut on, "").on_hover_text("Select all or none").changed() {
+                        toggle_all = Some(on);
+                    }
+                });
+                header.col(|ui| { ui.strong("Name"); });
+                header.col(|ui| { ui.strong("Template"); });
+                header.col(|ui| { ui.strong("Ch").on_hover_text("Start channel"); });
+                header.col(|ui| { ui.strong("Address").on_hover_text("Net.subnet.universe"); });
+                header.col(|ui| { ui.strong("Interface"); });
+                header.col(|ui| { ui.strong("Foot").on_hover_text("DMX footprint in channels"); });
+                header.col(|_ui| {});
+            })
+            .body(|mut body| {
+                for obj in &mut self.objects {
+                    let is_selected = selected.contains(&obj.id);
+                    body.row(22.0, |mut row| {
+                        row.set_selected(is_selected);
+                        row.col(|ui| {
+                            ui.push_id(("select", obj.id), |ui| {
+                                let mut on = is_selected;
+                                let r = ui.checkbox(&mut on, "").on_hover_text("Select; Shift+click selects a range");
+                                if r.changed() {
+                                    clicked = Some((obj.id, on, ui.input(|i| i.modifiers.shift)));
+                                }
                             });
-                            row.col(|ui| {
-                                let fixture_name = fixtures.iter()
-                                    .find(|f| f.id == obj.fixture_id)
-                                    .map(|f| f.name.as_str())
-                                    .unwrap_or(setup_ui::MISSING);
-                                ui.colored_label(theme::TEXT_MUTED, fixture_name);
-                            });
-                            row.col(|ui| {
+                        });
+                        row.col(|ui| {
+                            ui.add_sized(
+                                [ui.available_width(), 20.0],
+                                egui::TextEdit::singleline(&mut obj.name)
+                                    .id_salt(("name", obj.id)),
+                            );
+                        });
+                        row.col(|ui| {
+                            let fixture_name = fixtures.iter()
+                                .find(|f| f.id == obj.fixture_id)
+                                .map(|f| f.name.as_str())
+                                .unwrap_or(setup_ui::MISSING);
+                            ui.colored_label(theme::TEXT_MUTED, fixture_name);
+                        });
+                        row.col(|ui| {
+                            ui.push_id(("channel", obj.id), |ui| {
                                 let mut addr = obj.address.start_channel as i32;
-                                if ui.add(egui::DragValue::new(&mut addr).range(1..=512)).changed() {
+                                if ui.add(egui::DragValue::new(&mut addr).range(1..=UNIVERSE_CHANNELS as i32)).changed() {
                                     obj.address.start_channel = addr as u16;
                                     dirty = true;
                                 }
                             });
-                            row.col(|ui| {
+                        });
+                        row.col(|ui| {
+                            ui.push_id(("address", obj.id), |ui| {
                                 let a = &mut obj.address;
                                 if setup_ui::dmx_address(ui, &mut a.net, &mut a.subnet, &mut a.universe) {
                                     dirty = true;
                                 }
                             });
-                            row.col(|ui| {
-                                let current = if obj.interface_id == 0 {
-                                    "(none)"
-                                } else {
-                                    interface_names.iter()
-                                        .find(|(id, _)| *id == obj.interface_id)
-                                        .map(|(_, name)| name.as_str())
-                                        .unwrap_or(setup_ui::MISSING)
-                                };
-                                egui::ComboBox::from_id_salt(("iface", obj.id))
-                                    .width(ui.available_width())
-                                    .selected_text(current)
-                                    .show_ui(ui, |ui| {
-                                        if ui.selectable_value(&mut obj.interface_id, 0, "(none)").changed() {
+                        });
+                        row.col(|ui| {
+                            let known = interface_names.iter().find(|(id, _)| *id == obj.interface_id);
+                            let not_sent = known.is_none();
+                            let current = known.map_or(
+                                if obj.interface_id == 0 { "(none)" } else { setup_ui::MISSING },
+                                |(_, name)| name.as_str(),
+                            );
+                            let mut shown = RichText::new(current);
+                            if not_sent {
+                                shown = shown.color(theme::SEM_WARNING);
+                            }
+                            let combo = egui::ComboBox::from_id_salt(("iface", obj.id))
+                                .width(ui.available_width())
+                                .selected_text(shown)
+                                .show_ui(ui, |ui| {
+                                    if ui.selectable_value(&mut obj.interface_id, 0, "(none)").changed() {
+                                        dirty = true;
+                                    }
+                                    for (iid, iname) in interface_names {
+                                        if ui.selectable_value(&mut obj.interface_id, *iid, iname).changed() {
                                             dirty = true;
                                         }
-                                        for (iid, iname) in interface_names {
-                                            if ui.selectable_value(&mut obj.interface_id, *iid, iname).changed() {
-                                                dirty = true;
-                                            }
-                                        }
-                                    });
-                            });
-                            row.col(|ui| {
-                                ui.colored_label(
-                                    theme::TEXT_DIM,
-                                    format!("{}", obj.dmx_footprint()),
-                                );
-                            });
-                            row.col(|ui| {
-                                ui.horizontal(|ui| {
-                                    if setup_ui::duplicate_button(ui, "Duplicate object") {
-                                        duplicate_id = Some(obj.id);
-                                    }
-                                    let hover = setup_ui::delete_hover("Delete object", setup_ui::use_count(obj.id, group_object_ids), "group");
-                                    if setup_ui::delete_button(ui, &hover) {
-                                        remove_id = Some(obj.id);
                                     }
                                 });
+                            if not_sent {
+                                combo.response.on_hover_text(NOT_SENT);
+                            }
+                        });
+                        row.col(|ui| {
+                            ui.colored_label(
+                                theme::TEXT_DIM,
+                                format!("{}", obj.dmx_footprint()),
+                            );
+                        });
+                        row.col(|ui| {
+                            ui.horizontal(|ui| {
+                                if setup_ui::duplicate_button(ui, "Duplicate object") {
+                                    duplicate_id = Some(obj.id);
+                                }
+                                let hover = setup_ui::delete_hover("Delete object", setup_ui::use_count(obj.id, &group_object_ids), "group");
+                                if setup_ui::delete_button(ui, &hover) {
+                                    remove_id = Some(obj.id);
+                                }
                             });
                         });
+                    });
+                }
+            });
+
+        if let Some(on) = toggle_all {
+            self.selected = if on { self.objects.iter().map(|o| o.id).collect() } else { Vec::new() };
+        }
+        if let Some((id, on, range)) = clicked {
+            let order: Vec<u32> = self.objects.iter().map(|o| o.id).collect();
+            patch::click_select(&mut self.selected, &order, &mut self.last_clicked, id, on, range);
+        }
+        if let Some(id) = remove_id {
+            self.objects.retain(|o| o.id != id);
+            self.needs_sync = true;
+        }
+        if let Some(id) = duplicate_id {
+            self.duplicate(id);
+        }
+        if dirty {
+            self.needs_sync = true;
+        }
+    }
+
+    /// The bar above the table while rows are ticked. Every edit is a pure
+    /// function of `objects::patch`, applied to the selection in table order.
+    fn show_bulk_bar(&mut self, ui: &mut Ui, groups: &mut GroupManager, interface_names: &[(u32, String)]) {
+        let ids = self.selected_in_order();
+        let mut delete = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{} selected", ids.len())).strong());
+
+            let mut output = None;
+            egui::ComboBox::from_id_salt("bulk_output")
+                .selected_text("Output...")
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(false, "(none)").clicked() {
+                        output = Some(0);
+                    }
+                    for (iid, iname) in interface_names {
+                        if ui.selectable_label(false, iname).clicked() {
+                            output = Some(*iid);
+                        }
                     }
                 });
+            if let Some(iid) = output {
+                patch::set_output(&mut self.objects, &ids, iid);
+                self.needs_sync = true;
+            }
 
-            if let Some(id) = remove_id {
-                self.objects.retain(|o| o.id != id);
+            ui.separator();
+            ui.label("Address");
+            let b = &mut self.bulk;
+            setup_ui::dmx_address(ui, &mut b.net, &mut b.subnet, &mut b.universe);
+            if ui.button("Set").on_hover_text("Move the selected to this universe; their start channels stay").clicked() {
+                patch::set_address(&mut self.objects, &ids, b.net, b.subnet, b.universe);
                 self.needs_sync = true;
             }
-            if let Some(id) = duplicate_id {
-                self.duplicate(id);
-            }
-            if dirty {
+
+            ui.separator();
+            ui.label("Start ch");
+            ui.add(egui::DragValue::new(&mut b.start_channel).range(1..=UNIVERSE_CHANNELS as i32));
+            ui.label("Gap");
+            ui.add(egui::DragValue::new(&mut b.gap).range(0..=64));
+            let hover = "Patch the selected one after the other from this channel, in the order of the table. What does not fit in a universe goes to channel 1 of the next one.";
+            if ui.button("Renumber").on_hover_text(hover).clicked() {
+                patch::renumber(&mut self.objects, &ids, b.start_channel as u16, b.gap as usize);
                 self.needs_sync = true;
             }
+
+            ui.separator();
+            let mut items: Vec<(Option<u32>, String)> = groups.groups.iter().map(|g| (Some(g.id), g.name.clone())).collect();
+            items.push((None, "New group".to_string()));
+            if let Some(target) = setup_ui::add_menu(ui, "bulk_group", "Group selected", items) {
+                match target {
+                    Some(group_id) => groups.add_members(group_id, &ids),
+                    None => {
+                        let name = unused_group_name(&groups.groups);
+                        groups.add_group_with(&name, &ids);
+                    }
+                }
+            }
+
+            ui.separator();
+            delete = setup_ui::confirm_button(ui, "bulk_delete", "Delete", "Really delete", "Delete the selected objects");
+        });
+        if delete {
+            self.objects.retain(|o| !ids.contains(&o.id));
+            self.selected.clear();
+            self.needs_sync = true;
+        }
+    }
+
+    /// The one step that makes fixtures: type, how many, where they are sent
+    /// and patched, and which group they join.
+    fn show_add(
+        &mut self,
+        ui: &mut Ui,
+        fixtures: &mut FixtureManager,
+        groups: &mut GroupManager,
+        interface_names: &[(u32, String)],
+    ) {
+        setup_ui::section(ui, "Add fixtures");
+        let presets = fixture_presets::presets();
+        let layouts = fixture_presets::strip_layouts();
+        let interface_ids: Vec<u32> = interface_names.iter().map(|(id, _)| *id).collect();
+        let objects = &self.objects;
+        let form = &mut self.add;
+
+        let kind_ok = match form.kind {
+            TypeChoice::Template(id) => fixtures.fixtures.iter().any(|f| f.id == id),
+            TypeChoice::Preset(i) => i < presets.len(),
+        };
+        if !kind_ok {
+            form.kind = fixtures.fixtures.first().map_or(TypeChoice::Preset(0), |f| TypeChoice::Template(f.id));
+        }
+        if let GroupChoice::Existing(id) = form.group
+            && !groups.groups.iter().any(|g| g.id == id)
+        {
+            form.group = GroupChoice::NoGroup;
+        }
+        form.layout = form.layout.min(layouts.len() - 1);
+        let output = match form.output {
+            Some(id) if id == 0 || interface_ids.contains(&id) => id,
+            _ => patch::default_output(objects, &interface_ids, form.last_output),
+        };
+
+        let candidate: Fixture = match form.kind {
+            TypeChoice::Template(id) => fixtures.fixtures.iter().find(|f| f.id == id).cloned()
+                .unwrap_or_else(fixture_presets::dimmer),
+            TypeChoice::Preset(i) => presets[i].build(form.pixels.max(1) as usize, &layouts[form.layout].1),
+        };
+        let footprint = candidate.dmx_footprint();
+
+        // The proposal follows the combination it was made for; typing in the
+        // field freezes it until the combination changes.
+        let key = (output, form.address.net, form.address.subnet, form.address.universe, footprint);
+        if form.start_key != Some(key) {
+            form.start_manual = false;
+        }
+        if !form.start_manual {
+            if (1..=UNIVERSE_CHANNELS).contains(&footprint) {
+                // A full universe moves the proposal on to the next ones.
+                for _ in 0..16 {
+                    let a = &form.address;
+                    match patch::next_free_channel(objects, output, a.net, a.subnet, a.universe, footprint) {
+                        Some(ch) => {
+                            form.address.start_channel = ch;
+                            break;
+                        }
+                        None => match patch::universe_after(a) {
+                            Some(next) => form.address = next,
+                            None => break,
+                        },
+                    }
+                }
+            }
+            let a = &form.address;
+            form.start_key = Some((output, a.net, a.subnet, a.universe, footprint));
         }
 
-        // Batch creation.
-        ui.separator();
-        if fixtures.is_empty() {
-            setup_ui::empty_state(ui, "Add a fixture template first.");
-        } else {
-            setup_ui::section(ui, "Add objects");
+        egui::Grid::new("add_fixtures_grid").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Type");
+            egui::ComboBox::from_id_salt("add_type")
+                .selected_text(match form.kind {
+                    TypeChoice::Template(_) => candidate.name.as_str(),
+                    TypeChoice::Preset(i) => presets[i].name,
+                })
+                .show_ui(ui, |ui| {
+                    for f in &fixtures.fixtures {
+                        ui.selectable_value(&mut form.kind, TypeChoice::Template(f.id), &f.name);
+                    }
+                    if !fixtures.fixtures.is_empty() {
+                        ui.separator();
+                    }
+                    ui.colored_label(theme::TEXT_DIM, "Built-in");
+                    for (i, p) in presets.iter().enumerate() {
+                        ui.selectable_value(&mut form.kind, TypeChoice::Preset(i), p.name)
+                            .on_hover_text(p.description);
+                    }
+                });
+            ui.end_row();
 
-            // Fixture type selector.
-            if self.batch_fixture_idx >= fixtures.len() {
-                self.batch_fixture_idx = 0;
-            }
-            ui.horizontal(|ui| {
-                ui.label("Template");
-                egui::ComboBox::from_id_salt("batch_fixture")
-                    .selected_text(&fixtures[self.batch_fixture_idx].name)
+            if let TypeChoice::Preset(i) = form.kind
+                && presets[i].needs_pixels
+            {
+                ui.label("Pixels");
+                ui.add(egui::DragValue::new(&mut form.pixels).range(1..=UNIVERSE_CHANNELS as i32));
+                ui.end_row();
+                ui.label("Layout");
+                egui::ComboBox::from_id_salt("add_layout")
+                    .selected_text(layouts[form.layout].0)
                     .show_ui(ui, |ui| {
-                        for (i, f) in fixtures.iter().enumerate() {
-                            ui.selectable_value(&mut self.batch_fixture_idx, i, &f.name);
+                        for (n, (label, _)) in layouts.iter().enumerate() {
+                            ui.selectable_value(&mut form.layout, n, *label);
                         }
                     });
-            });
+                ui.end_row();
+            }
 
+            ui.label("Count");
+            ui.add(egui::DragValue::new(&mut form.count).range(1..=512));
+            ui.end_row();
+
+            ui.label("Output");
+            let shown = interface_names.iter().find(|(id, _)| *id == output).map_or("(none)", |(_, n)| n.as_str());
+            egui::ComboBox::from_id_salt("add_output")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut form.output, Some(0), "(none)");
+                    for (iid, iname) in interface_names {
+                        ui.selectable_value(&mut form.output, Some(*iid), iname);
+                    }
+                });
+            ui.end_row();
+
+            ui.label("Address");
+            let a = &mut form.address;
+            setup_ui::dmx_address(ui, &mut a.net, &mut a.subnet, &mut a.universe);
+            ui.end_row();
+
+            ui.label("Start channel");
+            let mut start = i32::from(form.address.start_channel);
+            if ui.add(egui::DragValue::new(&mut start).range(1..=UNIVERSE_CHANNELS as i32)).changed() {
+                form.address.start_channel = start as u16;
+                form.start_manual = true;
+            }
+            ui.end_row();
+
+            ui.label("Gap");
+            ui.add(egui::DragValue::new(&mut form.gap).range(0..=64));
+            ui.end_row();
+
+            ui.label("Add to group");
             ui.horizontal(|ui| {
-                ui.label("Count");
-                ui.add(egui::DragValue::new(&mut self.batch_count).range(1..=100));
-                ui.label("Start ch");
-                ui.add(egui::DragValue::new(&mut self.batch_start_ch).range(1..=512));
-                ui.label("Gap");
-                ui.add(egui::DragValue::new(&mut self.batch_gap).range(0..=32));
+                let shown = match form.group {
+                    GroupChoice::NoGroup => "(none)",
+                    GroupChoice::New => "New group",
+                    GroupChoice::Existing(id) => groups.groups.iter().find(|g| g.id == id).map_or(setup_ui::MISSING, |g| g.name.as_str()),
+                };
+                egui::ComboBox::from_id_salt("add_group")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut form.group, GroupChoice::NoGroup, "(none)");
+                        for g in &groups.groups {
+                            ui.selectable_value(&mut form.group, GroupChoice::Existing(g.id), &g.name);
+                        }
+                        ui.selectable_value(&mut form.group, GroupChoice::New, "New group");
+                    });
+                if form.group == GroupChoice::New {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut form.new_group_name)
+                            .id_salt("add_group_name")
+                            .hint_text(format!("{} group", candidate.name))
+                            .desired_width(140.0),
+                    );
+                }
             });
+            ui.end_row();
+        });
 
-            // Preview.
-            let fixture = &fixtures[self.batch_fixture_idx];
-            let footprint = fixture.dmx_footprint() as i32;
-            let stride = footprint + self.batch_gap;
-            let last_ch = self.batch_start_ch + (self.batch_count - 1) * stride + footprint - 1;
+        if interface_ids.is_empty() {
+            ui.colored_label(
+                theme::SEM_WARNING,
+                "There is no interface yet. Nothing will light until you add one on the Interfaces tab.",
+            );
+        }
+
+        let count = form.count.max(1) as usize;
+        let placed = patch::place_sequence(&form.address, footprint, form.gap.max(0) as usize, count);
+        let mut can_add = false;
+        if footprint == 0 {
+            ui.colored_label(theme::SEM_WARNING, format!("{} has no channels, there is nothing to patch.", candidate.name));
+        } else if footprint > UNIVERSE_CHANNELS {
+            ui.colored_label(
+                theme::SEM_WARNING,
+                format!(
+                    "{} takes {} channels and a universe has {}: it would be cut off. Make it smaller or split it over several objects.",
+                    candidate.name, footprint, UNIVERSE_CHANNELS
+                ),
+            );
+        } else if placed.len() < count {
+            ui.colored_label(theme::SEM_WARNING, "There are not enough universes left for that many.");
+        } else if let (Some(first), Some(last)) = (placed.first(), placed.last()) {
+            can_add = true;
+            let universes = 1 + placed.windows(2).filter(|w| universe_of(&w[0]) != universe_of(&w[1])).count();
             ui.colored_label(
                 theme::TEXT_DIM,
                 format!(
-                    "{} × {} ({} ch each, stride {}), ch {}-{}",
-                    self.batch_count, fixture.name, footprint, stride,
-                    self.batch_start_ch, last_ch,
+                    "{} x {}, {} channels each: from {} ch {} to {} ch {}, {} universe{}.",
+                    count, candidate.name, footprint,
+                    address_text(first), first.start_channel,
+                    address_text(last), usize::from(last.start_channel) + footprint - 1,
+                    universes, if universes == 1 { "" } else { "s" },
                 ),
             );
+        }
 
-            if setup_ui::add_button(ui, "Add objects") {
-                let fixture = &fixtures[self.batch_fixture_idx];
-                for i in 0..self.batch_count {
-                    let id = self.next_id;
-                    self.next_id += 1;
-                    let ch = self.batch_start_ch + i * stride;
-                    let obj = Object::new(
-                        id,
-                        format!("{} #{}", fixture.name, id),
-                        fixture,
-                        DmxAddress { start_channel: ch as u16, ..Default::default() },
-                    );
-                    self.objects.push(obj);
-                }
-                self.needs_sync = true;
-                // Advance start channel for next batch.
-                self.batch_start_ch += self.batch_count * stride;
+        let add = ui.add_enabled_ui(can_add, |ui| setup_ui::add_button(ui, "Add fixtures")).inner;
+        if add {
+            let template_id = match form.kind {
+                TypeChoice::Template(id) => id,
+                TypeChoice::Preset(_) => fixtures.add(candidate.clone()),
+            };
+            let Some(template) = fixtures.fixtures.iter().find(|f| f.id == template_id) else { return };
+            let mut new_ids = Vec::with_capacity(placed.len());
+            for at in placed {
+                let id = self.next_id;
+                self.next_id += 1;
+                let mut obj = Object::new(id, format!("{} #{}", template.name, id), template, at);
+                obj.interface_id = output;
+                self.objects.push(obj);
+                new_ids.push(id);
             }
+            match form.group {
+                GroupChoice::NoGroup => {}
+                GroupChoice::Existing(id) => groups.add_members(id, &new_ids),
+                GroupChoice::New => {
+                    let typed = form.new_group_name.trim();
+                    let name = if typed.is_empty() { format!("{} group", template.name) } else { typed.to_string() };
+                    groups.add_group_with(&name, &new_ids);
+                    form.new_group_name.clear();
+                }
+            }
+            // The type now points at the template the preset made, so the
+            // next add reuses it.
+            form.kind = TypeChoice::Template(template_id);
+            form.last_output = Some(output);
+            form.start_key = None;
+            form.start_manual = false;
+            self.needs_sync = true;
         }
     }
+}
+
+fn universe_of(a: &DmxAddress) -> (u8, u8, u8) {
+    (a.net, a.subnet, a.universe)
+}
+
+fn address_text(a: &DmxAddress) -> String {
+    format!("{}.{}.{}", a.net, a.subnet, a.universe)
+}
+
+/// "Group N" for the first N that no group has as its name.
+fn unused_group_name(groups: &[Group]) -> String {
+    (groups.len() + 1..)
+        .map(|n| format!("Group {n}"))
+        .find(|name| !groups.iter().any(|g| &g.name == name))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -271,5 +660,24 @@ mod tests {
         let mut m = ObjectManager::from_objects(vec![obj]);
         m.duplicate(1);
         assert_eq!(m.objects[1].address.start_channel, 511);
+    }
+
+    #[test]
+    fn a_new_group_is_named_with_the_first_free_number() {
+        let groups = vec![Group::new(1, "Group 2"), Group::new(2, "Shelf")];
+        assert_eq!(unused_group_name(&groups), "Group 3");
+        assert_eq!(unused_group_name(&[]), "Group 1");
+        let groups = vec![Group::new(1, "Group 2")];
+        assert_eq!(unused_group_name(&groups), "Group 3");
+    }
+
+    #[test]
+    fn the_selection_is_in_table_order() {
+        let f = template();
+        let objs = (1..=3).map(|i| Object::new(i, format!("o{i}"), &f, DmxAddress::default())).collect();
+        let mut m = ObjectManager::from_objects(objs);
+        m.selected = vec![3, 1];
+        assert_eq!(m.selected(), [3, 1]);
+        assert_eq!(m.selected_in_order(), [1, 3]);
     }
 }
