@@ -319,28 +319,38 @@ impl LightBeatApp {
     /// The Setup window's body: the sidebar of areas and pages on the left,
     /// the chosen page on the right.
     pub(crate) fn show_setup_pages(&mut self, ui: &mut egui::Ui) {
-        egui::SidePanel::left("setup_sidebar")
-            .exact_width(SETUP_SIDEBAR_WIDTH)
-            .resizable(false)
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin { right: 6, ..Default::default() }))
-            .show_inside(ui, |ui| {
-                egui::ScrollArea::vertical().id_salt("setup_sidebar_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                        for (k, (caption, pages)) in SETUP_AREAS.iter().enumerate() {
-                            if let Some(caption) = caption {
-                                ui.add_space(if k == 0 { 0.0 } else { 8.0 });
-                                ui.colored_label(theme::TEXT_DIM, egui::RichText::new(*caption).strong().size(11.0));
-                            }
-                            for page in *pages {
-                                ui.selectable_value(&mut self.setup_active_tab, page.tab, page.title);
-                            }
-                        }
-                    });
-                });
+        // Cut by hand: panels shown inside a window take no room in it, so the
+        // window shrank to the sidebar and the page was drawn over the canvas.
+        let full = ui.available_rect_before_wrap();
+        ui.allocate_rect(full, egui::Sense::hover());
+        let split = (full.left() + SETUP_SIDEBAR_WIDTH).min(full.right());
+        let side = egui::Rect::from_min_max(full.min, egui::pos2(split, full.bottom()));
+        let page = egui::Rect::from_min_max(egui::pos2((split + 10.0).min(full.right()), full.top()), full.max);
+        ui.painter().vline(split + 5.0, full.y_range(), ui.visuals().widgets.noninteractive.bg_stroke);
+
+        let mut side_ui = ui.new_child(
+            egui::UiBuilder::new().id_salt("setup_sidebar").max_rect(side).layout(egui::Layout::top_down(egui::Align::LEFT)),
+        );
+        side_ui.set_clip_rect(side.intersect(ui.clip_rect()));
+        egui::ScrollArea::vertical().id_salt("setup_sidebar_scroll").auto_shrink([false, false]).show(&mut side_ui, |ui| {
+            ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                for (k, (caption, pages)) in SETUP_AREAS.iter().enumerate() {
+                    if let Some(caption) = caption {
+                        ui.add_space(if k == 0 { 0.0 } else { 8.0 });
+                        ui.colored_label(theme::TEXT_DIM, egui::RichText::new(*caption).strong().size(11.0));
+                    }
+                    for page in *pages {
+                        ui.selectable_value(&mut self.setup_active_tab, page.tab, page.title);
+                    }
+                }
             });
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 8, ..Default::default() }))
-            .show_inside(ui, |ui| self.show_setup_page(ui));
+        });
+
+        let mut page_ui = ui.new_child(
+            egui::UiBuilder::new().id_salt("setup_page_area").max_rect(page).layout(egui::Layout::top_down(egui::Align::LEFT)),
+        );
+        page_ui.set_clip_rect(page.intersect(ui.clip_rect()));
+        self.show_setup_page(&mut page_ui);
     }
 
     fn show_setup_page(&mut self, ui: &mut egui::Ui) {

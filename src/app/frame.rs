@@ -477,7 +477,11 @@ impl LightBeatApp {
             // mutably; assign back after the window returns.
             let mut open = true;
             egui::Window::new("Setup")
+                // A new id, so the size remembered from the tab-row window
+                // (and from the build whose window collapsed) is not used.
+                .id(egui::Id::new("setup_window_areas"))
                 .open(&mut open)
+                .resizable(true)
                 .default_size([980.0, 660.0])
                 .min_width(520.0)
                 .min_height(360.0)
