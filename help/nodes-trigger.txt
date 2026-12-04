@@ -1,0 +1,241 @@
+# Node: Trigger Delay
+Passes a trigger on a little later, by a fraction or a multiple of the cycle of a phase.
+
+## Why
+To make a chase or an echo, the same beat has to arrive at different things at slightly different times: a flash on the beat, a second one an eighth later, a third a quarter later. A Trigger Delay does this in musical time. The delay is counted on a phase, so when the tempo changes the delay changes with it.
+
+## How
+- Wire the trigger to `trigger` and a beat phase (from a clock, or scaled with a Phase Scaler) to `phase`. The delay is a power of two of the phase's cycle: 1, 2, 4 cycles, or 1/2, 1/4, 1/8 and so on. With a phase that makes one cycle per beat, the default of 1/4 is a sixteenth note.
+- The two buttons in the node halve and double the delay.
+- The delay only runs while the phase moves forward. If the phase stops, the trigger waits. Without a phase wired the trigger never comes out.
+- A trigger that arrives while another is waiting starts the delay again, and only one trigger comes out. A chase of closely spaced triggers is lost this way. For that, use several delays side by side.
+- The output is a pulse of a single tick. Edge-triggered inputs (effects, counters, envelopes) catch it. For something that needs a longer pulse, put a Trigger Hold after it.
+
+## Inputs
+- trigger: A rising edge starts the delay.
+- phase: The clock the delay is counted on. One full cycle of 0 to 1 is one unit of delay.
+
+## Outputs
+- trigger: A one-tick pulse when the delay is over.
+
+## Settings
+- Exponent: The delay is 2 to the power of this, in cycles of the phase. 0 is one cycle, 1 is two, -1 is a half, -2 a quarter. From -6 to 6.
+
+## See
+- phase
+- time-and-tempo
+- Trigger Hold
+- Tick Delay
+- Phase Scaler
+
+# Node: Trigger Hold
+Makes a short trigger into a gate that stays high for a set number of milliseconds.
+
+## Why
+Some things only react to a level and not to an edge, and some pulses are so short that they are hard to see. A hold stretches a pulse into a gate of a known length. Use it to make a flash that lasts a tenth of a second, to keep a Logic signal on long enough to see in a display, or to give an AND gate an overlap between two pulses.
+
+## How
+- On each rising edge the output goes high and stays high for Duration. The length does not depend on how long the input stays high.
+- A new trigger while the output is high starts the time again, so a steady stream of triggers keeps it high.
+- A new node has Duration as an input, so you can wire a number of milliseconds to it. Turn it off in the inspector to type a value.
+- Wire the output to the gate of an Envelope, or to an effect's trigger, to give it a fixed pulse length.
+- Duration cannot be below 1 ms. Time is counted in real time, so the length is right even when the engine runs late.
+
+## Inputs
+- trigger: A rising edge starts the hold.
+
+## Outputs
+- out: High while the hold runs, low otherwise.
+
+## Settings
+- Duration: How long the output stays high, in milliseconds, 1 to 100000.
+
+## See
+- triggers-and-gates
+- Trigger Delay
+- Envelope
+- Change Detect
+
+# Node: Tick Delay
+Gives back its input one tick (about a millisecond) late.
+
+## Why
+It is for patches that feed a result back to their own start, for example a flip-flop whose output is wired to one of its own inputs. Such a loop needs a place where the value is taken one step later, so that it is clear which value is meant. In other patches you rarely need it.
+
+## How
+- Put it into the wire that closes the loop. Everything after it sees the value of the previous tick.
+- Leave Type on Auto and the node takes the type of the first wire you connect. Any type works: a number, a trigger, a color, a position, a palette or a gradient.
+- It is not a delay in seconds or beats. For a trigger that comes later in musical time, use Trigger Delay.
+- Changing the type rebuilds the ports and clears the held value. Wires that no longer fit are removed.
+
+## Inputs
+- in: The signal to delay. Its type is set by Type.
+
+## Outputs
+- out: The input of the tick before.
+
+## Settings
+- Type: What kind of signal is delayed: Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+
+## See
+- Trigger Delay
+- Counter
+- Sample & Hold
+- port-types
+
+# Node: Counter
+Counts triggers and outputs the count, from 0 up to one below Max, then starts again.
+
+## Why
+A counter turns a stream of beats into a position in a list. Wire its count to the select of a Multiplexer or to the row of a Lookup Table to walk through a set of colors or settings, one on every beat or every bar. The wrap output gives one pulse per round, which is a clock slower than the input by the factor Max.
+
+## How
+- In the Index mode a trigger on `trigger` adds one to the count. After the last number (Max minus 1) the count goes back to 0 and `wrap` pulses once.
+- In the Phase mode there are no triggers: the count is the phase times Max, rounded down, so a phase that sweeps from 0 to 1 walks through the whole range. `wrap` pulses when the phase jumps back to the start. Use this to turn a clock phase into steps without edge detection.
+- Direction Down counts backwards. Down from the start gives Max minus 1 at the first trigger, with a wrap pulse. In Phase mode, Down reverses the sequence.
+- A new node has Max as an input, so you can wire it. If Max comes down below the current count, the count goes back to 0.
+- A rising edge on reset sets the count to 0, or to Max minus 1 when counting down. The next trigger counts on from there.
+- The count is a plain number, 0, 1, 2. For something that wants 0 to 1, divide by Max with a Div or use a Range to Unit.
+
+## Inputs
+- trigger: Index mode: each rising edge changes the count by one step.
+- phase: Phase mode: the position in the cycle, 0 to 1. The count is this times Max, rounded down.
+- reset: A rising edge goes back to the start of the count.
+
+## Outputs
+- count: The count, from 0 to Max minus 1.
+- wrap: A one-tick pulse when the count wraps around.
+
+## Settings
+- Max: How many numbers the counter has, 1 to 256. The count runs from 0 to this minus 1.
+- Direction: Up or Down.
+- Select by: Index counts triggers. Phase takes the count from a phase wire. Changing it changes the first input.
+
+## See
+- triggers-and-gates
+- phase
+- Step Sequencer
+- Multiplexer
+- Lookup Table
+
+# Node: Change Detect
+Gives a pulse when its input changes.
+
+## Why
+Many nodes act on a pulse, but what you have is a value: a fader that was moved, a palette index that changed, a mode switch. Change Detect makes the pulse out of that. Use it to start a flash when a fader moves, or to trigger a Transition when a selection changes.
+
+## How
+- Without a wire on `trigger` it watches continuously: on every tick it compares the input to the one before. When the difference is bigger than Threshold, both outputs give a one-tick pulse. A slow drift that moves less than the Threshold per millisecond is never noticed.
+- With a wire on `trigger` it only looks at each rising edge. It compares the value now to the value at the edge before. `changed` is then high or low until the next edge, so you get an answer for every edge, and `trigger` pulses only when something changed.
+- The first edge compares against 0, so a value above the Threshold counts as a change.
+- To trigger only when a value rises over a level, use Schmitt Trigger or a compare node instead.
+
+## Inputs
+- in: The value to watch.
+- trigger: Optional. When wired, the value is only checked at each rising edge of this.
+
+## Outputs
+- changed: Continuous: a one-tick pulse on change. Gated: high after an edge where the value had changed, low after one where it had not, and then held.
+- trigger: A one-tick pulse whenever a change is found.
+
+## Settings
+- Threshold: How far the value must move to count as a change, 0 to 1. A change must be bigger than this.
+
+## See
+- triggers-and-gates
+- Schmitt Trigger
+- Counter
+- Trigger Hold
+
+# Node: Schmitt Trigger
+Turns a number into on or off, with a gap between the point where it turns on and the point where it turns off.
+
+## Why
+A plain cut at a level chatters when the signal wobbles around it: an audio level near the line makes the light flicker. The Schmitt trigger has two lines. It switches on when the signal climbs above the upper line and off only when it falls below the lower line. In between it stays as it was. This makes clean triggers and gates from levels from audio, faders and sensors.
+
+## How
+- The lines sit at Threshold plus Hysteresis and Threshold minus Hysteresis. With the defaults, 0.5 and 0.1, it turns on above 0.6 and off below 0.4.
+- Hysteresis 0 gives an ordinary comparator at the Threshold.
+- Wire the output as a gate for an Envelope, or to an effect trigger to get a flash on every loud peak.
+- Nodes that take a trigger act on the rising edge, so the output can be wired to them directly. For a pulse on the way down, put a NOT after it.
+- Raise the Hysteresis when the light still flickers, lower it when it reacts too slowly after a peak.
+- It starts off. A value that is already high on start turns it on at once.
+
+## Inputs
+- in: The number to watch. Any range, though Threshold goes from -1 to 1.
+
+## Outputs
+- out: 1 while on, 0 while off.
+
+## Settings
+- Threshold: The middle of the gap, -1 to 1.
+- Hysteresis: Half the width of the gap, 0 to 1.
+
+## See
+- triggers-and-gates
+- >=
+- Change Detect
+- Envelope
+
+# Node: Toggle Bank
+A row of switches, each flipped by its own trigger.
+
+## Why
+Each press turns something on, the next press turns it off. With a pad controller or a set of buttons, this makes a bank of latching switches: pad 1 enables the strobe, pad 2 the chase, and so on. The lit states can be read one by one or together as one bus.
+
+## How
+- Set Channels to the number of switches. A new node has 4.
+- Each rising edge on `trigger N` flips the switch N. The level of the input does not matter, only the edge.
+- `out N` is the state of one switch. `bus` is all of them on one wire, one lane per switch, so a bus-capable node can use the whole row at once.
+- Feed it from buttons, or from the pads of a Launchpad S or a Push 1.
+- The states are saved with the project, and they are still on after loading. A dot in the node shows each state.
+- There is no reset input. To clear a switch, trigger it again.
+- Changing Channels rebuilds the ports. Wires that no longer fit are removed.
+
+## Inputs
+- trigger N: The trigger for switch N. A rising edge flips it.
+
+## Outputs
+- bus: All the states as one bus with a lane per switch.
+- out N: The state of switch N, 1 for on and 0 for off.
+
+## Settings
+- Channels: How many switches there are, 1 to 16.
+
+## See
+- bus
+- triggers-and-gates
+- Trigger Bank
+- Const Logic
+- Bus Split
+
+# Node: Trigger Bank
+A row of level-to-trigger converters. Each one gives a pulse when its value crosses up over one half.
+
+## Why
+Faders, palette selectors and many controllers give values, not pulses. Wire a row of them to a Trigger Bank and each one gives a pulse when it is pushed up past the middle, so you can start a flash or an effect with it without wiring edge detection yourself.
+
+## How
+- Set Channels to the number of inputs. A new node has 4.
+- `trigger N` pulses for one tick when `in N` goes from below 0.5 to 0.5 or more. Falling gives nothing, and a value that stays high gives nothing more.
+- `bus` is all the triggers as one bus, one lane per input.
+- A pulse needs the value to go down first, so to fire again, bring it below 0.5 and up again.
+- For a single converter with another level, use a Schmitt Trigger or a Change Detect.
+- Changing Channels rebuilds the ports. Wires that no longer fit are removed.
+
+## Inputs
+- in N: The value to watch, usually 0 to 1.
+
+## Outputs
+- bus: All the triggers as one bus with a lane per input.
+- trigger N: A one-tick pulse when `in N` rises across 0.5.
+
+## Settings
+- Channels: How many inputs there are, 1 to 16.
+
+## See
+- bus
+- triggers-and-gates
+- Toggle Bank
+- Schmitt Trigger
+- Bus Split
