@@ -1,0 +1,52 @@
+# Node: Portal Send
+Sends signals to any number of Portal Receive nodes with the same name, without a wire between them.
+
+## Why
+In a big patch the signal you want is often far away: a master fader on one level, an effect on another, a subgraph in between. A long wire across the canvas is hard to follow. A portal pair is a wire that you do not see. Wire the signals into a Send, give it a name, and place a Receive of that name wherever you need them.
+
+## How
+- Give the Send a name first: nothing is sent without one. Adding it from a menu asks for the name. A new Send starts with one port, "in 1".
+- Add the ports in the inspector under Ports with Add port. Each port has a name and a type (Logic, Phase, Number, Color and so on). Rename and retype them there. A Receive shows the same ports as outputs.
+- Every name belongs to one Send. If you use a name that another Send already has, the node says "name already used" and sends nothing. Duplicating a Send numbers its name.
+- A Receive can sit on any level of the graph, also inside a subgraph. Place as many as you like. They all get the same values.
+- A bus passes through a portal unchanged: wire a bus into a port and the Receive gives a bus of the same width.
+- The inspector lists the Receives of this name, and you can jump to one from there.
+- Deleting a port from the middle moves the wires of the ports after it, on both ends.
+
+## Inputs
+- in N: A signal to send. The ports are the ones you set up in the inspector, with the names and types you give them. A new port is named "in N" until you rename it.
+
+## Settings
+- Name: The name of the portal. Receives pick it from a list.
+
+## See
+- Portal Receive
+- portals
+- bus
+- Subgraph
+
+# Node: Portal Receive
+Receives what the Portal Send of the same name is sent, as outputs.
+
+## Why
+The end of a wireless wire. Place it next to the nodes that need the signal, pick the Send in the inspector, and the signals appear as outputs. You can have as many Receives for one Send as you like, anywhere in the graph.
+
+## How
+- Pick the Send in the inspector, from the list of names in use. Sends have to exist before they can be picked.
+- The outputs are copied from the Send: same names, same types. You cannot change them here. Add or rename ports on the Send.
+- Double-click the node to jump to its Send.
+- While no Send of that name exists, the outputs read 0 and the node says so. The outputs it had are kept, so wires on them stay.
+- A Receive follows its Send by name. Delete the Send, or give it another name, and the Receive is cut off until you pick the new one.
+- To read what is on a portal, wire an output to a Value Display.
+
+## Outputs
+- Send ports: One output for each port of the Send, with the same name and type as on the Send.
+
+## Settings
+- Portal Send: Which Send this Receive follows. It is picked by name in the inspector.
+
+## See
+- Portal Send
+- portals
+- Value Display
+- Subgraph
