@@ -354,6 +354,12 @@ Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does 
 - The snapshots of a node can be shown as a row of buttons.
 - Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk, and for Learn mapping, which makes a key, a controller or a DMX channel play it. A mapped item has a small LED in its corner; see Mappings.
 
+## Selecting and moving several
+- On an unlocked Desk, click an item's title strip or its frame to select it; a control inside the item keeps working as a control. Ctrl or Shift and a click add an item to the selection or take it out. A click on empty space clears it.
+- Drag on empty space to draw a band: every item it touches is selected, and Ctrl or Shift keeps what was selected. Drag the title of a selected item to move all selected items together; they keep their arrangement and stop together at the top left edge of the page.
+- Ctrl+A selects every item of the page, Esc clears the selection, Delete takes the selected items off the Desk (the nodes stay in the patch) and the arrow keys move them one grid cell. In Map mode and while a mapping waits to be learned, Esc belongs to those first.
+- A selected item shows its node in the inspector, when the node is on the level that is open in the patch. The right-click menu of a selected item works on all selected items. Lock or change the page and the selection is gone.
+
 ## Pages
 The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.
 

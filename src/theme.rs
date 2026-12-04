@@ -199,6 +199,8 @@ pub fn mix_color(a: Color32, b: Color32, t: f32) -> Color32 {
 // ---------------------------------------------------------------------------
 
 /// Selection rectangle fill — semi-transparent primary.
+/// A selectable thing under the pointer: the selection's blue, half as strong.
+pub const SEM_PRIMARY_SOFT: Color32 = Color32::from_rgba_premultiplied(50, 80, 128, 128);
 pub const SEM_PRIMARY_FILL: Color32 = Color32::from_rgba_premultiplied(100, 160, 255, 30);
 /// Wash drawn on top of overridden controls.
 pub const SEM_WARNING_FILL: Color32 = Color32::from_rgba_premultiplied(220, 150, 40, 130);

@@ -229,6 +229,58 @@ pub fn toggle_fullscreen(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
 }
 
+/// The items a rectangle touches (shares area with), in the order given.
+pub fn touched<K: Clone>(band: Rect, items: &[(K, Rect)]) -> Vec<K> {
+    items.iter().filter(|(_, r)| overlaps(&band, r)).map(|(k, _)| k.clone()).collect()
+}
+
+/// A click on an item: it alone is selected, or with `toggle` (Ctrl/Shift) it
+/// joins the selection or leaves it.
+pub fn click_select<K: PartialEq + Clone>(selection: &mut Vec<K>, item: K, toggle: bool) {
+    match (toggle, selection.iter().position(|k| *k == item)) {
+        (true, Some(at)) => {
+            selection.remove(at);
+        }
+        (true, None) => selection.push(item),
+        (false, _) => *selection = vec![item],
+    }
+}
+
+/// The start of a drag on an item: one that is already selected keeps the
+/// whole selection (it is the one to move), an unselected one becomes the
+/// selection, or joins it with `toggle`. A drag never deselects.
+pub fn press_select<K: PartialEq + Clone>(selection: &mut Vec<K>, item: K, toggle: bool) {
+    if selection.contains(&item) {
+        return;
+    }
+    click_select(selection, item, toggle);
+}
+
+/// What a lasso selects: what it touches, with `add` on top of what was
+/// selected before it started.
+pub fn lasso_selection<K: PartialEq + Clone>(before: &[K], hit: Vec<K>, add: bool) -> Vec<K> {
+    if !add {
+        return hit;
+    }
+    let mut out = before.to_vec();
+    out.extend(hit.into_iter().filter(|k| !before.contains(k)));
+    out
+}
+
+/// Move a group of rectangles together by `delta`: the first one (the one
+/// being dragged) lands on the grid and the others keep their offsets to it,
+/// and the group is held at the top left of the page as a whole so that its
+/// arrangement survives.
+pub fn moved_group(starts: &[Rect], leader: usize, delta: Vec2) -> Vec<Rect> {
+    let Some(lead) = starts.get(leader) else { return Vec::new() };
+    let mut offset = snap_pos(lead.min + delta) - lead.min;
+    let left = starts.iter().map(|r| r.min.x).fold(f32::INFINITY, f32::min);
+    let top = starts.iter().map(|r| r.min.y).fold(f32::INFINITY, f32::min);
+    offset.x = offset.x.max(-left);
+    offset.y = offset.y.max(-top);
+    starts.iter().map(|r| r.translate(offset)).collect()
+}
+
 /// Room the page needs, for the scroll area.
 pub fn extent(rects: &[Rect]) -> Vec2 {
     rects.iter().fold(Vec2::ZERO, |m, r| Vec2::new(m.x.max(r.max.x), m.y.max(r.max.y)))
@@ -378,5 +430,57 @@ mod tests {
         assert!(!doc(1).is_default());
         let locked = DeskDoc { locked: true, ..Default::default() };
         assert!(!locked.is_default());
+    }
+
+    #[test]
+    fn a_band_selects_what_it_touches_and_not_what_only_shares_an_edge() {
+        let items = [(1, Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(100.0, 50.0))), (2, Rect::from_min_size(Pos2::new(100.0, 0.0), Vec2::new(100.0, 50.0))), (3, Rect::from_min_size(Pos2::new(0.0, 200.0), Vec2::new(10.0, 10.0)))];
+        let band = Rect::from_min_max(Pos2::new(50.0, 20.0), Pos2::new(100.0, 40.0));
+        assert_eq!(touched(band, &items), vec![1]);
+        let wide = Rect::from_min_max(Pos2::new(50.0, 20.0), Pos2::new(150.0, 40.0));
+        assert_eq!(touched(wide, &items), vec![1, 2]);
+        assert!(touched(Rect::from_min_max(Pos2::new(300.0, 0.0), Pos2::new(400.0, 10.0)), &items).is_empty());
+    }
+
+    #[test]
+    fn clicks_replace_or_toggle_and_a_press_never_deselects() {
+        let mut s = vec![1, 2];
+        click_select(&mut s, 3, false);
+        assert_eq!(s, vec![3]);
+        click_select(&mut s, 4, true);
+        assert_eq!(s, vec![3, 4]);
+        click_select(&mut s, 3, true);
+        assert_eq!(s, vec![4]);
+        let mut s = vec![1, 2];
+        press_select(&mut s, 2, false);
+        assert_eq!(s, vec![1, 2], "dragging a selected item moves the whole selection");
+        press_select(&mut s, 9, false);
+        assert_eq!(s, vec![9]);
+        press_select(&mut s, 5, true);
+        assert_eq!(s, vec![9, 5]);
+        press_select(&mut s, 5, true);
+        assert_eq!(s, vec![9, 5], "no toggle off at the start of a drag");
+    }
+
+    #[test]
+    fn a_lasso_replaces_or_adds() {
+        assert_eq!(lasso_selection(&[1, 2], vec![3], false), vec![3]);
+        assert_eq!(lasso_selection(&[1, 2], vec![2, 3], true), vec![1, 2, 3]);
+        assert!(lasso_selection(&[1, 2], vec![], false).is_empty());
+    }
+
+    #[test]
+    fn a_group_moves_as_one_on_the_grid_and_stops_at_the_page_edge() {
+        let a = Rect::from_min_size(Pos2::new(40.0, 60.0), Vec2::new(100.0, 60.0));
+        let b = Rect::from_min_size(Pos2::new(200.0, 20.0), Vec2::new(80.0, 40.0));
+        let moved = moved_group(&[a, b], 0, Vec2::new(17.0, 3.0));
+        assert_eq!(moved[0].min, Pos2::new(60.0, 60.0));
+        assert_eq!(moved[1].min, Pos2::new(220.0, 20.0), "the arrangement is kept");
+        // b is nearer the top: the group stops when b reaches it, a goes no further.
+        let up = moved_group(&[a, b], 0, Vec2::new(-500.0, -500.0));
+        assert_eq!(up[1].min, Pos2::new(160.0, 0.0), "the top one limits y, the left one limits x");
+        assert_eq!(up[0].min, Pos2::new(0.0, 40.0));
+        assert_eq!(up[1].min - up[0].min, b.min - a.min);
+        assert!(moved_group(&[], 0, Vec2::ZERO).is_empty());
     }
 }

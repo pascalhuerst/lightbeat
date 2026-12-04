@@ -92,7 +92,10 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
             "Desk",
             vec![
                 (Text("Lock (top bar of the Desk)"), "Only play: no moving, resizing or editing, and the side panels go away"),
-                (Text("Drag an item's title"), "Move it (snaps to the grid)"),
+                (Text("Click an item's title or frame"), "Select it; Ctrl or Shift adds it to the selection or takes it out"),
+                (Text("Drag on empty Desk space"), "Select every item the band touches (Ctrl or Shift adds)"),
+                (Text("Drag an item's title"), "Move it, or the whole selection if it is selected (snaps to the grid)"),
+                (Text("Ctrl+A, Esc, Delete, arrow keys"), "On the Desk: select all items, clear the selection, take the selected items off the Desk, nudge them one grid cell"),
                 (Text("Drag an item's corner"), "Resize it"),
                 (Text("Double-click a page tab"), "Rename the page"),
                 (Text("Right-click an item"), "Show it in the patch, fit it to its content, remove it from the Desk, or learn a mapping for it"),

@@ -28,6 +28,22 @@ pub(super) struct DeskUi {
     /// Where the items of the page were drawn this frame, bottom to top:
     /// their title strip and their whole rectangle on screen.
     pub shown: Vec<(NodeId, DeskKind, Rect, Rect)>,
+    /// The selected items of the page shown. UI state: not saved, not undone.
+    pub selected: Vec<ItemKey>,
+    /// The rubber band being dragged on empty Desk space.
+    pub lasso: Option<Lasso>,
+    /// The selection the inspector (the canvas selection) was last set from.
+    synced: Vec<ItemKey>,
+}
+
+/// An item of the Desk: a node and which part of it.
+pub type ItemKey = (NodeId, DeskKind);
+
+pub struct Lasso {
+    origin: Pos2,
+    /// What was selected when it started, kept when Ctrl or Shift adds to it.
+    before: Vec<ItemKey>,
+    add: bool,
 }
 
 struct Renaming {
@@ -45,6 +61,12 @@ struct ItemDrag {
     what: Drag,
     start: Rect,
     press: Pos2,
+    /// Where the pointer is now, for a move (applied to the whole selection
+    /// once every item is drawn).
+    pointer: Option<Pos2>,
+    /// Where every item that moves with it stood when the move began, so the
+    /// snapping and the page edge act on the whole drag and not frame by frame.
+    starts: Vec<(ItemKey, Rect)>,
 }
 
 /// What the app has to do after a frame of the Desk.
@@ -86,12 +108,23 @@ impl NodeGraph {
         let items: Vec<DeskEntry> = entries.into_iter().filter(|e| Some(e.page) == page).collect();
         self.desk_ui.shown.clear();
         let mut opened_menu = false;
+        let menu_was_open = self.desk_ui.menu.is_some();
+        // Whatever is selected must be on this page: a page switch, a deleted
+        // node or a removed item drops out of the selection by itself.
+        self.desk_ui.selected.retain(|k| items.iter().any(|e| e.id == k.0 && e.kind == k.1));
+        if locked {
+            self.desk_ui.selected.clear();
+            self.desk_ui.lasso = None;
+        }
         egui::ScrollArea::both().auto_shrink([false, false]).drag_to_scroll(false).show(ui, |ui| {
             let rects: Vec<Rect> = items.iter().map(|e| e.rect).collect();
             let room = geometry::extent(&rects) + Vec2::splat(geometry::GRID * 4.0);
             let view = ui.clip_rect();
             let size = Vec2::new(room.x.max(view.width()), room.y.max(view.height()));
             let (canvas, _) = ui.allocate_exact_size(size, Sense::hover());
+            // Registered before the items, so that every item and control is
+            // on top of it and only empty space reaches it.
+            let background = (!locked).then(|| ui.interact(canvas, ui.id().with("desk_background"), Sense::click_and_drag()));
             if !locked {
                 draw_desk_grid(ui, canvas, view);
             }
@@ -113,10 +146,21 @@ impl NodeGraph {
                 && ui.rect_contains_pointer(canvas)
                 && let Some((id, kind, _, _)) = self.desk_ui.shown.iter().rev().find(|(_, _, _, item)| item.contains(p))
             {
+                let key = (*id, kind.clone());
                 self.desk_ui.menu = Some((*id, kind.clone(), p));
                 opened_menu = true;
+                if !self.desk_ui.selected.contains(&key) {
+                    self.desk_ui.selected = vec![key];
+                }
             }
+            if let Some(background) = background {
+                self.desk_background(ui, &background, menu_was_open);
+            }
+            self.apply_desk_move(&items);
+            self.paint_lasso(ui, view);
         });
+        self.desk_keys(ui.ctx(), &items);
+        self.sync_inspector_selection(&items);
 
         if locked {
             self.desk_ui.menu = None;
@@ -136,6 +180,10 @@ impl NodeGraph {
         // The widgets of the node's level are taken out for the time of the
         // drawing (panels nested in the node borrow other levels), and put
         // back below whatever happens in between.
+        let id = ui.id().with(("desk_item", e.id.0, &e.kind));
+        // Registered before the content, so a control inside is on top of it
+        // and only the frame and the idle parts of the item take this click.
+        let body = (!locked).then(|| ui.interact(item, id.with("body"), Sense::click()));
         let mut nodes = std::mem::take(&mut self.levels[e.level].nodes);
         let (min, strip) = match &e.kind {
             DeskKind::Node => {
@@ -168,9 +216,10 @@ impl NodeGraph {
         self.desk_ui.shown.push((e.id, e.kind.clone(), strip, item));
 
         if !locked {
-            let id = ui.id().with(("desk_item", e.id.0, &e.kind));
+            let key = (e.id, e.kind.clone());
+            let toggle = ui.input(|i| i.modifiers.command || i.modifiers.shift);
             let handle = Rect::from_min_size(item.max - Vec2::splat(geometry::HANDLE), Vec2::splat(geometry::HANDLE));
-            let strip_resp = ui.interact(strip, id.with("move"), Sense::drag()).on_hover_cursor(CursorIcon::Grab);
+            let strip_resp = ui.interact(strip, id.with("move"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
             let handle_resp = ui.interact(handle, id.with("size"), Sense::drag()).on_hover_cursor(CursorIcon::ResizeNwSe);
             let painter = ui.painter().with_clip_rect(view);
             painter.line_segment(
@@ -181,21 +230,32 @@ impl NodeGraph {
             for (resp, what) in [(&strip_resp, Drag::Move), (&handle_resp, Drag::Resize)] {
                 if resp.drag_started() {
                     let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(item.center());
-                    self.desk_ui.drag = Some(ItemDrag { id: e.id, part: e.kind.clone(), what, start: e.rect, press });
+                    if what == Drag::Move {
+                        geometry::press_select(&mut self.desk_ui.selected, key.clone(), toggle);
+                    }
+                    self.desk_ui.drag = Some(ItemDrag { id: e.id, part: e.kind.clone(), what, start: e.rect, press, pointer: None, starts: Vec::new() });
                 }
                 if resp.dragged()
-                    && let Some(d) = self.desk_ui.drag.clone().filter(|d| d.id == e.id && d.part == e.kind && d.what == what)
+                    && let Some(d) = self.desk_ui.drag.as_mut().filter(|d| d.id == e.id && d.part == e.kind && d.what == what)
                     && let Some(p) = ui.input(|i| i.pointer.interact_pos())
                 {
-                    new_rect = Some(geometry::dragged(d.start, p - d.press, what, min));
+                    match what {
+                        Drag::Move => d.pointer = Some(p),
+                        Drag::Resize => new_rect = Some(geometry::dragged(d.start, p - d.press, what, min)),
+                    }
                 }
                 if resp.drag_stopped() {
                     self.desk_ui.drag = None;
                 }
             }
+            if strip_resp.clicked() || body.as_ref().is_some_and(|b| b.clicked()) {
+                geometry::click_select(&mut self.desk_ui.selected, key.clone(), toggle);
+            }
             let dragging = self.desk_ui.drag.as_ref().is_some_and(|d| d.id == e.id && d.part == e.kind);
-            if dragging || strip_resp.hovered() || handle_resp.hovered() {
-                painter.rect_stroke(item, NODE_CORNER_RADIUS, Stroke::new(1.5_f32, theme::SEM_PRIMARY), StrokeKind::Inside);
+            if self.desk_ui.selected.contains(&key) {
+                painter.rect_stroke(item, NODE_CORNER_RADIUS, Stroke::new(2.0_f32, theme::SEM_PRIMARY), StrokeKind::Inside);
+            } else if dragging || strip_resp.hovered() || handle_resp.hovered() || body.as_ref().is_some_and(|b| b.hovered()) {
+                painter.rect_stroke(item, NODE_CORNER_RADIUS, Stroke::new(1.0_f32, theme::SEM_PRIMARY_SOFT), StrokeKind::Inside);
             }
             if let Some(r) = new_rect {
                 DeskItem::edit(&mut nodes[e.index].shared_state().lock().desk, |d| {
@@ -212,6 +272,151 @@ impl NodeGraph {
         }
         self.levels[e.level].nodes = nodes;
     }
+
+    /// Empty Desk space: a click clears the selection, a drag draws the
+    /// rubber band. Ctrl or Shift keep what was selected and add to it.
+    fn desk_background(&mut self, ui: &Ui, background: &egui::Response, menu_was_open: bool) {
+        let ctx = ui.ctx();
+        let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+        let press = ui.input(|i| i.pointer.press_origin());
+        // A press that closes the item menu is not also a click on the Desk.
+        if background.drag_started_by(egui::PointerButton::Primary)
+            && !menu_was_open
+            && let Some(origin) = press.filter(|p| !crate::widgets::mapping_led::over_led(ctx, *p))
+        {
+            let before = self.desk_ui.selected.clone();
+            if !add {
+                self.desk_ui.selected.clear();
+            }
+            self.desk_ui.lasso = Some(Lasso { origin, before, add });
+        }
+        if let Some(lasso) = &self.desk_ui.lasso {
+            if background.dragged()
+                && let Some(p) = ui.input(|i| i.pointer.interact_pos())
+            {
+                let shown: Vec<(ItemKey, Rect)> = self.desk_ui.shown.iter().map(|(id, kind, _, item)| ((*id, kind.clone()), *item)).collect();
+                let hit = geometry::touched(Rect::from_two_pos(lasso.origin, p), &shown);
+                self.desk_ui.selected = geometry::lasso_selection(&lasso.before, hit, lasso.add);
+            }
+            if background.drag_stopped() {
+                self.desk_ui.lasso = None;
+            }
+        } else if background.clicked() && !add && !menu_was_open {
+            self.desk_ui.selected.clear();
+        }
+    }
+
+    fn paint_lasso(&self, ui: &Ui, view: Rect) {
+        let Some(lasso) = &self.desk_ui.lasso else { return };
+        let Some(p) = ui.input(|i| i.pointer.interact_pos()) else { return };
+        let band = Rect::from_two_pos(lasso.origin, p);
+        let painter = ui.painter().with_clip_rect(view);
+        painter.rect_filled(band, 0.0, theme::SEM_PRIMARY_FILL);
+        painter.rect_stroke(band, 0.0, Stroke::new(1.0_f32, theme::SEM_PRIMARY), StrokeKind::Inside);
+    }
+
+    /// Carry the selection along with a title strip that is being dragged.
+    fn apply_desk_move(&mut self, items: &[DeskEntry]) {
+        let Some(mut drag) = self.desk_ui.drag.clone().filter(|d| d.what == Drag::Move) else { return };
+        let Some(pointer) = drag.pointer else { return };
+        if drag.starts.is_empty() {
+            drag.starts = items
+                .iter()
+                .filter(|e| self.desk_ui.selected.contains(&(e.id, e.kind.clone())))
+                .map(|e| ((e.id, e.kind.clone()), e.rect))
+                .collect();
+            self.desk_ui.drag = Some(drag.clone());
+        }
+        let Some(leader) = drag.starts.iter().position(|(k, _)| *k == (drag.id, drag.part.clone())) else { return };
+        let starts: Vec<Rect> = drag.starts.iter().map(|(_, r)| *r).collect();
+        let moved = geometry::moved_group(&starts, leader, pointer - drag.press);
+        self.write_desk_rects(items, drag.starts.iter().map(|(k, _)| k).zip(moved));
+    }
+
+    /// Store new rectangles for items, all in one frame (one undo step).
+    fn write_desk_rects<'a>(&mut self, items: &[DeskEntry], rects: impl Iterator<Item = (&'a ItemKey, Rect)>) {
+        for (key, rect) in rects {
+            let Some(e) = items.iter().find(|e| e.id == key.0 && e.kind == key.1).filter(|e| e.rect != rect) else { continue };
+            let node = &self.levels[e.level].nodes[e.index];
+            DeskItem::edit(&mut node.shared_state().lock().desk, |d| e.kind.put(d, Some(geometry::desk_rect(e.page, rect))));
+        }
+    }
+
+    /// Take every selected item off the Desk (the nodes stay in the patch).
+    pub(super) fn remove_selected_from_desk(&mut self) {
+        for (id, kind) in std::mem::take(&mut self.desk_ui.selected) {
+            self.remove_from_desk(id, kind);
+        }
+    }
+
+    /// Esc, Ctrl+A, Delete and the arrows on an unlocked Desk. What a learn,
+    /// Map mode, an LED's popover or a text field are doing comes first.
+    /// Keys a mapping owns never get here (the app holds them back).
+    fn desk_keys(&mut self, ctx: &egui::Context, items: &[DeskEntry]) {
+        if self.desk.locked
+            || self.desk_keys_blocked
+            || ctx.wants_keyboard_input()
+            || self.desk_ui.renaming.is_some()
+            || self.desk_ui.confirm_delete.is_some()
+        {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            self.desk_ui.selected = items.iter().map(|e| (e.id, e.kind.clone())).collect();
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if self.desk_ui.menu.is_some() {
+                self.desk_ui.menu = None;
+            } else if !crate::widgets::mapping_led::map_mode(ctx)
+                && crate::widgets::mapping_ui::learning(ctx).is_none()
+                && !crate::widgets::mapping_led::popover_open(ctx)
+            {
+                self.desk_ui.selected.clear();
+            }
+        }
+        if self.desk_ui.selected.is_empty() || self.desk_ui.drag.is_some() {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) | i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
+            self.remove_selected_from_desk();
+            return;
+        }
+        let step = geometry::GRID;
+        let nudge = ctx.input_mut(|i| {
+            [(egui::Key::ArrowLeft, Vec2::new(-step, 0.0)), (egui::Key::ArrowRight, Vec2::new(step, 0.0)), (egui::Key::ArrowUp, Vec2::new(0.0, -step)), (egui::Key::ArrowDown, Vec2::new(0.0, step))]
+                .into_iter()
+                .filter(|(key, _)| i.consume_key(egui::Modifiers::NONE, *key))
+                .fold(Vec2::ZERO, |sum, (_, d)| sum + d)
+        });
+        if nudge != Vec2::ZERO {
+            let chosen: Vec<&DeskEntry> = items.iter().filter(|e| self.desk_ui.selected.contains(&(e.id, e.kind.clone()))).collect();
+            let starts: Vec<Rect> = chosen.iter().map(|e| e.rect).collect();
+            let moved = geometry::moved_group(&starts, 0, nudge);
+            let keys: Vec<ItemKey> = chosen.iter().map(|e| (e.id, e.kind.clone())).collect();
+            self.write_desk_rects(items, keys.iter().zip(moved));
+        }
+    }
+
+    /// The inspector shows the canvas selection, so the nodes of the selected
+    /// items on the level that is open become it. Items on other levels have
+    /// no widget to show there and are left out.
+    fn sync_inspector_selection(&mut self, items: &[DeskEntry]) {
+        if self.desk_ui.synced == self.desk_ui.selected {
+            return;
+        }
+        self.desk_ui.synced = self.desk_ui.selected.clone();
+        let mut nodes: Vec<usize> = items
+            .iter()
+            .filter(|e| e.level == self.active_level && self.desk_ui.selected.contains(&(e.id, e.kind.clone())))
+            .map(|e| e.index)
+            .collect();
+        nodes.sort_unstable();
+        nodes.dedup();
+        self.selected_nodes = nodes;
+        self.selected_frames.clear();
+        self.selected_connections.clear();
+    }
+
 
     /// The tab bar: the pages, and (unless the Desk is locked) adding,
     /// renaming, reordering and deleting them.
@@ -284,6 +489,8 @@ impl NodeGraph {
             self.desk_ui.renaming = None;
             self.desk_ui.menu = None;
             self.desk_ui.drag = None;
+            self.desk_ui.selected.clear();
+            self.desk_ui.lasso = None;
             self.desk_ui.confirm_delete = None;
         }
         if fullscreen {
@@ -383,6 +590,9 @@ impl NodeGraph {
         let mut remove = false;
         let mut fit = false;
         let mut learn_chosen = false;
+        // On an item of a selection the menu is for all of them, which only
+        // the entries that make sense for many offer.
+        let many = self.desk_ui.selected.len() > 1 && self.desk_ui.selected.contains(&(id, kind.clone()));
         // Learn mapping: for the whole node, or for the one setting a pinned
         // item shows. A snapshot row is not something to map.
         let learnable = match &kind {
@@ -396,16 +606,17 @@ impl NodeGraph {
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.set_min_width(140.0);
-                    if ui.button("Show in patch").on_hover_text("Open the level the node is on and select it").clicked() {
+                    if !many && ui.button("Show in patch").on_hover_text("Open the level the node is on and select it").clicked() {
                         show_in_patch = true;
                     }
-                    if let Some((shared, title, scope)) = &learnable {
+                    if let Some((shared, title, scope)) = learnable.as_ref().filter(|_| !many) {
                         learn_chosen |= crate::widgets::mapping_ui::learn_entries(ui, shared, title, *scope);
                     }
                     if ui.button("Fit to content").on_hover_text("Set the item back to the size of what it shows").clicked() {
                         fit = true;
                     }
-                    if ui.button("Remove from Desk").clicked() {
+                    let remove_label = if many { format!("Remove {} from Desk", self.desk_ui.selected.len()) } else { "Remove from Desk".to_string() };
+                    if ui.button(remove_label).clicked() {
                         remove = true;
                     }
                 });
@@ -419,10 +630,20 @@ impl NodeGraph {
             }
         } else if fit {
             self.desk_ui.menu = None;
-            self.fit_desk_item(id, kind);
+            if many {
+                for (id, kind) in self.desk_ui.selected.clone() {
+                    self.fit_desk_item(id, kind);
+                }
+            } else {
+                self.fit_desk_item(id, kind);
+            }
         } else if remove {
             self.desk_ui.menu = None;
-            self.remove_from_desk(id, kind);
+            if many {
+                self.remove_selected_from_desk();
+            } else {
+                self.remove_from_desk(id, kind);
+            }
         } else if !just_opened
             && ui.input(|i| i.pointer.any_pressed())
             && let Some(p) = ui.input(|i| i.pointer.interact_pos())

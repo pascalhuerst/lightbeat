@@ -670,16 +670,17 @@ mod tests {
         ctx: egui::Context,
         time: f64,
         at: Pos2,
+        modifiers: egui::Modifiers,
     }
 
     impl Pointer {
         fn new() -> Self {
-            Pointer { ctx: egui::Context::default(), time: 0.0, at: Pos2::new(1.0, 1.0) }
+            Pointer { ctx: egui::Context::default(), time: 0.0, at: Pos2::new(1.0, 1.0), modifiers: egui::Modifiers::NONE }
         }
 
         fn frame(&mut self, g: &mut NodeGraph, events: Vec<egui::Event>) {
             self.time += 0.05;
-            let input = egui::RawInput { time: Some(self.time), events, ..Default::default() };
+            let input = egui::RawInput { time: Some(self.time), events, modifiers: self.modifiers, ..Default::default() };
             let _ = self.ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     g.show_desk(ui);
@@ -693,7 +694,7 @@ mod tests {
         }
 
         fn button(&mut self, g: &mut NodeGraph, button: egui::PointerButton, pressed: bool) {
-            let event = egui::Event::PointerButton { pos: self.at, button, pressed, modifiers: egui::Modifiers::NONE };
+            let event = egui::Event::PointerButton { pos: self.at, button, pressed, modifiers: self.modifiers };
             self.frame(g, vec![event]);
         }
 
@@ -912,5 +913,237 @@ mod tests {
         let doc: DeskDoc = serde_json::from_str(r#"{"pages": [{"id": 3, "name": "A"}]}"#).unwrap();
         assert_eq!(doc.pages, vec![DeskPage { id: 3, name: "A".into() }]);
         assert!(!doc.locked);
+    }
+
+    // ---- selection ----
+
+    fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
+    }
+
+    fn key(id: u64) -> (NodeId, DeskKind) {
+        (NodeId(id), DeskKind::Node)
+    }
+
+    fn selected(g: &NodeGraph) -> Vec<u64> {
+        let mut ids: Vec<u64> = g.desk_ui.selected.iter().map(|k| k.0.0).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    fn shown_item(g: &NodeGraph, id: u64) -> (Rect, Rect) {
+        let (_, _, strip, item) = *g.desk_ui.shown.iter().find(|(i, kind, _, _)| *i == NodeId(id) && *kind == DeskKind::Node).expect("drawn");
+        (strip, item)
+    }
+
+    fn rect_of_node(g: &NodeGraph, id: u64) -> Rect {
+        let node = g.levels.iter().flat_map(|l| l.nodes.iter()).find(|n| n.node_id() == NodeId(id)).unwrap();
+        crate::widgets::nodes::desk::rect_of(&node.shared_state().lock().desk.clone().unwrap().node.unwrap())
+    }
+
+    /// Nodes 1 (root) and 3 (inside the subgraph) side by side on page 7, the
+    /// Desk unlocked and drawn.
+    fn two_items() -> (NodeGraph, Pointer) {
+        let mut g = loaded();
+        let inner = inner_level(&g);
+        let node = g.levels[inner].nodes.iter().find(|n| n.node_id() == NodeId(3)).unwrap();
+        DeskItem::edit(&mut node.shared_state().lock().desk, |d| {
+            d.snapshots = None;
+            d.node = Some(DeskRect { page: 7, pos: [240.0, 40.0], size: [80.0, 40.0] });
+        });
+        g.desk_ui.page = Some(7);
+        g.desk.locked = false;
+        let mut p = Pointer::new();
+        p.frame(&mut g, vec![]);
+        p.frame(&mut g, vec![]);
+        (g, p)
+    }
+
+    fn click(p: &mut Pointer, g: &mut NodeGraph, at: Pos2) {
+        p.go(g, at);
+        p.button(g, egui::PointerButton::Primary, true);
+        p.button(g, egui::PointerButton::Primary, false);
+    }
+
+    fn click_strip(p: &mut Pointer, g: &mut NodeGraph, id: u64) {
+        let at = shown_item(g, id).0.center();
+        click(p, g, at);
+    }
+
+    fn drag_strip(p: &mut Pointer, g: &mut NodeGraph, id: u64, by: Vec2) {
+        let at = shown_item(g, id).0.center();
+        p.drag(g, at, by);
+    }
+
+    #[test]
+    fn a_click_on_an_item_selects_it_alone_and_the_inspector_follows() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        assert_eq!(selected(&g), vec![1]);
+        assert_eq!(g.selected_nodes, vec![0], "the node of the item is the inspector's");
+        click_strip(&mut p, &mut g, 3);
+        assert_eq!(selected(&g), vec![3], "a plain click replaces the selection");
+        assert!(g.selected_nodes.is_empty(), "node 3 is on another level, which the inspector cannot show");
+    }
+
+    #[test]
+    fn ctrl_click_toggles_and_a_click_on_empty_space_clears() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        p.modifiers = egui::Modifiers::COMMAND;
+        click_strip(&mut p, &mut g, 3);
+        assert_eq!(selected(&g), vec![1, 3]);
+        click_strip(&mut p, &mut g, 1);
+        assert_eq!(selected(&g), vec![3], "Ctrl on a selected item takes it out");
+        p.modifiers = egui::Modifiers::NONE;
+        let empty = shown_item(&g, 3).1.max + Vec2::new(200.0, 200.0);
+        click(&mut p, &mut g, empty);
+        assert!(selected(&g).is_empty());
+    }
+
+    #[test]
+    fn a_selected_item_keeps_its_frame_when_the_pointer_leaves() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        p.go(&mut g, Pos2::new(900.0, 700.0));
+        assert!(g.desk_ui.selected.contains(&key(1)));
+    }
+
+    #[test]
+    fn a_lasso_from_empty_space_selects_what_it_touches() {
+        let (mut g, mut p) = two_items();
+        let (_, a) = shown_item(&g, 1);
+        let (_, b) = shown_item(&g, 3);
+        p.drag(&mut g, a.min - Vec2::new(10.0, 10.0), Vec2::new(a.width() + 30.0, a.height() + 30.0));
+        assert_eq!(selected(&g), vec![1], "the band reaches item 1 and stops short of item 3");
+        // Ctrl adds the next band to what is selected.
+        p.modifiers = egui::Modifiers::COMMAND;
+        p.drag(&mut g, b.max + Vec2::new(10.0, 10.0), -Vec2::new(b.width() + 30.0, b.height() + 30.0));
+        assert_eq!(selected(&g), vec![1, 3]);
+        p.modifiers = egui::Modifiers::NONE;
+        p.drag(&mut g, b.max + Vec2::new(10.0, 10.0), -Vec2::new(b.width() + 30.0, b.height() + 30.0));
+        assert_eq!(selected(&g), vec![3], "without Ctrl the band replaces the selection");
+        assert!(g.desk_ui.lasso.is_none(), "the band ends with the drag");
+    }
+
+    #[test]
+    fn dragging_a_selected_item_moves_the_whole_selection_together() {
+        let (mut g, mut p) = two_items();
+        let (a, b) = (shown_item(&g, 1), shown_item(&g, 3));
+        p.drag(&mut g, a.0.min - Vec2::new(10.0, 10.0), b.1.max - a.0.min + Vec2::new(30.0, 30.0));
+        assert_eq!(selected(&g), vec![1, 3]);
+        let (before_a, before_b) = (rect_of_node(&g, 1), rect_of_node(&g, 3));
+        p.drag(&mut g, a.0.center(), Vec2::new(47.0, 33.0));
+        assert_eq!(rect_of_node(&g, 1).min, before_a.min + Vec2::new(40.0, 40.0));
+        assert_eq!(rect_of_node(&g, 3).min, before_b.min + Vec2::new(40.0, 40.0), "the other one keeps its place relative to it");
+        assert_eq!(selected(&g), vec![1, 3], "moving does not change the selection");
+    }
+
+    #[test]
+    fn a_selection_stops_at_the_page_edge_as_a_whole() {
+        let (mut g, mut p) = two_items();
+        let (a, b) = (shown_item(&g, 1), shown_item(&g, 3));
+        p.drag(&mut g, a.0.min - Vec2::new(10.0, 10.0), b.1.max - a.0.min + Vec2::new(30.0, 30.0));
+        let gap = rect_of_node(&g, 3).min - rect_of_node(&g, 1).min;
+        drag_strip(&mut p, &mut g, 3, Vec2::new(-900.0, -900.0));
+        assert_eq!(rect_of_node(&g, 1).min.x, 0.0);
+        assert_eq!(rect_of_node(&g, 3).min - rect_of_node(&g, 1).min, gap, "the arrangement survives");
+    }
+
+    #[test]
+    fn dragging_an_unselected_item_selects_just_it_and_moves_just_it() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        let before = rect_of_node(&g, 1);
+        drag_strip(&mut p, &mut g, 3, Vec2::new(0.0, 60.0));
+        assert_eq!(selected(&g), vec![3]);
+        assert_eq!(rect_of_node(&g, 1), before);
+        assert_eq!(rect_of_node(&g, 3).min.y, 100.0);
+    }
+
+    #[test]
+    fn a_locked_desk_selects_nothing_and_the_lock_drops_the_selection() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        assert_eq!(selected(&g), vec![1]);
+        g.desk.locked = true;
+        p.frame(&mut g, vec![]);
+        assert!(selected(&g).is_empty());
+        let (a, b) = (shown_item(&g, 1), shown_item(&g, 3));
+        click(&mut p, &mut g, a.0.center());
+        p.drag(&mut g, a.0.min - Vec2::new(10.0, 10.0), b.1.max - a.0.min + Vec2::new(30.0, 30.0));
+        p.frame(&mut g, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+        assert!(selected(&g).is_empty());
+        assert!(g.desk_ui.lasso.is_none());
+    }
+
+    #[test]
+    fn the_keys_select_all_nudge_remove_and_clear() {
+        let (mut g, mut p) = two_items();
+        let nodes_before = g.levels[inner_level(&g)].nodes.len();
+        p.frame(&mut g, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+        assert_eq!(selected(&g), vec![1, 3]);
+        let before = rect_of_node(&g, 1);
+        p.frame(&mut g, vec![key_event(egui::Key::ArrowRight, egui::Modifiers::NONE)]);
+        assert_eq!(rect_of_node(&g, 1).min, before.min + Vec2::new(20.0, 0.0));
+        assert_eq!(rect_of_node(&g, 3).min.x, 260.0);
+        p.frame(&mut g, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(selected(&g).is_empty());
+        click_strip(&mut p, &mut g, 3);
+        p.frame(&mut g, vec![key_event(egui::Key::Delete, egui::Modifiers::NONE)]);
+        assert!(desk_of(&g, inner_level(&g), 3).is_none(), "taken off the Desk");
+        assert_eq!(g.levels[inner_level(&g)].nodes.len(), nodes_before, "the node itself stays");
+        assert!(desk_of(&g, 0, 1).is_some());
+        assert!(selected(&g).is_empty());
+    }
+
+    #[test]
+    fn esc_leaves_the_selection_alone_while_map_mode_has_it() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        crate::widgets::mapping_led::publish(&p.ctx, crate::widgets::mapping_led::Global { map_mode: true, ..Default::default() });
+        p.frame(&mut g, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert_eq!(selected(&g), vec![1]);
+        crate::widgets::mapping_led::publish(&p.ctx, crate::widgets::mapping_led::Global::default());
+        p.frame(&mut g, vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(selected(&g).is_empty());
+    }
+
+    #[test]
+    fn a_press_on_a_led_neither_selects_nor_starts_a_lasso() {
+        use crate::engine::mappings::model::TargetKind;
+        use crate::engine::mappings::{Mapping, Source, Target};
+        let (mut g, mut p) = two_items();
+        let q = Source::Key { key: "Q".into(), shift: false };
+        g.levels[0].nodes[0].shared_state().lock().mappings.push(Mapping::new(1, q, Target::Setting { name: "Value".into() }, TargetKind::Float));
+        p.frame(&mut g, vec![]);
+        let led = crate::widgets::mapping_led::corner(shown_item(&g, 1).1, 0.0, false, 1.0);
+        click(&mut p, &mut g, led);
+        assert!(selected(&g).is_empty());
+        p.drag(&mut g, led, Vec2::new(60.0, 60.0));
+        assert!(selected(&g).is_empty());
+        assert!(g.desk_ui.lasso.is_none());
+    }
+
+    #[test]
+    fn the_menu_of_a_selected_item_is_for_the_whole_selection() {
+        let (mut g, mut p) = two_items();
+        p.frame(&mut g, vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+        let at = shown_item(&g, 1).1.center();
+        p.right_click(&mut g, at);
+        assert_eq!(selected(&g), vec![1, 3], "a right click inside the selection keeps it");
+        assert!(g.desk_ui.menu.is_some());
+        g.remove_selected_from_desk();
+        assert!(collect_desk(&g.levels, &g.reachable_levels(), g.desk()).is_empty());
+        assert!(g.desk_ui.selected.is_empty());
+    }
+
+    #[test]
+    fn switching_pages_drops_the_selection() {
+        let (mut g, mut p) = two_items();
+        click_strip(&mut p, &mut g, 1);
+        g.desk_ui.page = Some(8);
+        p.frame(&mut g, vec![]);
+        assert!(selected(&g).is_empty());
     }
 }
