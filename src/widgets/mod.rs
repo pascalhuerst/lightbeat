@@ -6,6 +6,7 @@ pub mod color_palette_list;
 pub mod dmx_monitor;
 pub mod identify;
 pub mod fader;
+pub mod flash;
 pub mod group_context;
 pub mod fixture_list;
 pub mod gradient_editor;

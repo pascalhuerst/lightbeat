@@ -118,6 +118,9 @@ An effect is a small node that draws a picture of light: a fill, a bar, a wave, 
 ## Stacks inside stacks
 A stack can be sent to another stack with "Send to" in its inspector. It then appears in that stack's list like an effect, with its own blend, opacity, mute and solo. Only root stacks write to fixtures. Two roots on one group is allowed but you are warned, since they would fight over it.
 
+## The picture
+A stack shows the image it makes, laid out like your group. A handle under it splits the node between the picture and the layer list: drag it, or double-click to reset. On the Desk the picture comes first and the list is hidden until you pull it up.
+
 ## Layers and scenes
 A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
 
@@ -353,6 +356,8 @@ Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does 
 - The pin next to a setting in the inspector puts that single setting on the Desk as a control.
 - The snapshots of a node can be shown as a row of buttons.
 - Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk, and for Learn mapping, which makes a key, a controller or a DMX channel play it. A mapped item has a small LED in its corner; see Mappings.
+
+- An Effect Stack on the Desk is mainly its picture, and it grows with the item. Drag the grip at the item's bottom edge up to show the layer list under it, double-click the grip to hide it again.
 
 ## Pages
 The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.

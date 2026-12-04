@@ -9,6 +9,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::{mapping_led, setup_ui};
 use crate::widgets::fader::highlight_alpha;
+use crate::widgets::flash::{lit, lit_text, Flash};
 use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
@@ -29,6 +30,7 @@ pub struct ButtonGroupWidget {
     reset_mode: MouseOverrideMode,
     click_ids: BTreeMap<(usize, usize), u64>,
     last_click_time: Vec<Option<f64>>,
+    flashes: Vec<Flash>,
 }
 
 impl ButtonGroupWidget {
@@ -47,6 +49,7 @@ impl ButtonGroupWidget {
             reset_mode: MouseOverrideMode::ClearOnReset,
             click_ids: BTreeMap::new(),
             last_click_time: vec![None; n],
+            flashes: vec![Flash::default(); n],
         }
     }
 
@@ -87,6 +90,7 @@ impl ButtonGroupWidget {
         self.input_values.resize(n, 0.0);
         self.override_active.resize(n, false);
         self.last_click_time.resize(n, None);
+        self.flashes.resize(n, Flash::default());
     }
 }
 
@@ -152,7 +156,7 @@ impl NodeWidget for ButtonGroupWidget {
         // Sync from engine display.
         let snapshot: Option<(
             String, usize, usize, ButtonMode, Vec<bool>, Vec<f32>, Vec<bool>,
-            bool, bool, MouseOverrideMode,
+            bool, bool, MouseOverrideMode, Vec<u64>,
         )> = {
             let shared = self.shared.lock();
             shared.display.as_ref()
@@ -161,10 +165,10 @@ impl NodeWidget for ButtonGroupWidget {
                     d.name.clone(),
                     d.rows, d.cols, d.mode, d.states.clone(),
                     d.input_values.clone(), d.override_active.clone(),
-                    d.inputs_enabled, d.override_enabled, d.reset_mode,
+                    d.inputs_enabled, d.override_enabled, d.reset_mode, d.fires.clone(),
                 ))
         };
-        if let Some((name, rows, cols, mode, states, ins, ovs, ie, oe, rm)) = snapshot {
+        if let Some((name, rows, cols, mode, states, ins, ovs, ie, oe, rm, fires)) = snapshot {
             let resized = rows != self.rows || cols != self.cols;
             self.name = name;
             self.rows = rows;
@@ -177,6 +181,10 @@ impl NodeWidget for ButtonGroupWidget {
             self.override_enabled = oe;
             self.reset_mode = rm;
             if resized { self.resize(); }
+            let seen = ui.ctx().input(|i| i.time);
+            for (flash, &n) in self.flashes.iter_mut().zip(&fires) {
+                flash.observe(n, seen);
+            }
         }
 
         let avail = ui.available_size();
@@ -210,16 +218,19 @@ impl NodeWidget for ButtonGroupWidget {
                 let sense = if interactive { egui::Sense::click() } else { egui::Sense::hover() };
                 let resp = ui.interact(inner, id, sense);
 
-                let pressed = matches!(self.mode, ButtonMode::Toggle)
-                    && self.states.get(idx).copied().unwrap_or(false);
-                let fill = if pressed {
-                    theme::SEM_PRIMARY
-                } else if resp.hovered() {
-                    theme::STROKE
-                } else {
-                    theme::OFF_GREY
+                let held = interactive && resp.is_pointer_button_down_on();
+                let flash = &mut self.flashes[idx];
+                flash.set_held(held);
+                // A trigger cell is lit by its flash, a toggle cell by its
+                // state (half way while pressed, until the state has flipped).
+                let level = match self.mode {
+                    ButtonMode::Trigger => flash.level(now),
+                    ButtonMode::Toggle if self.states.get(idx).copied().unwrap_or(false) => 1.0,
+                    ButtonMode::Toggle => if held { 0.5 } else { 0.0 },
                 };
-                let text_color = if pressed { theme::ON_LIGHT } else { theme::TEXT_BRIGHT };
+                let idle = if resp.hovered() { theme::STROKE } else { theme::OFF_GREY };
+                let fill = lit(idle, level);
+                let text_color = lit_text(theme::TEXT_BRIGHT, level);
 
                 let painter = ui.painter_at(inner);
                 painter.rect_filled(inner, 3.0 * zoom, fill);
@@ -260,6 +271,9 @@ impl NodeWidget for ButtonGroupWidget {
                 }
 
                 if interactive {
+                    if resp.clicked() || resp.double_clicked() {
+                        flash.click(now);
+                    }
                     if resp.double_clicked() {
                         if let Some(slot) = self.last_click_time.get_mut(idx) { *slot = Some(now); }
                         if self.mode == ButtonMode::Toggle && self.inputs_enabled && self.override_enabled {
@@ -283,6 +297,9 @@ impl NodeWidget for ButtonGroupWidget {
             }
         }
 
+        for flash in &self.flashes {
+            flash.keep_alive(ui, now);
+        }
         if overrides_changed {
             self.push_config(Some(&new_overrides));
         } else if clicks_changed {

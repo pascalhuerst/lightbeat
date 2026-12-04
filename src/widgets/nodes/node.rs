@@ -353,6 +353,11 @@ pub trait NodeWidget: Any {
     /// single settings of any node can still be pinned.
     fn shows_on_surfaces(&self) -> bool { false }
 
+    /// Told by a front-panel cell or a Desk item, around `show_content`, that
+    /// the widget is drawn there and not on the canvas. For the few that want
+    /// another picture on a surface than on the canvas.
+    fn set_surface(&mut self, _on: bool) {}
+
     /// The size of the node's content with no ports and no canvas chrome
     /// around it: what a front-panel cell or a Desk item gets when it is first
     /// made, in unzoomed pixels. By default the room the widget asks for

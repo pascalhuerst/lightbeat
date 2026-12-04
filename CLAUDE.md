@@ -355,6 +355,20 @@ import; the project only when saved.
   (`effects/direction.rs`: Right, Left, Outward, Inward, Down, Up). Still 2D; 3D is not planned.
 - The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
   this stack marked, since the sending is by name and not visible as wires.
+- **The stack node is its picture plus a list, with a splitter.** The body is cut
+  by hand (`split_layout` in `effect_stack.rs`): picture, a thin handle, list.
+  The user pulls the handle; the height of the *list* is what is stored
+  (`StackConfig::list_height` on the canvas, `surface_list_height` in a Desk
+  item or front-panel cell, unzoomed px, `None` = default), so the picture takes
+  all the rest and grows when the node does, its rows sharing the height 3:1
+  with their gaps. Defaults: canvas = list at its natural height, surface = no
+  list (the picture is the point; a grip at the bottom edge shows the handle).
+  Two values because one would make the views fight. A list given less than one
+  row is not drawn; double-click on the handle resets. The widget knows it is on
+  a surface through `NodeWidget::set_surface`, called by `draw_cell` around
+  `show_content`. Both keys are plain config with a serde default, so old files
+  need no `src/migrate/` step (only changed port or param order, names and
+  types do).
 
 ### Subgraph (`engine/nodes/meta/subgraph.rs`)
 - Acts like a "module" with its own inner graph and configurable input/output
@@ -1383,6 +1397,12 @@ declarations named below.
   struct each. A setting ("Operation", "Output type", "Style") turns one into its sibling in
   place; the widget follows the mirrored param in `NodeWidget::follow_params`,
   so `type_name()` and the saved name are the sibling's.
+- **Triggers flash.** A trigger pulse is a tick long and the mirror is read every
+  16th, so a control cannot be lit from the output. Button and Button Group
+  count their fires in the engine (`fires` in the display: mouse, a mapped
+  press and an input edge alike) and the widget runs a `widgets/flash.rs`
+  `Flash` from that counter (lit at once, 180 ms ease-out, repaints only while
+  fading); a held press is drawn lit. Use it for any new clickable trigger.
 - **Button and Fader settings are params** (mode, orientation, input, mouse
   override, bipolar), so they promote, snapshot and reset like any other.
 - **`cleanup_stale_connections`** runs every frame and now drops

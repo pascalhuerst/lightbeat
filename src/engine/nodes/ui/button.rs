@@ -39,6 +39,10 @@ pub struct ButtonDisplay {
     pub override_enabled: bool,
     pub override_active: bool,
     pub reset_mode: MouseOverrideMode,
+    /// How often a trigger has fired, whoever fired it. The pulse itself is
+    /// a tick long and the mirror is read far less often, so the widget makes
+    /// its flash from this moving.
+    pub fires: u64,
 }
 
 pub struct ButtonProcessNode {
@@ -55,6 +59,8 @@ pub struct ButtonProcessNode {
     trigger_pending: bool,
     /// Current Logic output (1.0 high, 0.0 low).
     output: f32,
+    /// Trigger fires so far (not saved; the widget only watches it move).
+    fires: u64,
     /// Whether the press of a hand control is down, so only its edge clicks.
     hand_down: bool,
 
@@ -88,6 +94,7 @@ impl ButtonProcessNode {
             last_click_id: 0,
             trigger_pending: false,
             output: 0.0,
+            fires: 0,
             hand_down: false,
             input_value: 0.0,
             prev_input_value: 0.0,
@@ -185,6 +192,7 @@ impl ProcessNode for ButtonProcessNode {
                     fire = true;
                 }
                 self.output = if fire { 1.0 } else { 0.0 };
+                self.fires += u64::from(fire);
                 self.trigger_pending = false;
             }
             ButtonMode::Toggle => {
@@ -309,6 +317,7 @@ impl ProcessNode for ButtonProcessNode {
             override_enabled: self.override_enabled,
             override_active: self.override_state.is_some(),
             reset_mode: self.reset_mode,
+            fires: self.fires,
         }));
     }
 }
@@ -362,6 +371,39 @@ mod tests {
         b.set_hand_control(0, 1.0);
         b.process();
         assert_eq!(b.read_output(0), 0.0);
+    }
+
+    #[test]
+    fn the_fire_counter_moves_once_per_fire_whoever_fires() {
+        let mut b = ButtonProcessNode::new(NodeId(1));
+        b.process();
+        assert_eq!(b.fires, 0);
+        // The mouse: the config's click id changes.
+        b.load_data(&serde_json::json!({ "click_id": 1 }));
+        b.process();
+        b.process();
+        assert_eq!(b.fires, 1, "a pulse is one tick");
+        // A mapped press.
+        b.set_hand_control(0, 1.0);
+        b.set_hand_control(0, 1.0);
+        b.process();
+        b.set_hand_control(0, 0.0);
+        b.process();
+        assert_eq!(b.fires, 2);
+        // The input's rising edge.
+        b.set_param(1, ParamValue::Bool(true));
+        b.write_input(0, 1.0);
+        b.process();
+        b.process();
+        assert_eq!(b.fires, 3);
+        b.write_input(0, 0.0);
+        b.process();
+        assert_eq!(b.fires, 3, "falling edge does not fire");
+        // A toggle does not count.
+        b.set_param(0, ParamValue::Choice(1));
+        b.set_hand_control(0, 1.0);
+        b.process();
+        assert_eq!(b.fires, 3);
     }
 
     #[test]

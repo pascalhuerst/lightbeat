@@ -8,7 +8,7 @@
 //! A stack that is sent nowhere is a root and writes to its groups.
 
 
-use egui::{self, Color32, Sense, Ui, Vec2};
+use egui::{self, Color32, Rect, Sense, Ui, Vec2};
 
 use crate::color::BlendMode;
 use crate::engine::effects::Geometry;
@@ -55,6 +55,52 @@ struct StackDisplaySnapshot {
     scenes: Option<(Vec<(u64, f32)>, usize)>,
 }
 
+/// A row of the layer list and of the header, unzoomed.
+const LINE: f32 = 24.0;
+/// The splitter between the picture and the list, unzoomed.
+const HANDLE_H: f32 = 6.0;
+
+/// The least the picture is given, unzoomed: its rows at the old fixed size
+/// (nothing when there is no picture to show on the canvas), and on a surface
+/// never less than a strip to see.
+fn picture_min(empty: bool, rows: usize, on_surface: bool) -> f32 {
+    let rows_h = if empty { 0.0 } else { rows as f32 * 8.0 + 8.0 };
+    if on_surface { rows_h.max(24.0) } else { rows_h }
+}
+
+/// The most the list can be given when the picture keeps `min_preview`.
+fn max_list(total: f32, min_preview: f32, handle_h: f32) -> f32 {
+    (total - handle_h - min_preview).max(0.0)
+}
+
+/// How the room of a stack's body is cut.
+#[derive(Debug, PartialEq)]
+struct SplitLayout {
+    preview: Rect,
+    /// The strip to grab. With no list it lies over the bottom of the
+    /// picture, so that the picture can have all the room.
+    handle: Option<Rect>,
+    list: Option<Rect>,
+}
+
+/// The picture on top, then the handle, then the list, in `area`. `want_list`
+/// is the height asked for; it is cut to what leaves the picture its minimum,
+/// and a list that gets less than one `row` is not drawn at all. All in the
+/// same (zoomed) pixels. A `handle_h` of 0 means no splitter.
+fn split_layout(area: Rect, want_list: f32, min_preview: f32, row: f32, handle_h: f32) -> SplitLayout {
+    let list_h = want_list.min(max_list(area.height(), min_preview, handle_h));
+    if list_h < row || list_h <= 0.0 {
+        let handle = (handle_h > 0.0 && area.height() > 2.0 * handle_h)
+            .then(|| Rect::from_min_max(egui::pos2(area.min.x, area.max.y - handle_h), area.max));
+        return SplitLayout { preview: area, handle, list: None };
+    }
+    let list = Rect::from_min_max(egui::pos2(area.min.x, area.max.y - list_h), area.max);
+    let handle_bottom = list.min.y;
+    let handle = (handle_h > 0.0).then(|| Rect::from_min_max(egui::pos2(area.min.x, handle_bottom - handle_h), egui::pos2(area.max.x, handle_bottom)));
+    let preview = Rect::from_min_max(area.min, egui::pos2(area.max.x, handle_bottom - handle_h));
+    SplitLayout { preview, handle, list: Some(list) }
+}
+
 pub struct EffectStackWidget {
     id: NodeId,
     shared: SharedState,
@@ -70,6 +116,8 @@ pub struct EffectStackWidget {
     /// Set when the user renames the stack, for the graph to retarget effects.
     renamed_from: Option<String>,
     links: LinkJump,
+    /// Drawn in a Desk item or a front-panel cell (`NodeWidget::set_surface`).
+    on_surface: bool,
 }
 
 impl EffectStackWidget {
@@ -86,6 +134,7 @@ impl EffectStackWidget {
             selected: None,
             renamed_from: None,
             links: LinkJump::default(),
+            on_surface: false,
         }
     }
 
@@ -187,16 +236,16 @@ impl EffectStackWidget {
 
     /// The stack's picture, laid out like the group: one line per row, each
     /// strip placed on the group's axis so a strip that starts at the centre
-    /// grows outwards from there.
-    fn draw_preview(ui: &mut Ui, preview: &[PreviewStrip], rows: usize, zoom: f32) {
-        let row_h = 6.0 * zoom;
-        let gap = 2.0 * zoom;
-        let size = Vec2::new(ui.available_width(), rows as f32 * (row_h + gap) + gap);
-        let (resp, painter) = ui.allocate_painter(size, Sense::hover());
-        painter.rect_filled(resp.rect, 2.0 * zoom, theme::BG_DEEP);
-        let inner = resp.rect.shrink2(Vec2::new(gap, 0.0));
+    /// grows outwards from there. The rows share the height of `rect` in the
+    /// proportion 3 (a row) to 1 (the gap), so the picture fills what it gets.
+    fn draw_preview(ui: &Ui, rect: Rect, preview: &[PreviewStrip], rows: usize, zoom: f32) {
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 2.0 * zoom, theme::BG_DEEP);
+        let unit = rect.height() / (rows.max(1) as f32 * 4.0 + 1.0);
+        let (row_h, gap) = (3.0 * unit, unit);
+        let inner = rect.shrink2(Vec2::new(2.0 * zoom, 0.0));
         for strip in preview {
-            let y = resp.rect.min.y + gap + strip.row as f32 * (row_h + gap);
+            let y = rect.min.y + gap + strip.row as f32 * (row_h + gap);
             let n = strip.colors.len() as f32;
             let at = |f: f32| inner.min.x + (strip.start + (strip.end - strip.start) * f) * inner.width();
             for (i, c) in strip.colors.iter().enumerate() {
@@ -205,12 +254,17 @@ impl EffectStackWidget {
                 // A fixture is a single cell with no span; keep it visible.
                 let hi = hi.max(lo + 4.0 * zoom);
                 painter.rect_filled(
-                    egui::Rect::from_min_max(egui::pos2(lo, y), egui::pos2(hi + 0.5, y + row_h)),
+                    Rect::from_min_max(egui::pos2(lo, y), egui::pos2(hi + 0.5, y + row_h)),
                     0.0,
                     Color32::from_rgb(c[0], c[1], c[2]),
                 );
             }
         }
+    }
+
+    /// Whether the picture is empty and how many rows it has.
+    fn picture_rows(&self) -> (bool, usize) {
+        self.display().map(|d| (d.preview.is_empty(), d.rows)).unwrap_or((true, 0))
     }
 
     fn display(&self) -> Option<StackDisplaySnapshot> {
@@ -251,15 +305,28 @@ impl NodeWidget for EffectStackWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> { vec![] }
 
     fn min_width(&self) -> f32 { 200.0 }
-    /// The header, the picture and one row per layer: the list grows with the
-    /// layers, so the node has to.
+    /// The header, the picture and the list as the user gave it room: with
+    /// the list at its natural height that is one row per layer, so the node
+    /// grows with them; pulled down to nothing it is the picture alone.
     fn min_content_height(&self) -> f32 {
-        const LINE: f32 = 24.0;
-        let rows = self.display().map(|d| if d.preview.is_empty() { 0 } else { d.rows }).unwrap_or(0);
-        let picture = if rows > 0 { rows as f32 * 8.0 + 8.0 } else { 0.0 };
-        let list = if self.config.folded { LINE } else { self.config.layers.len().max(1) as f32 * LINE };
+        let (empty, rows) = self.picture_rows();
+        let picture = picture_min(empty, rows, false);
+        let list = if self.config.folded {
+            LINE
+        } else {
+            let want = self.config.list_height.unwrap_or_else(|| self.config.layers.len().max(1) as f32 * LINE);
+            if want < LINE { 0.0 } else { want + HANDLE_H }
+        };
         let warning = if self.conflicts.is_empty() { 0.0 } else { LINE };
         LINE + warning + picture + list
+    }
+    /// A wide cell with room for the picture's rows and the splitter; the
+    /// list is not part of it, since on a surface it starts hidden.
+    fn surface_size(&self) -> Vec2 {
+        let (empty, rows) = self.picture_rows();
+        let l = self.layout();
+        let picture = picture_min(empty, rows, true) + HANDLE_H;
+        Vec2::new(240.0 + l.gutter_left + l.gutter_right, l.title_h + picture.max(56.0) + l.bottom_pad)
     }
     fn resizable(&self) -> bool { true }
 
@@ -316,54 +383,118 @@ impl NodeWidget for EffectStackWidget {
         }
     }
 
+    fn set_surface(&mut self, on: bool) { self.on_surface = on; }
+
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let detail = Detail::of(zoom);
         let StackDisplaySnapshot { pixels, preview, rows, levels, scenes } =
             self.display().unwrap_or(StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None });
         let scenes_mode = self.config.mode == StackMode::Scenes;
+        let on_surface = self.on_surface;
         let mut changed = false;
 
         // Far away only the picture is left: the header, the warnings and the
-        // layer list are text and small buttons.
-        let headed = detail >= Detail::Reduced;
-        ui.horizontal(|ui| {
-            if !headed {
-                return;
+        // layer list are text and small buttons. On a surface the picture is
+        // the point and the cell's own title says whose it is.
+        let headed = detail >= Detail::Reduced && !on_surface;
+        if headed {
+            ui.horizontal(|ui| {
+                let icon = if self.config.folded { egui_phosphor::regular::CARET_RIGHT } else { egui_phosphor::regular::CARET_DOWN };
+                if ui.small_button(icon).on_hover_text("Fold or unfold the layer list").clicked() {
+                    self.config.folded = !self.config.folded;
+                    changed = true;
+                }
+                if self.is_root() {
+                    if self.config.group_ids.is_empty() {
+                        ui.colored_label(theme::SEM_WARNING, "no group");
+                    } else {
+                        ui.colored_label(theme::TEXT_DIM, format!("{}  ·  {} px", self.config.group_names.join(", "), pixels));
+                    }
+                } else if self.names.lock().names.contains(&self.config.parent) {
+                    ui.colored_label(theme::TEXT_DIM, format!("{} {}", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
+                } else {
+                    ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.config.parent));
+                }
+            });
+            if !self.conflicts.is_empty() {
+                ui.colored_label(
+                    theme::SEM_DANGER,
+                    format!("{} also writes to this group", self.conflicts.join(", ")),
+                );
             }
-            let icon = if self.config.folded { egui_phosphor::regular::CARET_RIGHT } else { egui_phosphor::regular::CARET_DOWN };
-            if ui.small_button(icon).on_hover_text("Fold or unfold the layer list").clicked() {
-                self.config.folded = !self.config.folded;
+        }
+
+        // The rest of the node is cut by hand between the picture, the
+        // splitter and the list, not left to the spacing between widgets.
+        let area = ui.available_rect_before_wrap();
+        if area.width() <= 0.0 || area.height() <= 0.0 {
+            if changed { self.push_config(); }
+            return;
+        }
+        let listed = detail == Detail::Full;
+        let folded = self.config.folded && !on_surface;
+        let min_preview = picture_min(preview.is_empty(), rows, on_surface);
+        let want_list = if !listed {
+            0.0
+        } else if folded {
+            LINE
+        } else if on_surface {
+            self.config.surface_list_height.unwrap_or(0.0)
+        } else {
+            self.config.list_height.unwrap_or_else(|| self.config.layers.len().max(1) as f32 * LINE)
+        };
+        let handle_h = if listed && !folded { HANDLE_H * zoom } else { 0.0 };
+        let cut = split_layout(area, want_list * zoom, min_preview * zoom, LINE * zoom, handle_h);
+
+        if !preview.is_empty() || on_surface {
+            Self::draw_preview(ui, cut.preview, &preview, rows, zoom);
+        }
+
+        if let Some(handle) = cut.handle {
+            let id = ui.id().with(("stack_split", self.id.0, on_surface));
+            let resp = ui.interact(handle.expand2(Vec2::new(0.0, 2.0 * zoom)), id, Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeVertical)
+                .on_hover_text("Drag to give the picture or the list more room. Double-click to reset.");
+            let stored = if on_surface { &mut self.config.surface_list_height } else { &mut self.config.list_height };
+            if resp.double_clicked() {
+                *stored = None;
+                changed = true;
+            } else if resp.dragged()
+                && let Some(pointer) = resp.interact_pointer_pos()
+            {
+                let room = max_list(area.height(), min_preview * zoom, handle_h);
+                // By where the pointer is, not by its movement, so that a
+                // limit reached does not leave the handle behind the pointer.
+                let list = (area.bottom() - pointer.y - handle_h * 0.5).clamp(0.0, room);
+                *stored = Some(list / zoom);
+                changed = true;
+            } else if resp.drag_stopped() && stored.is_some_and(|h| h < LINE) {
+                *stored = Some(0.0);
                 changed = true;
             }
-            if self.is_root() {
-                if self.config.group_ids.is_empty() {
-                    ui.colored_label(theme::SEM_WARNING, "no group");
-                } else {
-                    ui.colored_label(theme::TEXT_DIM, format!("{}  ·  {} px", self.config.group_names.join(", "), pixels));
-                }
-            } else if self.names.lock().names.contains(&self.config.parent) {
-                ui.colored_label(theme::TEXT_DIM, format!("{} {}", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
+            let lit = resp.hovered() || resp.dragged();
+            let grip = Rect::from_center_size(handle.center(), Vec2::new(28.0 * zoom, 3.0 * zoom));
+            ui.painter().rect_filled(grip, 1.5 * zoom, if lit { theme::TEXT } else { theme::TEXT_DIM });
+        }
+
+        if let Some(list_rect) = cut.list {
+            if folded {
+                ui.painter().text(
+                    list_rect.left_center(),
+                    egui::Align2::LEFT_CENTER,
+                    format!("{} layers", self.config.layers.len()),
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    theme::TEXT_DIM,
+                );
             } else {
-                ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.config.parent));
-            }
-        });
-        if headed && !self.conflicts.is_empty() {
-            ui.colored_label(
-                theme::SEM_DANGER,
-                format!("{} also writes to this group", self.conflicts.join(", ")),
-            );
-        }
-
-        if !preview.is_empty() {
-            Self::draw_preview(ui, &preview, rows, zoom);
-        }
-
-        let listed = detail == Detail::Full;
-        if self.config.folded {
-            if listed {
-                ui.colored_label(theme::TEXT_DIM, format!("{} layers", self.config.layers.len()));
-            }
-        } else if listed {
+                let mut list_ui = ui.new_child(
+                    egui::UiBuilder::new().max_rect(list_rect).layout(egui::Layout::top_down(egui::Align::LEFT)),
+                );
+                list_ui.set_clip_rect(list_rect.intersect(ui.clip_rect()));
+                egui::ScrollArea::vertical()
+                    .id_salt(("stack_list", self.id.0, on_surface))
+                    .auto_shrink([false, false])
+                    .show(&mut list_ui, |ui| {
             let layers = self.config.layers.clone();
             let mut moved: Option<(usize, usize)> = None;
             let mut mute_toggle: Option<usize> = None;
@@ -503,7 +634,10 @@ impl NodeWidget for EffectStackWidget {
             if let Some(n) = select.or(grabbed) {
                 self.selected = Some(n);
             }
+                    });
+            }
         }
+        ui.allocate_rect(area, Sense::hover());
 
         if changed {
             self.push_config();
@@ -699,5 +833,86 @@ mod tests {
         s.config.name = "Shelf".into();
         assert_eq!(s.take_stack_rename(), Some(("Stack 7".to_string(), "Shelf".to_string())));
         assert_eq!(s.take_stack_rename(), None);
+    }
+
+    fn area(h: f32) -> Rect {
+        Rect::from_min_size(egui::pos2(10.0, 20.0), Vec2::new(200.0, h))
+    }
+
+    #[test]
+    fn the_list_is_cut_from_the_bottom_and_the_picture_keeps_the_rest() {
+        let cut = split_layout(area(200.0), 72.0, 40.0, 24.0, 6.0);
+        let list = cut.list.unwrap();
+        let handle = cut.handle.unwrap();
+        assert_eq!(list.height(), 72.0);
+        assert_eq!(list.max.y, 220.0);
+        assert_eq!((handle.height(), handle.max.y), (6.0, list.min.y));
+        assert_eq!(cut.preview.max.y, handle.min.y);
+        assert_eq!(cut.preview.height(), 200.0 - 72.0 - 6.0);
+        // Taller node, same list: the picture takes all of the growth.
+        let taller = split_layout(area(300.0), 72.0, 40.0, 24.0, 6.0);
+        assert_eq!(taller.list.unwrap().height(), 72.0);
+        assert_eq!(taller.preview.height(), 300.0 - 72.0 - 6.0);
+    }
+
+    #[test]
+    fn a_list_given_less_than_a_row_is_not_drawn_and_the_picture_has_everything() {
+        for want in [0.0, 5.0, 23.9] {
+            let cut = split_layout(area(120.0), want, 40.0, 24.0, 6.0);
+            assert!(cut.list.is_none(), "{want}");
+            assert_eq!(cut.preview, area(120.0));
+            let handle = cut.handle.unwrap();
+            assert_eq!(handle.max.y, cut.preview.max.y, "the grip lies over the bottom of the picture");
+            assert_eq!(handle.height(), 6.0);
+        }
+    }
+
+    #[test]
+    fn the_picture_keeps_its_minimum_and_the_list_gives_way() {
+        let cut = split_layout(area(100.0), 10_000.0, 40.0, 24.0, 6.0);
+        assert_eq!(cut.preview.height(), 40.0);
+        assert_eq!(cut.list.unwrap().height(), 100.0 - 6.0 - 40.0);
+        // Not enough for a row after that: no list, whatever was asked.
+        let cut = split_layout(area(60.0), 10_000.0, 40.0, 24.0, 6.0);
+        assert!(cut.list.is_none());
+        assert_eq!(cut.preview.height(), 60.0);
+    }
+
+    #[test]
+    fn without_a_handle_there_is_no_grip_and_a_list_still_fits() {
+        let cut = split_layout(area(100.0), 30.0, 20.0, 24.0, 0.0);
+        assert!(cut.handle.is_none());
+        assert_eq!(cut.preview.height(), 70.0);
+        assert_eq!(cut.list.unwrap().height(), 30.0);
+        assert!(split_layout(area(100.0), 0.0, 20.0, 24.0, 0.0).handle.is_none());
+    }
+
+    #[test]
+    fn the_split_survives_save_and_load_and_a_file_without_it_means_the_old_layout() {
+        let mut s = stack();
+        s.config.list_height = Some(96.0);
+        s.config.surface_list_height = Some(48.0);
+        let saved = serde_json::to_value(&s.config).unwrap();
+        let mut t = stack();
+        t.restore_from_save(Some(&saved), &[]);
+        assert_eq!(t.config().list_height, Some(96.0));
+        assert_eq!(t.config().surface_list_height, Some(48.0));
+        let mut old = saved.clone();
+        old.as_object_mut().unwrap().remove("list_height");
+        old.as_object_mut().unwrap().remove("surface_list_height");
+        let mut u = stack();
+        u.restore_from_save(Some(&old), &[]);
+        assert_eq!((u.config().list_height, u.config().surface_list_height), (None, None));
+    }
+
+    #[test]
+    fn a_hidden_list_makes_the_node_smaller_and_a_surface_cell_is_picture_shaped() {
+        let mut s = stack();
+        s.set_stack_members(vec![member(1, "a"), member(2, "b"), member(3, "c")]);
+        let natural = s.min_content_height();
+        s.config.list_height = Some(0.0);
+        assert!(s.min_content_height() <= natural - 3.0 * LINE);
+        let cell = s.surface_size();
+        assert!(cell.x > cell.y, "wide: {cell:?}");
     }
 }
