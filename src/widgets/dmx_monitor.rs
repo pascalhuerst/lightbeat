@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::color::Rgb;
 use crate::color::convert::cmy_to_rgb;
 use crate::dmx_io::{SharedDmxState, SharedObjectStore, UniverseKey};
+use crate::widgets::identify::encode_value;
 use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel};
 use std::ops::Range;
 use crate::objects::object::Object;
@@ -67,7 +68,7 @@ impl DmxMonitor {
             ui.selectable_value(&mut self.view, View::Channels, "Channels")
                 .on_hover_text("The 512 channels of one universe");
             ui.selectable_value(&mut self.view, View::Fixtures, "Fixtures")
-                .on_hover_text("Every object with the values it sends");
+                .on_hover_text("Every fixture with the values it sends");
         });
         ui.separator();
         match self.view {
@@ -134,12 +135,12 @@ impl DmxMonitor {
                     .unwrap_or_else(|| setup_ui::MISSING.into())
             }).unwrap_or_else(|| "(none)".into());
 
-            ui.label("Interface");
+            ui.label("Output");
             egui::ComboBox::from_id_salt("dmx_monitor_iface")
                 .selected_text(&cur_iface_name)
                 .show_ui(ui, |ui| {
                     if interface_names.is_empty() {
-                        setup_ui::empty_state(ui, "No interfaces yet");
+                        setup_ui::empty_state(ui, "No DMX outputs yet");
                     }
                     for (id, name) in interface_names {
                         let is_selected = self.selected_key.map(|k| k.interface_id) == Some(*id);
@@ -161,9 +162,9 @@ impl DmxMonitor {
             // Whether objects write to this universe or it only exists for testing.
             if let Some(key) = self.selected_key {
                 if available_keys.contains(&key) {
-                    setup_ui::status_badge(ui, Status::Connected).on_hover_text("Objects write to this universe");
+                    setup_ui::status_badge(ui, Status::Connected).on_hover_text("Fixtures write to this universe");
                 } else {
-                    setup_ui::status_badge(ui, Status::NoMapping).on_hover_text("Test universe: no object writes to it");
+                    setup_ui::status_badge(ui, Status::NoMapping).on_hover_text("Test universe: no fixture writes to it");
                 }
             }
 
@@ -177,8 +178,8 @@ impl DmxMonitor {
                     }
                 }
 
-            ui.checkbox(&mut self.show_objects, "Objects")
-                .on_hover_text("Frame the channels of every object and show under them what they add up to: a colour, a level, a position");
+            ui.checkbox(&mut self.show_objects, "Fixtures")
+                .on_hover_text("Frame the channels of every fixture and show under them what they add up to: a colour, a level, a position");
 
             ui.separator();
 
@@ -513,40 +514,16 @@ struct Universe<'a> {
 impl Universe<'_> {
     /// Overrides the bytes from `start` on, one per value.
     fn set_bytes(&self, start: usize, bytes: &[u8]) {
-        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
-            for (ch, byte) in (start..).zip(bytes) {
-                uni.overrides.set(ch, *byte);
-            }
-        }
+        self.shared.lock().set_override_bytes(&self.key, start, bytes);
     }
 
     fn release(&self, range: Range<usize>) {
-        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
-            for ch in range {
-                uni.overrides.clear(ch);
-            }
-        }
+        self.shared.lock().release_override(&self.key, range);
     }
 
     fn any_overridden(&self, range: Range<usize>) -> bool {
         self.sent.overridden.get(range).is_some_and(|run| run.contains(&true))
     }
-}
-
-/// The bytes a channel would send for `values` (its own meaning: RGB for a
-/// colour or one strip pixel, a level for a dimmer, pan and tilt), made by the
-/// same `Channel::write_dmx` the live output uses, so white modes, CMY, 16 bit
-/// and the white level of a Separate layout come out exactly as on the wire.
-/// A strip yields the bytes of ONE pixel.
-fn encode_value(channel: &Channel, values: &[f32]) -> Vec<u8> {
-    let kind = match &channel.kind {
-        ChannelKind::LedStrip { format, .. } => ChannelKind::LedStrip { count: 1, format: format.clone() },
-        other => other.clone(),
-    };
-    let probe = Channel { name: String::new(), kind, offset: 0, values: values.to_vec(), white_level: channel.white_level };
-    let mut buf = [0u8; 512];
-    probe.write_dmx(&mut buf, 0);
-    buf[..probe.kind.dmx_channel_count().min(512)].to_vec()
 }
 
 /// Pan and tilt (0..1) as the bytes sent for them, 8 or 16 bit.
@@ -641,7 +618,7 @@ impl DmxMonitor {
         ui.separator();
 
         if objects.is_empty() {
-            setup_ui::empty_state(ui, "No objects yet. Add one in Setup, Objects.");
+            setup_ui::empty_state(ui, "No fixtures yet. Add one in Setup, Fixtures.");
             return;
         }
 
@@ -669,13 +646,13 @@ impl DmxMonitor {
                     .default_open(open)
                     .show(ui, |ui| {
                         let Some(sent) = sent.get(&key) else {
-                            ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the object's interface is missing or switched off.");
+                            ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the fixture's output is missing or switched off.");
                             return;
                         };
                         let universe = Universe { shared, key, sent };
                         let footprint = object.address.base_offset() as usize..(object.address.base_offset() as usize + object.dmx_footprint()).min(CHANNEL_COUNT);
                         if universe.any_overridden(footprint.clone())
-                            && setup_ui::release_button(ui, "Hand every overridden byte of this object back")
+                            && setup_ui::release_button(ui, "Hand every overridden byte of this fixture back")
                         {
                             universe.release(footprint);
                         }

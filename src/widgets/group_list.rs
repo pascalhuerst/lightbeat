@@ -1,16 +1,170 @@
 use egui::{self, Ui};
+use egui_phosphor::regular as icon;
 
-use crate::objects::channel::ChannelKind;
-use crate::objects::group::{FixturePlacement, Group, StripLayout};
-use crate::theme;
-use crate::widgets::setup_ui::{self, ItemHeader, Move};
+use crate::objects::fixture::Fixture;
+use crate::objects::group::Group;
 use crate::objects::object::Object;
+use crate::theme;
+use crate::dmx_io::SharedDmxState;
+use crate::widgets::group_space::{self as space, IdentifyAsk};
+use crate::widgets::identify::Identify;
+use crate::widgets::setup_ui::{self, ItemHeader, Move};
 
 /// Manages groups of objects.
 pub struct GroupManager {
     pub groups: Vec<Group>,
     next_id: u32,
     pub needs_refresh: bool,
+}
+
+/// More members than this and the list starts collapsed: the picture is where
+/// a big group is worked on.
+const LONG_LIST: usize = 8;
+
+/// One line per member: name (a click selects it in the picture), order
+/// arrows, remove. Order places the fixtures that have no place of their own.
+fn members_list(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
+    let mut changed = false;
+    let n = group.object_ids.len();
+    let selected = space::selected(ui, group.id);
+    let mut remove = None;
+    let mut mv: Option<(usize, Move)> = None;
+    let mut pick = None;
+    egui::CollapsingHeader::new(format!("Members ({n}), the order places fixtures that have no place of their own"))
+        .id_salt(("members", group.id))
+        .default_open(n <= LONG_LIST)
+        .show(ui, |ui| {
+            for (i, oid) in group.object_ids.iter().enumerate() {
+                let name = objects.iter().find(|o| o.id == *oid).map_or(setup_ui::MISSING, |o| o.name.as_str());
+                ui.horizontal(|ui| {
+                    if let Some(m) = setup_ui::move_buttons(ui, i, n) {
+                        mv = Some((i, m));
+                    }
+                    if ui.selectable_label(selected == Some(*oid), format!("{}. {}", i + 1, name)).clicked() {
+                        pick = Some(*oid);
+                    }
+                    if setup_ui::delete_button(ui, "Remove from group") {
+                        remove = Some(*oid);
+                    }
+                });
+            }
+        });
+    if let Some(id) = pick {
+        space::select(ui, group.id, Some(id));
+    }
+    if let Some((i, m)) = mv
+        && setup_ui::apply_move(&mut group.object_ids, i, m)
+    {
+        changed = true;
+    }
+    if let Some(oid) = remove {
+        group.object_ids.retain(|id| *id != oid);
+        changed = true;
+    }
+    changed
+}
+
+/// Identify for the whole group: lights every member that is sent somewhere
+/// while the button is held.
+fn group_identify(ui: &mut Ui, group: &Group, objects: &[Object], blocked: Option<&str>, held: &mut Vec<u32>) {
+    let sends = objects.iter().any(|o| group.object_ids.contains(&o.id) && o.interface_id != 0);
+    let hover = if sends {
+        format!("Identify: lights every fixture of the group while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+    } else {
+        "Identify needs a DMX output: no member of this group is sent anywhere".to_string()
+    };
+    if setup_ui::identify_button_captioned(ui, "Identify group", sends, &hover) {
+        held.extend(group.object_ids.iter().copied());
+    }
+}
+
+/// What the "Add members" panel remembers while it is open.
+#[derive(Clone, Default)]
+struct AddPanel {
+    open: bool,
+    filter: String,
+    picked: Vec<u32>,
+}
+
+/// Objects whose name or template name contains `filter`, ignoring case.
+fn matching<'a>(candidates: &'a [(u32, String, String)], filter: &str) -> Vec<&'a (u32, String, String)> {
+    let f = filter.trim().to_lowercase();
+    candidates
+        .iter()
+        .filter(|(_, name, template)| f.is_empty() || name.to_lowercase().contains(&f) || template.to_lowercase().contains(&f))
+        .collect()
+}
+
+/// A panel to put many objects into the group at once: filter, tick, Add.
+fn add_members(ui: &mut Ui, group: &mut Group, objects: &[Object], fixtures: &[Fixture]) -> bool {
+    let state_id = ui.id().with(("add_members", group.id));
+    let mut st: AddPanel = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
+    let candidates: Vec<(u32, String, String)> = objects
+        .iter()
+        .filter(|o| !group.object_ids.contains(&o.id))
+        .map(|o| {
+            let template = fixtures.iter().find(|f| f.id == o.fixture_id).map_or(String::new(), |f| f.name.clone());
+            (o.id, o.name.clone(), template)
+        })
+        .collect();
+    let mut changed = false;
+
+    if !st.open {
+        let button = ui.add_enabled(!candidates.is_empty(), egui::Button::new(format!("{} Add members...", icon::PLUS)));
+        if button.on_disabled_hover_text("Every fixture is in this group already").clicked() {
+            st = AddPanel { open: true, ..Default::default() };
+        }
+    } else {
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.label("Filter");
+                ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(160.0).hint_text("name or type"));
+                if ui.small_button("Close").clicked() {
+                    st.open = false;
+                }
+            });
+            let shown = matching(&candidates, &st.filter);
+            ui.horizontal(|ui| {
+                if ui.small_button("Select all shown").clicked() {
+                    for (id, ..) in &shown {
+                        if !st.picked.contains(id) {
+                            st.picked.push(*id);
+                        }
+                    }
+                }
+                if ui.small_button("Select none").clicked() {
+                    st.picked.clear();
+                }
+            });
+            egui::ScrollArea::vertical().max_height(180.0).id_salt(("add_members_list", group.id)).show(ui, |ui| {
+                for (id, name, template) in &shown {
+                    let mut on = st.picked.contains(id);
+                    let label = if template.is_empty() { name.clone() } else { format!("{name}  ({template})") };
+                    if ui.checkbox(&mut on, label).changed() {
+                        if on {
+                            st.picked.push(*id);
+                        } else {
+                            st.picked.retain(|p| p != id);
+                        }
+                    }
+                }
+                if shown.is_empty() {
+                    ui.colored_label(theme::TEXT_DIM, "Nothing matches.");
+                }
+            });
+            // Ticks stay when the filter hides them, so Add takes all of them, in the order of the objects.
+            let to_add: Vec<u32> = candidates.iter().map(|c| c.0).filter(|id| st.picked.contains(id)).collect();
+            if ui.add_enabled(!to_add.is_empty(), egui::Button::new(format!("Add {}", to_add.len()))).clicked() {
+                for id in &to_add {
+                    group.object_ids.push(*id);
+                }
+                changed = true;
+                st = AddPanel::default();
+            }
+        });
+    }
+    ui.data_mut(|d| d.insert_temp(state_id, st));
+    changed
 }
 
 impl GroupManager {
@@ -23,7 +177,16 @@ impl GroupManager {
         Self { groups, next_id, needs_refresh: true }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, objects: &[Object]) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        objects: &[Object],
+        fixtures: &[Fixture],
+        dmx: &SharedDmxState,
+        identify: &mut Identify,
+    ) {
+        let blocked = Identify::blocked_by(dmx);
+        let mut held: Vec<u32> = Vec::new();
         if self.groups.is_empty() {
             setup_ui::empty_state(ui, "No groups yet. Add one below.");
         }
@@ -35,7 +198,8 @@ impl GroupManager {
         for group in &mut self.groups {
             let caps = group.capabilities(objects);
             let caps_str = caps.iter().map(|c| c.label()).collect::<Vec<_>>().join(", ");
-            let title = group.name.clone();
+            let name = if group.name.is_empty() { "(unnamed)" } else { group.name.as_str() };
+            let title = format!("{} - {}", name, space::contents_summary(group, objects));
             let mut header = ItemHeader::new(&title, "Delete group");
             header.duplicate = Some("Duplicate group");
             let needs_refresh = &mut self.needs_refresh;
@@ -47,138 +211,26 @@ impl GroupManager {
                 if !caps_str.is_empty() {
                     setup_ui::info_row(ui, "Capabilities", &caps_str);
                 }
+                group_identify(ui, group, objects, blocked, &mut held);
 
-                ui.add_space(4.0);
-                setup_ui::section(ui, "Members (order = position on the group's axis)");
-
-                let mut remove_obj_id = None;
-                let mut mv: Option<(usize, Move)> = None;
-                let n = group.object_ids.len();
-                for (i, oid) in group.object_ids.iter().enumerate() {
-                    let name = objects.iter().find(|o| o.id == *oid).map_or(setup_ui::MISSING, |o| o.name.as_str());
-                    ui.horizontal(|ui| {
-                        if let Some(m) = setup_ui::move_buttons(ui, i, n) {
-                            mv = Some((i, m));
-                        }
-                        ui.label(format!("{}. {}", i + 1, name));
-                        if setup_ui::delete_button(ui, "Remove from group") {
-                            remove_obj_id = Some(*oid);
-                        }
-                    });
-                }
-                if let Some((i, m)) = mv
-                    && setup_ui::apply_move(&mut group.object_ids, i, m)
-                {
-                    *needs_refresh = true;
-                }
-                if let Some(oid) = remove_obj_id {
-                    group.object_ids.retain(|id| *id != oid);
-                    *needs_refresh = true;
-                }
-
-                let available: Vec<(u32, String)> = objects.iter()
-                    .filter(|o| !group.object_ids.contains(&o.id))
-                    .map(|o| (o.id, o.name.clone()))
-                    .collect();
-                if !available.is_empty()
-                    && let Some(id) = setup_ui::add_menu(ui, ("add_member", group.id), "Add object...", available)
-                {
-                    group.object_ids.push(id);
-                    *needs_refresh = true;
-                }
-
-                // ---- Strip layout editor ----
-                // Show LED strip members and let the user assign each one a
-                // logical_start/logical_end on the group's 0..1 axis.
-                let strip_members: Vec<&Object> = group.object_ids.iter()
-                    .filter_map(|oid| objects.iter().find(|o| o.id == *oid))
-                    .filter(|o| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::LedStrip { .. })))
-                    .collect();
-
-                if !strip_members.is_empty() {
+                let mut changed = false;
+                if !group.object_ids.is_empty() {
                     ui.add_space(4.0);
-                    ui.separator();
-                    ui.label(egui::RichText::new("LED strip layout").strong());
                     ui.colored_label(
                         theme::TEXT_DIM,
-                        "Each strip's first/last LED maps onto the group's 0..1 axis. Set end<start to reverse.",
+                        "Space: drag strips and fixtures to place them. Effects measure distances here.",
                     );
-
-                    let mut layout_changed = false;
-                    for obj in &strip_members {
-                        ui.horizontal(|ui| {
-                            ui.label(&obj.name);
-
-                            // Get or insert the layout entry.
-                            let entry_idx = group.strip_layout.iter().position(|l| l.object_id == obj.id);
-                            let (mut start, mut end) = match entry_idx {
-                                Some(i) => (group.strip_layout[i].logical_start, group.strip_layout[i].logical_end),
-                                None => (0.0_f32, 1.0_f32),
-                            };
-
-                            let mut changed = false;
-                            if ui.add(
-                                egui::DragValue::new(&mut start)
-                                    .range(0.0..=1.0).speed(0.01).fixed_decimals(2).prefix("start ")
-                            ).changed() { changed = true; }
-                            if ui.add(
-                                egui::DragValue::new(&mut end)
-                                    .range(0.0..=1.0).speed(0.01).fixed_decimals(2).prefix("end ")
-                            ).changed() { changed = true; }
-
-                            if ui.small_button("Reverse").clicked() {
-                                std::mem::swap(&mut start, &mut end);
-                                changed = true;
-                            }
-
-                            let mut height = entry_idx.and_then(|i| group.strip_layout[i].y);
-                            let mut manual = height.is_some();
-                            if ui.checkbox(&mut manual, "height").on_hover_text("Place this strip at a height by hand; off puts it in a row by its order").changed() {
-                                height = manual.then_some(0.5);
-                                changed = true;
-                            }
-                            if let Some(y) = &mut height
-                                && ui.add(egui::DragValue::new(y).range(0.0..=1.0).speed(0.01).fixed_decimals(2)).changed()
-                            {
-                                changed = true;
-                            }
-
-                            if changed {
-                                match entry_idx {
-                                    Some(i) => {
-                                        group.strip_layout[i].logical_start = start;
-                                        group.strip_layout[i].logical_end = end;
-                                        group.strip_layout[i].y = height;
-                                    }
-                                    None => {
-                                        group.strip_layout.push(StripLayout {
-                                            object_id: obj.id,
-                                            logical_start: start,
-                                            logical_end: end,
-                                            y: height,
-                                        });
-                                    }
-                                }
-                                layout_changed = true;
-                            }
-                        });
-                    }
-
-                    layout_changed |= layout_canvas(ui, group, objects);
-
-                    // Drop layout entries for objects no longer in the group.
-                    let valid_ids: Vec<u32> = strip_members.iter().map(|o| o.id).collect();
-                    let before = group.strip_layout.len();
-                    group.strip_layout.retain(|l| valid_ids.contains(&l.object_id));
-                    if group.strip_layout.len() != before {
-                        layout_changed = true;
-                    }
-
-                    if layout_changed {
-                        *needs_refresh = true;
-                    }
+                    changed |= space::show(ui, group, objects, &mut IdentifyAsk { blocked, held: &mut held });
+                    changed |= space::actions(ui, group, objects);
                 }
 
+                ui.add_space(4.0);
+                changed |= members_list(ui, group, objects);
+                changed |= add_members(ui, group, objects, fixtures);
+                changed |= space::prune_layout(group, objects);
+                if changed {
+                    *needs_refresh = true;
+                }
                 ui.add_space(4.0);
             });
             if actions.delete {
@@ -187,6 +239,10 @@ impl GroupManager {
             if actions.duplicate {
                 duplicate_id = Some(group.id);
             }
+        }
+
+        if !held.is_empty() {
+            identify.hold(dmx, objects, &held);
         }
 
         if let Some(id) = remove_id {
@@ -219,135 +275,45 @@ impl GroupManager {
 }
 
 
-/// The group's space as a picture: strips as lines from their first to last
-/// LED (the dot is LED 0), fixtures as dots, top of the group at the top.
-/// Drag one to place it; dragging a strip keeps its length.
-fn layout_canvas(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
-    use egui::{Pos2, Rect, Sense, Stroke, Vec2};
-    let mut changed = false;
-
-    let is_strip = |o: &Object| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::LedStrip { .. }));
-    let fixtures: Vec<u32> = group
-        .object_ids
-        .iter()
-        .filter_map(|oid| objects.iter().find(|o| o.id == *oid))
-        .filter(|o| !is_strip(o) && o.channels.iter().any(|c| matches!(c.kind, ChannelKind::Color { .. })))
-        .map(|o| o.id)
-        .collect();
-    let strips: Vec<u32> = group
-        .object_ids
-        .iter()
-        .filter_map(|oid| objects.iter().find(|o| o.id == *oid))
-        .filter(|o| is_strip(o))
-        .map(|o| o.id)
-        .collect();
-
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new("Space").strong());
-    ui.colored_label(theme::TEXT_DIM, "Drag strips and fixtures to place them. Effects measure distances here.");
-
-    let size = Vec2::new(ui.available_width().clamp(160.0, 420.0), 150.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::BG_DEEP);
-    let inner = rect.shrink(10.0);
-    let to_screen = |x: f32, y: f32| Pos2::new(inner.min.x + x * inner.width(), inner.min.y + y * inner.height());
-    for k in 0..=4 {
-        let f = k as f32 / 4.0;
-        painter.line_segment([to_screen(0.0, f), to_screen(1.0, f)], Stroke::new(1.0_f32, theme::BG_GRID));
-        painter.line_segment([to_screen(f, 0.0), to_screen(f, 1.0)], Stroke::new(1.0_f32, theme::BG_GRID));
-    }
-
-    // The heights strips get without one, as the effects will see them.
-    let auto_specs: Vec<(u32, f32, f32, Option<f32>)> = group
-        .strip_layout
-        .iter()
-        .map(|l| (l.object_id, l.logical_start, l.logical_end, l.y))
-        .collect();
-    let geometry = crate::engine::effects::Geometry::from_specs_for_layout(&auto_specs);
-
-    let n_fix = fixtures.len();
-    for (k, id) in strips.iter().enumerate() {
-        let entry = group.strip_layout.iter().position(|l| l.object_id == *id);
-        let (start, end, y) = match entry {
-            Some(i) => {
-                let l = &group.strip_layout[i];
-                (l.logical_start, l.logical_end, geometry.get(&l.object_id).copied().unwrap_or(0.5))
+impl GroupManager {
+    /// Appends objects to a group, skipping those already in it.
+    pub fn add_members(&mut self, group_id: u32, ids: &[u32]) {
+        let Some(group) = self.groups.iter_mut().find(|g| g.id == group_id) else { return };
+        let before = group.object_ids.len();
+        for id in ids {
+            if !group.object_ids.contains(id) {
+                group.object_ids.push(*id);
             }
-            None => (0.0, 1.0, 0.5),
-        };
-        let a = to_screen(start, y);
-        let b = to_screen(end, y);
-        let hit = Rect::from_two_pos(a, b).expand2(Vec2::new(4.0, 8.0));
-        let resp = ui.interact(hit, ui.id().with(("space_strip", group.id, *id)), Sense::click_and_drag());
-        let color = if resp.hovered() || resp.dragged() { theme::SEM_PRIMARY } else { theme::TEXT_MUTED };
-        painter.line_segment([a, b], Stroke::new(3.0_f32, color));
-        painter.circle_filled(a, 3.5, theme::SEM_WARNING);
-        if let Some(o) = objects.iter().find(|o| o.id == *id) {
-            painter.text(Pos2::new(a.x.min(b.x), a.y - 11.0), egui::Align2::LEFT_BOTTOM, &o.name, egui::FontId::proportional(10.0), theme::TEXT_DIM);
         }
-        let _ = k;
-        if resp.dragged() {
-            let d = resp.drag_delta();
-            let dx = d.x / inner.width();
-            let (lo, hi) = (start.min(end), start.max(end));
-            let dx = dx.clamp(-lo, 1.0 - hi);
-            let new_y = (y + d.y / inner.height()).clamp(0.0, 1.0);
-            match entry {
-                Some(i) => {
-                    group.strip_layout[i].logical_start += dx;
-                    group.strip_layout[i].logical_end += dx;
-                    group.strip_layout[i].y = Some(new_y);
-                }
-                None => group.strip_layout.push(StripLayout { object_id: *id, logical_start: start + dx, logical_end: end + dx, y: Some(new_y) }),
-            }
-            changed = true;
+        if group.object_ids.len() != before {
+            self.needs_refresh = true;
         }
     }
 
-    for (k, id) in fixtures.iter().enumerate() {
-        let placed = group.fixture_layout.iter().position(|f| f.object_id == *id);
-        let (x, y) = match placed {
-            Some(i) => (group.fixture_layout[i].x, group.fixture_layout[i].y),
-            None => (if n_fix <= 1 { 0.5 } else { k as f32 / (n_fix - 1) as f32 }, 0.5),
-        };
-        let p = to_screen(x, y);
-        let resp = ui.interact(Rect::from_center_size(p, Vec2::splat(14.0)), ui.id().with(("space_fix", group.id, *id)), Sense::click_and_drag());
-        let color = if resp.hovered() || resp.dragged() { theme::SEM_PRIMARY } else { theme::TYPE_COLOR };
-        painter.circle_filled(p, 5.0, color);
-        if let Some(o) = objects.iter().find(|o| o.id == *id) {
-            painter.text(p + Vec2::new(7.0, -2.0), egui::Align2::LEFT_BOTTOM, &o.name, egui::FontId::proportional(10.0), theme::TEXT_DIM);
-        }
-        if resp.dragged() {
-            let d = resp.drag_delta();
-            let nx = (x + d.x / inner.width()).clamp(0.0, 1.0);
-            let ny = (y + d.y / inner.height()).clamp(0.0, 1.0);
-            match placed {
-                Some(i) => {
-                    group.fixture_layout[i].x = nx;
-                    group.fixture_layout[i].y = ny;
-                }
-                None => group.fixture_layout.push(FixturePlacement { object_id: *id, x: nx, y: ny }),
-            }
-            changed = true;
-        }
-        if resp.secondary_clicked()
-            && let Some(i) = placed
-        {
-            group.fixture_layout.remove(i);
-            changed = true;
-        }
+    /// Makes a group holding `ids`, in that order, and returns its id.
+    pub fn add_group_with(&mut self, name: &str, ids: &[u32]) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut group = Group::new(id, name);
+        group.object_ids = ids.to_vec();
+        self.groups.push(group);
+        self.needs_refresh = true;
+        id
     }
-    if !fixtures.is_empty() {
-        ui.colored_label(theme::TEXT_DIM, "Right-click a fixture to spread it along the axis again.");
-    }
-    group.fixture_layout.retain(|f| fixtures.contains(&f.object_id));
-    changed
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_add_filter_looks_at_name_and_template_in_any_case() {
+        let c = vec![(1, "Left Par".to_string(), "RGB Par".to_string()), (2, "Back".to_string(), "Strip".to_string())];
+        assert_eq!(matching(&c, "").len(), 2);
+        assert_eq!(matching(&c, " left ").len(), 1);
+        assert_eq!(matching(&c, "strip")[0].0, 2);
+        assert!(matching(&c, "zzz").is_empty());
+    }
 
     #[test]
     fn duplicate_keeps_members_and_asks_for_a_refresh() {
@@ -360,6 +326,29 @@ mod tests {
         assert_eq!(m.groups[1].id, 4);
         assert_eq!(m.groups[1].name, "Shelf copy");
         assert_eq!(m.groups[1].object_ids, vec![1, 2]);
+        assert!(m.needs_refresh);
+    }
+}
+
+#[cfg(test)]
+mod add_members_tests {
+    use super::*;
+
+    #[test]
+    fn members_are_appended_once_and_a_new_group_gets_a_fresh_id() {
+        let mut g = Group::new(3, "Shelf");
+        g.object_ids = vec![1];
+        let mut m = GroupManager::from_groups(vec![g]);
+        m.needs_refresh = false;
+        m.add_members(3, &[1, 2, 3]);
+        assert_eq!(m.groups[0].object_ids, vec![1, 2, 3]);
+        assert!(m.needs_refresh);
+        m.needs_refresh = false;
+        m.add_members(3, &[2]);
+        assert!(!m.needs_refresh);
+        let id = m.add_group_with("New", &[7, 8]);
+        assert_eq!(id, 4);
+        assert_eq!(m.groups[1].object_ids, vec![7, 8]);
         assert!(m.needs_refresh);
     }
 }

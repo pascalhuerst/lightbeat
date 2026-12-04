@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
-use super::{InputControllerKind, InputSource, ActivityLogEntry, SharedControllers, ACTIVITY_LOG_CAPACITY};
+use super::{InputControllerKind, InputSource, ActivityLogEntry, SharedControllers};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MidiSource {
@@ -228,10 +228,7 @@ fn handle_midi_message(controller_id: u32, msg: &[u8], shared: &SharedController
         decoded: parsed.as_ref().map(|(s, v)| (InputSource::Midi(s.clone()), *v)),
         matched_input_idx: None, // filled in below once we know the match
     };
-    c.activity_log.push_back(log_entry);
-    while c.activity_log.len() > ACTIVITY_LOG_CAPACITY {
-        c.activity_log.pop_front();
-    }
+    c.log_event(log_entry);
 
     let (source, value) = match parsed {
         Some(x) => x,

@@ -3,6 +3,8 @@ pub mod color_palette;
 pub mod fixture;
 pub mod gradient_preset;
 pub mod group;
+pub mod fixture_presets;
 pub mod object;
 pub mod output;
+pub mod patch;
 pub mod universe;

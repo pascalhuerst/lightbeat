@@ -294,6 +294,7 @@ mod tests {
             analyzer_kinds: kinds.to_vec(),
             analyzer_handles: Vec::new(),
             analyzer_frame: Some(frame),
+            peak: None,
             status: ConnectionStatus::Connected,
             actual_sample_rate: 44_100,
             actual_buffer_frames: 512,

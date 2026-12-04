@@ -136,6 +136,11 @@ impl LightBeatApp {
         self.help = Some(HelpState::new(Page::Index, None));
     }
 
+    /// A concept page by its id, as the Start page's Getting started button asks.
+    pub(crate) fn open_help_topic(&mut self, id: &str) {
+        self.help = Some(HelpState::new(Page::Topic(id.to_string()), None));
+    }
+
     fn static_facts(&self, page: &Page) -> Option<NodeFacts> {
         match page {
             Page::Node(name) => super::registry::help_facts(&self.node_context(), name),

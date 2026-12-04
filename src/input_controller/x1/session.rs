@@ -13,7 +13,7 @@ use super::controller::{
 use super::ids;
 use super::{InputSource, X1Source};
 use crate::input_controller::{
-    ActivityLogEntry, ConnectionStatus, SharedControllers, ACTIVITY_LOG_CAPACITY,
+    ActivityLogEntry, ConnectionStatus, SharedControllers,
 };
 
 use super::button_led_index;
@@ -155,10 +155,7 @@ fn write_input_value(
         decoded: Some((src.clone(), value)),
         matched_input_idx: idx,
     };
-    c.activity_log.push_back(entry);
-    while c.activity_log.len() > ACTIVITY_LOG_CAPACITY {
-        c.activity_log.pop_front();
-    }
+    c.log_event(entry);
 
     // Store the value on the matching input row.
     if let Some(idx) = idx {

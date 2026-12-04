@@ -95,10 +95,11 @@ mod tests {
 
     #[test]
     fn heights_set_by_hand_reach_the_wave_through_the_layout() {
-        use super::super::Geometry;
-        let ys = Geometry::from_specs_for_layout(&[(1, 0.0, 1.0, Some(0.0)), (2, 0.0, 1.0, Some(0.25))]);
-        assert_eq!((ys[&1], ys[&2]), (0.0, 0.25));
+        use super::super::{Geometry, TargetSpec};
+        let strip = |object_id, y| TargetSpec::Strip { object_id, logical_start: 0.0, logical_end: 1.0, y: Some(y) };
+        let ys = Geometry::heights(&[strip(1, 0.0), strip(2, 0.25)]);
+        assert_eq!((ys[0], ys[1]), (0.0, 0.25));
         // A downward wave reads the height, so the two strips differ.
-        assert!((shape_value(0, ys[&1] / 0.5) - shape_value(0, ys[&2] / 0.5)).abs() > 0.5);
+        assert!((shape_value(0, ys[0] / 0.5) - shape_value(0, ys[1] / 0.5)).abs() > 0.5);
     }
 }

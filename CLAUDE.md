@@ -44,7 +44,8 @@ src/
 │   │                             # file dialogs, unsaved-changes logic.
 │   ├── frame.rs                  # update_frame: menu bar, status bar,
 │   │                             # inspector panel, canvas, shortcuts, dialogs.
-│   ├── panels.rs                 # Add Nodes panel, Setup window, frame inspector.
+│   ├── panels.rs                 # Add Nodes panel, Setup window (sidebar, pages),
+│   │                             # frame inspector. setup_start.rs: Start page.
 │   ├── macros.rs                 # macro library actions and dialogs.
 │   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
@@ -95,16 +96,23 @@ src/
 │   ├── snapshots.rs              # Snapshot list at the bottom of the inspector.
 │   ├── fader.rs                  # The shared fader control (drag, Shift = fine,
 │   │                             # double-click = reset).
-│   ├── setup_ui.rs               # Shared building blocks of the Setup tabs and
+│   ├── setup_ui.rs               # Shared building blocks of the Setup pages and
 │   │                             # node inspectors: add/delete/duplicate/move
 │   │                             # buttons, item_header, status_badge,
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
+│   ├── identify.rs               # Identify (hold to light a fixture) through
+│   │                             # the DMX overrides; encode_value lives here.
+│   ├── universe_map.rs           # The universe map of the Fixtures page.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
-│   ├── object_list.rs            # Fixture instances (address, interface).
-│   ├── group_list.rs             # Groups, strip layout, the "Space" picture,
-│   │                             # member reorder. group_context.rs shares the
-│   │                             # groups with the node widgets.
+│   ├── object_list.rs            # Fixture instances: table with row selection
+│   │                             # and bulk edits, and the one "Add fixtures" step.
+│   │                             # Conflict marks, universe map and Identify.
+│   ├── group_list.rs             # Groups: header summary, member list and the
+│   │                             # "Add members" panel. group_context.rs shares
+│   │                             # the groups with the node widgets.
+│   ├── group_space.rs            # The Space picture, the group's main editor
+│   │                             # (hit-test, snapping, drag maths are pure).
 │   ├── color_palette_list.rs     # Palettes (a palette = 4 colors).
 │   ├── color_palette_group_list.rs
 │   ├── gradient_preset_list.rs   # Reusable gradient presets.
@@ -140,6 +148,10 @@ src/
 │   │                             # Vec<PixelChannel>.
 │   ├── fixture.rs                # Fixture template (id, name, channels).
 │   ├── object.rs                 # Object: instance with DMX address + iface.
+│   ├── fixture_presets.rs        # Built-in templates (RGB, moving head, strip...).
+│   ├── patch.rs                  # Pure patching: next free channel, runs over
+│   │                             # universes, renumber, bulk output/address,
+│   │                             # `conflicts` (overlaps, runs past 512).
 │   ├── group.rs                  # Group + StripLayout (logical_start/end, y)
 │   │                             # + FixturePlacement.
 │   ├── color_palette.rs          # ColorPalette (4 colors), ColorPaletteGroup.
@@ -194,10 +206,24 @@ category, macros; an entry is clicked or dragged onto the canvas). Centre: the c
 Right: the inspector (Show/Auto/Hide), with the snapshot panel under it when one
 node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
 Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
-(View menu; tabs Interfaces, Fixture templates, Objects, Groups, Color
-palettes, Palette groups, Gradient presets, Audio inputs, Input controllers,
-DMX inputs; all built from `widgets/setup_ui.rs`) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
-(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
+(View menu; a sidebar of pages under three areas, drawn by
+`show_setup_pages` in `app/panels.rs`: Start, then **Devices** (DMX outputs,
+Audio inputs, Controllers, DMX inputs), **Rig** (Fixture types, Fixtures,
+Groups) and **Library** (Palettes with the palette groups, Gradients);
+`SETUP_AREAS` holds titles and the one-sentence purpose of each page; all
+pages built from `widgets/setup_ui.rs`; the device pages show live feedback,
+see "Device status" below) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
+(`update_frame`) and `app/panels.rs`. **Vocabulary**: the UI says *fixture*
+for an `Object`, *fixture type* for a `Fixture` and *DMX output* (or just
+output) for an interface (`interface_id`, `InterfaceManager`); *Controllers*
+for input controllers, *Palettes* and *Gradients* for the library pages. The
+code, the files and the node and port names keep the old words, and the
+`setup_tab` value in `settings.json` keeps its old names (`Interfaces`,
+`Objects`, ...; an unknown one opens Start). The **Start** page
+(`app/setup_start.rs`) is a five-step checklist from nothing to light; its
+done-logic is pure (`facts_of`, `done`) and the two graph steps come from
+`NodeGraph::light_path`. The window opens on Start while the setup has no
+output and no fixture. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
 import; the project only when saved.
 
 ---
@@ -229,8 +255,19 @@ import; the project only when saved.
   where a strip's first/last LED maps onto the group's normalized 0..1 axis.
   `end < start` means the strip is reversed.
 - For non-strip Color fixtures in a group, the **Effect Stack** computes
-  implicit positions from `i / (n-1)` based on order in `object_ids`. The
-  group_list UI has up/down arrow buttons to reorder.
+  implicit positions from `i / (n-1)` based on order in `object_ids`; the
+  member list has up/down arrows to reorder.
+- The group editor's picture (`group_space.rs`) is the main editor and takes
+  its items from `Geometry::target_specs` / `Geometry::heights`, the same
+  functions the Effect Stack uses, so it shows what the effects see. A member
+  strip without a `strip_layout` entry spans the whole axis at an automatic
+  height (`target_specs` adds it); the entry is made on the first edit. Gestures: click selects (its
+  numbers appear in a row under the picture), drag the body to move (x and y,
+  which makes the height explicit), drag an end to change start or end (past
+  the other end reverses the strip), drag a fixture. Drags snap to 0, 0.5, 1
+  and to the other items; Shift drags freely. "Spread evenly" places the
+  fixtures by member order, "Reset layout" goes back to automatic. A group's
+  header reads e.g. "6 strips, 948 LEDs".
 
 ### Gradient
 - `PortType::Gradient` carries `GRADIENT_STOP_COUNT` (8) stops. Convert with
@@ -304,7 +341,7 @@ import; the project only when saved.
 - Positions: `Geometry::position` gives (x, y), both 0..1 in the group's space
   (y from the top). A strip's `StripLayout::y` and a fixture's
   `FixturePlacement` (x, y) are set by hand in the group editor's "Space"
-  picture; without them strips fall into rows by their spans (the shelf's
+  picture (the main editor of a group); without them strips fall into rows by their spans (the shelf's
   halves that touch share a row) and fixtures spread along the axis on the
   middle line. `Geometry::rows` ranks the heights for the stack preview.
   Wave Loop, Chase Loop and Comet Burst share six directions
@@ -382,6 +419,28 @@ import; the project only when saved.
   format got `"white": "Add"`. The new field has no serde default; the step is
   what makes old files valid.
 
+### Device status in the Setup pages
+- Each device row proves that the hardware works. Building blocks in
+  `setup_ui.rs`: `level_meter` (+ `meter_levels`, a `MeterState` kept in egui
+  memory: bar falls back, peak held 1 s, dB scale over 60 dB), `activity_light`
+  (`light_intensity`: full at the event, gone after 0.5 s), `counter_rate`
+  (`RateTracker`, windows of 0.5 s), shown in `ItemHeader::live`
+  (`Live::Meter` / `Live::Activity`).
+- Sources: **Interfaces**: `dmx_io::InterfaceStats` per interface (atomics: send
+  passes, universes of the last pass, failing flag; the error text is stored only
+  when it changes), written by `DmxOutputManager::tick` once per interface and
+  pass, published in `DmxSharedState::interface_stats`; `interface_errors` holds
+  interfaces that could not be built (set by `sync_interfaces` on the UI
+  thread). The Output column words it (`output_state`: Sending / Idle with a
+  reason / Error). **Audio inputs**: the analyzer worker thread stores the
+  largest sample of each chunk with `fetch_max` in `AnalyzerWorker::peak`
+  (`AudioInputRuntime::peak`), the UI `swap`s it to 0 each frame
+  (`take_peak`); present with no analyzer too. **Input controllers**:
+  `ControllerRuntime::last_event`, stamped by `log_event` for every message of
+  MIDI and X1 sessions. **DMX inputs**: `Universe::last_rx` and `rate`.
+- `show_setup_tabs` asks for a repaint every 50 ms while one of these four tabs
+  is shown (the app otherwise idles at `idle_repaint_hz`).
+
 ### DMX monitor
 - Has a separate **interface** dropdown and **universe** number picker.
   Selecting any (interface, universe) registers it as a `test_universe` in
@@ -398,7 +457,7 @@ import; the project only when saved.
   Besides single bytes it controls whole values: a colour picker per colour
   channel and per strip (every pixel), a slider for a dimmer, Pan/Tilt drags
   (coarse and fine bytes together). They set byte overrides through
-  `encode_value`, which runs `Channel::write_dmx` (the live encoder: white
+  `identify::encode_value`, which runs `Channel::write_dmx` (the live encoder: white
   modes, the Separate white level, 16 bit), so a wrong white is found by asking
   for a known colour. A channel with an overridden byte shows its name in the
   override colour and a Release button; each object has one for all its bytes.
@@ -407,6 +466,37 @@ import; the project only when saved.
   of channels that make one value, that value: the colour sent (per pixel on
   a strip), a dimmer's grey, a marker for pan and for tilt (coarse + fine
   together). The header names the hovered channel (object / channel / byte).
+
+### Fixtures page: conflicts, universe map, Identify
+- `patch::conflicts` lists, per object, the objects on the same interface +
+  net/subnet/universe whose channels intersect (interface 0 objects among
+  themselves) and the channels past 512 that are cut off. The table shows such
+  an object's Ch cell in `SEM_DANGER` with the reason on hover, and one line
+  above the table counts them.
+- The **universe map** (`widgets/universe_map.rs`, collapsible, between the
+  table and Add fixtures) has one bar per used (interface, universe), each a
+  single rect painted by hand. A block is an object in the colour the DMX
+  monitor's overlay uses (`theme::link_color(name)`); overlaps are filled in
+  `SEM_DANGER`. A click selects (the table's selection; Ctrl toggles, Shift
+  ranges), a drag changes the start channel (whole channels, snaps to a
+  neighbour's end or start within a few pixels, a selected group in the same
+  universe moves together, never past 1..=512). The pending Add shows as ghost
+  blocks (`AddForm::preview`, set while the form is drawn, so it is a frame
+  late; a repaint is requested when it changes). Geometry is pure functions at
+  the top of the file, tested.
+- **Identify** (`widgets/identify.rs`, `setup_ui::identify_button`): while the
+  button is held, `Identify::hold(shared, objects, ids)` overrides the bytes of
+  those objects to full (colours white through `Channel::write_dmx` with the
+  white level at 1.0, dimmers 1.0, every strip pixel white; pan/tilt and raw
+  untouched) in `DmxSharedState::universes[..].overrides` on the UI thread; the
+  engine's DMX tick merges them as it does any override. It remembers per byte
+  what override was there before and restores that, so a monitor override
+  survives. `Identify::frame_end` runs every frame from `update_frame`, also
+  with the Setup window closed, and ends it in any frame where nothing called
+  `hold`. An object with no interface is not identified; Blackout and Bypass
+  still win (the hover text says so). The Groups page calls `hold` with a
+  group's member ids (button under the name) and with the member selected in
+  the Space picture (`group_space::IdentifyAsk`).
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one
@@ -454,7 +544,7 @@ import; the project only when saved.
   sent, only on change. Removing an entry from the middle moves the wires after
   it via `NodeWidget::take_removed_port` and `NodeGraph::remap_removed_ports`.
 - **DMX Input** (Art-Net from another lighting desk, e.g. Chamsys): a *DMX
-  input* in the setup (`SetupFile::dmx_inputs`, tab "DMX Inputs") lists the
+  input* in the setup (`SetupFile::dmx_inputs`, page "DMX inputs") lists the
   universes (15-bit port addresses, shown as net.sub.universe) a desk sends us.
   `dmx_input::DmxInputHub` (worker in `dmx_input/artnet.rs`) listens on UDP 6454
   (SO_REUSEPORT, so other Art-Net software can share the port; only open while an
@@ -471,7 +561,7 @@ import; the project only when saved.
   lowest channel that moved on the desk. Values hold when the desk goes quiet;
   `connected` is high while a universe has had a packet in the last 5 s.
   sACN input would be another `DmxInputKind` feeding the same hub.
-- **Finding Art-Net nodes**: the setup's Interfaces tab lists the nodes on
+- **Finding Art-Net nodes**: the setup's DMX outputs page lists the nodes on
   the network under "Found on the network", each with "Add interface" (an
   Art-Net interface sending straight to that address). The hub's socket does
   it, since ArtPollReply goes to port 6454 of the asker: while the tab is on

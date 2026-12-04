@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::analyzers::{
-    AnalyzerConfig, AnalyzerHandle, AnalyzerKind, AnalyzerWorker, SharedAnalyzerFrame,
+    AnalyzerConfig, AnalyzerHandle, AnalyzerKind, AnalyzerWorker, SharedAnalyzerFrame, SharedPeak,
 };
 use crate::audio::backend::{
     AudioBackendKind, DEFAULT_SAMPLE_RATE, InputStream, StreamRequest, backend_for, mk_subscriber,
@@ -63,6 +63,9 @@ pub struct AudioInputRuntime {
     /// delay-aligned snapshot of all analyzer outputs. `None` until the
     /// stream is up.
     pub analyzer_frame: Option<SharedAnalyzerFrame>,
+    /// Peak of the input's own samples, for the level meter of the Setup tab.
+    /// `None` until the stream is up.
+    pub peak: Option<SharedPeak>,
     pub status: ConnectionStatus,
     /// Negotiated sample rate from the backend once the stream opens (0 until then).
     pub actual_sample_rate: u32,
@@ -85,6 +88,7 @@ impl AudioInputRuntime {
             analyzer_kinds: c.analyzers.iter().map(|a| a.kind).collect(),
             analyzer_handles: Vec::new(),
             analyzer_frame: None,
+            peak: None,
             status: ConnectionStatus::Disconnected,
             actual_sample_rate: 0,
             actual_buffer_frames: 0,
@@ -273,6 +277,7 @@ impl AudioInputManager {
             analyzer_kinds: Vec::new(),
             analyzer_handles: Vec::new(),
             analyzer_frame: None,
+            peak: None,
             status: ConnectionStatus::Disconnected,
             actual_sample_rate: 0,
             actual_buffer_frames: 0,
@@ -463,6 +468,7 @@ impl AudioInputManager {
                 if !live_ids.contains(&c.id) {
                     c.analyzer_handles.clear();
                     c.analyzer_frame = None;
+                    c.peak = None;
                 }
             }
         }
@@ -516,6 +522,7 @@ impl AudioInputManager {
                     let worker = AnalyzerWorker::spawn(rx, actual_sr, kinds);
                     let handles = worker.handles.clone();
                     let frame = worker.frame.clone();
+                    let peak = worker.peak.clone();
 
                     self.streams.push(ActiveStream {
                         input_id: *id,
@@ -532,6 +539,7 @@ impl AudioInputManager {
                     if let Some(c) = state.iter_mut().find(|c| c.id == *id) {
                         c.analyzer_handles = handles;
                         c.analyzer_frame = Some(frame);
+                        c.peak = Some(peak);
                         c.status = ConnectionStatus::Connected;
                         c.actual_sample_rate = actual_sr;
                         c.actual_buffer_frames = actual_bs;

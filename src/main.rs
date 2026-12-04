@@ -157,6 +157,7 @@ struct LightBeatApp {
     outline_filter: String,
     dmx_monitor: widgets::dmx_monitor::DmxMonitor,
     dmx_shared: dmx_io::SharedDmxState,
+    identify: widgets::identify::Identify,
     object_store: dmx_io::SharedObjectStore,
     effect_hub: engine::effects::EffectHub,
     stack_names: widgets::nodes::output::effect::SharedStackNames,
@@ -289,6 +290,7 @@ impl LightBeatApp {
             outline_filter: String::new(),
             dmx_monitor: widgets::dmx_monitor::DmxMonitor::new(),
             dmx_shared,
+            identify: widgets::identify::Identify::default(),
             object_store,
             group_ctx,
             fixture_manager: widgets::fixture_list::FixtureManager::new(),
@@ -321,6 +323,10 @@ impl LightBeatApp {
         // Load hardware setup (fixtures + interfaces).
         app.load_setup();
         app.setup_baseline = app.current_setup();
+        // Nothing patched yet: the window opens on its checklist.
+        if app.interface_manager.interfaces.is_empty() && app.object_manager.objects.is_empty() {
+            app.setup_active_tab = SetupTab::Start;
+        }
 
         app.register_node_factories();
         app.sync_group_context();
@@ -433,16 +439,21 @@ impl LightBeatApp {
     /// Build and send DMX output interfaces to the engine.
     fn sync_interfaces(&mut self) {
         let mut ifaces: Vec<(u32, Box<dyn interfaces::DmxOutput>)> = Vec::new();
+        let mut errors = std::collections::HashMap::new();
         for entry in &self.interface_manager.interfaces {
             if !entry.enabled { continue; }
             let config = interfaces::DmxOutputConfig::from_output_config(&entry.config);
             if let Some(cfg) = config {
                 match cfg.build() {
                     Ok(output) => ifaces.push((entry.id, output)),
-                    Err(e) => eprintln!("Failed to create interface '{}': {}", entry.name, e),
+                    Err(e) => {
+                        eprintln!("Failed to create interface '{}': {}", entry.name, e);
+                        errors.insert(entry.id, e);
+                    }
                 }
             }
         }
+        self.dmx_shared.lock().interface_errors = errors;
         self.engine.send(EngineCommand::SetInterfaces(ifaces));
     }
 

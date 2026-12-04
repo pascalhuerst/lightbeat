@@ -61,7 +61,7 @@ A MIDI fader box or a BCF2000 in the Setup holds a list of controls you have lea
 For a device that is only used by one project, or one you do not want in the Setup, use MIDI Input instead. The Launchpad S, Push 1 and X1 have nodes of their own.
 
 ## How
-- Choose the controller in the inspector. The list shows the controllers of the Setup (View, Setup, Input Controllers). Add and learn the controls there. The node has one output for each learned control, named as the control is named in the Setup.
+- Choose the controller in the inspector. The list shows the controllers of the Setup (View, Setup, Controllers). Add and learn the controls there. The node has one output for each learned control, named as the control is named in the Setup.
 - A control can give its value, 0 to 1, or for a button a pulse when pressed or when released. You set this in the Setup. A pulse lasts one tick.
 - Controllers that can show state, such as the BCF2000 with its motor faders and LEDs, also get an input for each control. Wire a signal in and the device shows it. A control can be switched to not do this in the Setup.
 - The device is not looked for all the time. If the controller is not found, the outputs stay at 0 and the node waits. Plug it in and press Rescan in the status bar.
@@ -84,7 +84,7 @@ Reads what another lighting desk sends over Art-Net and gives it to you as value
 Sometimes a show is run from a desk and LightBeat does the pixel work: the desk sends a master fader, a color and a "go" on a few DMX channels, and LightBeat answers with effects. The DMX Input turns those channels into signals you can wire like any other: a brightness, a color for a Fill, a trigger that starts an effect.
 
 ## How
-- First add a DMX input in the Setup (tab "DMX Inputs") and list the universes the desk sends. Then choose it in this node's inspector.
+- First add a DMX input in the Setup (page "DMX inputs") and list the universes the desk sends. Then choose it in this node's inspector.
 - Press "Add output" in the inspector for each signal you need and choose its kind: Value, Color, Position, Gate, Trigger or Selector. The node gets one output of the right type for each.
 - Each output is made of sources. A source is a channel of one of the input's universes, 1 to 512. Set a fine channel too for 16 bit, Invert to turn it around, and a range (low and high) to stretch a part of the channel to 0 to 1. Learn picks the lowest channel that moves on the desk, so press it and move the fader.
 - Color takes red, green and blue from three channels, or hue, saturation and value. Switch on the dimmer for a fourth channel that scales the color. Position takes pan and tilt.
@@ -139,7 +139,7 @@ The Ableton Push 1 pad grid and buttons, grouped as events with an address, and 
 The Push has 64 pads, 16 buttons in two rows, encoders, a touch strip and transport buttons. One output per control would be 120 wires. This node groups them: a pad press is one pulse with the position and the velocity beside it. Use it to play the show on the pads: pick a scene, flash an effect, mark the beat. The LEDs go back the same way, so the pad grid can show what is on.
 
 ## How
-- Add a Push 1 in the Setup (Input Controllers) with its input and output ports, then choose it in this node. The Push must be in User mode. Only a controller of that kind is listed.
+- Add a Push 1 in the Setup (Controllers) with its input and output ports, then choose it in this node. The Push must be in User mode. Only a controller of that kind is listed.
 - A press gives a trigger and the address with it. pad trigger pulses on every change of a pad, press and release, with pad x (column 0 to 7, left to right), pad y (row 0 to 7, 0 is the bottom row) and pad vel (velocity 0 to 1, 0 on release). Use a Compare on pad vel to take only presses.
 - Events come out one per tick so that a quick burst is not lost. This is why the address is separate from the trigger: read x and y when the trigger is high.
 - The top row buttons and the bottom row buttons work the same way: btn top trigger with btn top col (0 to 7) and btn top val, and the bottom row likewise.
@@ -211,7 +211,7 @@ The Native Instruments Kontrol X1 (Mk1) as a control surface: every button, enco
 The X1 has two decks of buttons, four encoders and eight pots. It gives you hands-on control of a lighting patch: pots for levels, buttons for flashes and scene changes, encoders for stepping through things. LEDs let the device show the state of the patch.
 
 ## How
-- Add an X1 in the Setup (Input Controllers). It needs no port settings: the X1 is found over USB. On Linux it needs the udev rule from `contrib/70-lightbeat-x1.rules`. Then choose it in this node.
+- Add an X1 in the Setup (Controllers). It needs no port settings: the X1 is found over USB. On Linux it needs the udev rule from `contrib/70-lightbeat-x1.rules`. Then choose it in this node.
 - The device is looked for when the setup loads, after edits and when you press Rescan in the status bar, not all the time. If the X1 is missing, the outputs read 0.
 - The names say what and where: D1 and D2 are deck 1 and deck 2. Buttons give 1 while held. Pots give 0 to 1.
 - The four encoders, Browse and Loop on each deck, give a phase that wraps: 24 clicks make one round. Put a Phase Accumulator behind one to get a counter with limits, for example for a speed or an effect index.
@@ -314,7 +314,7 @@ The Novation Launchpad S: 64 pads, 8 side buttons and 8 round top buttons as out
 The Launchpad is a grid of buttons that can light up. It is a good surface for a show: each pad picks a scene or triggers an effect, and its LED shows what is on. The node gives each pad an output and an input to light it, and a bus of all pads together so that a whole grid can be handled with one wire.
 
 ## How
-- Add a Launchpad S in the Setup (Input Controllers) with its input and output port, then choose it in this node. The device is looked for when the setup loads, after edits and when you press Rescan, not all the time.
+- Add a Launchpad S in the Setup (Controllers) with its input and output port, then choose it in this node. The device is looked for when the setup loads, after edits and when you press Rescan, not all the time.
 - The pads are named by row and column: pad r1c1 is the top left pad, r1c8 the top right, r8c1 the bottom left. Rows count from the top.
 - A pad gives the velocity of the hit, 0 to 1, and 0 when released. To use a pad as a button, compare it with a threshold, or take the rising edge.
 - pads is the whole grid as a bus of 64 lanes. Lane 1 is pad r1c1, lane 2 is r1c2 and lane 9 is r2c1. Use Bus Pick to take one pad out of it, or feed the bus to a node that handles lanes. See the topic on buses.
@@ -503,7 +503,7 @@ Listens to a sound input and turns the music into signals: beat clock, levels, d
 This is how the lights hear the room. A microphone or a line from a mixer goes in, and out come the signals the show needs: a beat clock to drive chases in time, the kick as a trigger, the level of the bass as a brightness, a drop to switch the scene. The beat clock output is the usual master clock when there is no Link source.
 
 ## How
-- Define the audio input in the Setup (tab "Audio Inputs"): which device and channel, and which analyzers it runs. Then choose it in this node's inspector. The node gets its ports from the analyzers of that input, so a new node has none until you choose an input. Adding or removing an analyzer in the Setup changes the ports.
+- Define the audio input in the Setup (page "Audio inputs"): which device and channel, and which analyzers it runs. Then choose it in this node's inspector. The node gets its ports from the analyzers of that input, so a new node has none until you choose an input. Adding or removing an analyzer in the Setup changes the ports.
 - Ports are named after the analyzer: "Clock: beat", "Drums: kick" and so on. If the same analyzer is added twice, they are numbered: "Clock 2: beat".
 - The settings of an analyzer, such as the BPM range of the beat clock or the sensitivity of the drums, are in the inspector, under the analyzer's name.
 - The Clock analyzer needs a few seconds of music to find the tempo. Until it has, all its outputs are 0. Use its confidence output to see whether it is sure. Give it the real BPM range of the music (less than one octave) so it does not pick half or double. The bar_shift setting moves where the bar starts, and lead_ms moves the whole clock earlier or later.

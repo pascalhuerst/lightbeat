@@ -11,3 +11,4 @@ pub(crate) mod preferences;
 pub(crate) mod view;
 pub(crate) mod bookmarks;
 pub(crate) mod help;
+pub(crate) mod setup_start;

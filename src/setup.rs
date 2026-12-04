@@ -193,10 +193,10 @@ pub fn adapt_to_machine(setup: &mut SetupFile, machine: &Machine) -> Vec<String>
             continue;
         }
         if input.backend == AudioBackendKind::Cpal {
-            notes.push(format!("Audio input \"{}\": \"{}\" is not on this computer; it listens to the system default input. Pick another device in Setup, Audio Inputs.", input.name, input.device_name));
+            notes.push(format!("Audio input \"{}\": \"{}\" is not on this computer; it listens to the system default input. Pick another device in Setup, Audio inputs.", input.name, input.device_name));
             input.device_name = crate::audio::cpal_device::DEFAULT_INPUT.to_string();
         } else {
-            notes.push(format!("Audio input \"{}\": \"{}\" is not on this computer. Pick a device in Setup, Audio Inputs.", input.name, input.device_name));
+            notes.push(format!("Audio input \"{}\": \"{}\" is not on this computer. Pick a device in Setup, Audio inputs.", input.name, input.device_name));
             input.device_name.clear();
         }
     }

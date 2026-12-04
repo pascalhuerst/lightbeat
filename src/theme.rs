@@ -74,6 +74,10 @@ pub const DMX_CELL_BORDER: Color32 = Color32::from_rgb(50, 50, 56);
 pub const DMX_LABEL: Color32 = Color32::from_rgb(160, 160, 170);
 pub const DMX_VALUE: Color32 = Color32::from_rgb(200, 200, 210);
 pub const DMX_OVERRIDE: Color32 = Color32::from_rgb(240, 160, 40);
+/// Name inside a block of the universe map (the blocks are light, see `link_color`).
+pub const MAP_BLOCK_TEXT: Color32 = Color32::from_gray(20);
+/// Thin outline that keeps two touching blocks of the universe map apart.
+pub const MAP_BLOCK_EDGE: Color32 = Color32::from_rgb(20, 20, 24);
 
 // ---------------------------------------------------------------------------
 // Data-type palette — one colour per PortType (consumed by `PortTypeUi::color`)

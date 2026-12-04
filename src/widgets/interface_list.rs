@@ -2,6 +2,7 @@ use egui::{self, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::dmx_input::{ARTNET_PORT, FoundNode, format_address};
+use crate::dmx_io::{InterfaceReport, SharedDmxState};
 use crate::objects::output::OutputConfig;
 use crate::theme;
 use crate::widgets::setup_ui;
@@ -140,7 +141,7 @@ impl InterfaceManager {
                         row.col(|ui| {
                             if self.has_node(node) {
                                 ui.colored_label(theme::TEXT_DIM, "in the list");
-                            } else if setup_ui::add_button(ui, "Add interface") {
+                            } else if setup_ui::add_button(ui, "Add output") {
                                 add = Some(index);
                             }
                         });
@@ -153,14 +154,20 @@ impl InterfaceManager {
     }
 
     /// `object_interface_ids`: the interface id of every object, to say what uses an interface.
+    /// `dmx`: where the engine publishes what each interface sends.
     /// `found` and `discovery_error`: what the search for Art-Net nodes came up with.
-    pub fn show(&mut self, ui: &mut Ui, object_interface_ids: &[u32], found: &[FoundNode], discovery_error: Option<&str>) {
+    pub fn show(&mut self, ui: &mut Ui, object_interface_ids: &[u32], dmx: &SharedDmxState, found: &[FoundNode], discovery_error: Option<&str>) {
         if self.interfaces.is_empty() {
-            setup_ui::empty_state(ui, "No interfaces yet. Add one below.");
+            setup_ui::empty_state(ui, "No DMX outputs yet. Add one below.");
         } else {
             let mut remove_id = None;
             let mut duplicate_id = None;
             let mut dirty = false;
+            let (bypass, reports, build_errors) = {
+                let shared = dmx.lock();
+                let reports: Vec<(u32, InterfaceReport)> = shared.interface_stats.iter().map(|(id, s)| (*id, s.report())).collect();
+                (shared.bypass, reports, shared.interface_errors.clone())
+            };
 
             // Name and Config split the leftover space; everything else auto-sizes.
             TableBuilder::new(ui)
@@ -169,12 +176,14 @@ impl InterfaceManager {
                 .column(Column::exact(60.0))                              // Enabled
                 .column(Column::auto())                                   // Kind
                 .column(Column::remainder().at_least(180.0).clip(true)) // Config
+                .column(Column::initial(200.0).at_least(110.0).clip(true)) // Sending
                 .column(Column::exact(52.0))                              // duplicate and delete
                 .header(20.0, |mut header| {
                     header.col(|ui| { ui.strong("Name"); });
                     header.col(|ui| { ui.strong("Enabled"); });
                     header.col(|ui| { ui.strong("Kind"); });
                     header.col(|ui| { ui.strong("Config"); });
+                    header.col(|ui| { ui.strong("Output"); });
                     header.col(|_ui| {});
                 })
                 .body(|mut body| {
@@ -199,11 +208,25 @@ impl InterfaceManager {
                                 show_config_editor(ui, entry.id, &mut entry.config);
                             });
                             row.col(|ui| {
+                                let report = reports.iter().find(|(id, _)| *id == entry.id).map(|(_, r)| r);
+                                let fps = setup_ui::counter_rate(ui, ("iface_fps", entry.id), report.map_or(0, |r| r.frames));
+                                let preview = matches!(entry.config, OutputConfig::None);
+                                let state = output_state(
+                                    entry.enabled,
+                                    preview,
+                                    build_errors.get(&entry.id).map(String::as_str),
+                                    report,
+                                    fps,
+                                    bypass,
+                                );
+                                show_output_state(ui, &state);
+                            });
+                            row.col(|ui| {
                                 ui.horizontal(|ui| {
-                                    if setup_ui::duplicate_button(ui, "Duplicate interface") {
+                                    if setup_ui::duplicate_button(ui, "Duplicate output") {
                                         duplicate_id = Some(entry.id);
                                     }
-                                    let hover = setup_ui::delete_hover("Delete interface", setup_ui::use_count(entry.id, object_interface_ids), "object");
+                                    let hover = setup_ui::delete_hover("Delete output", setup_ui::use_count(entry.id, object_interface_ids), "fixture");
                                     if setup_ui::delete_button(ui, &hover) {
                                         remove_id = Some(entry.id);
                                     }
@@ -227,7 +250,7 @@ impl InterfaceManager {
 
         ui.separator();
         ui.horizontal(|ui| {
-            if setup_ui::add_button(ui, "Add Art-Net interface") {
+            if setup_ui::add_button(ui, "Add Art-Net output") {
                 let id = self.next_id;
                 self.next_id += 1;
                 self.interfaces.push(InterfaceEntry {
@@ -241,7 +264,7 @@ impl InterfaceManager {
                 });
                 self.needs_sync = true;
             }
-            if setup_ui::add_button(ui, "Add sACN interface") {
+            if setup_ui::add_button(ui, "Add sACN output") {
                 let id = self.next_id;
                 self.next_id += 1;
                 self.interfaces.push(InterfaceEntry {
@@ -257,6 +280,69 @@ impl InterfaceManager {
         });
 
         self.show_found(ui, found, discovery_error);
+    }
+}
+
+/// What an interface is doing right now, as the Output column words it.
+#[derive(Debug, PartialEq)]
+enum OutputState {
+    Disabled,
+    Preview,
+    Sending { fps: u32, universes: u32 },
+    Idle(&'static str),
+    Error(String),
+}
+
+const IDLE_UNUSED: &str = "Nothing is sent: no fixture uses this output and no test universe is on it (DMX monitor).";
+const IDLE_BYPASS: &str = "Nothing is sent: Bypass is on in the status bar.";
+const IDLE_STALLED: &str = "No packet went out in the last moments. The engine may have stopped, or the output was only just set up.";
+
+/// Pure so the wording can be tested: `report` is None until the engine has
+/// taken the interface over, `fps` is the measured rate of sending passes.
+fn output_state(enabled: bool, preview: bool, build_error: Option<&str>, report: Option<&InterfaceReport>, fps: f64, bypass: bool) -> OutputState {
+    if !enabled {
+        return OutputState::Disabled;
+    }
+    if preview {
+        return OutputState::Preview;
+    }
+    if let Some(e) = build_error {
+        return OutputState::Error(e.to_string());
+    }
+    let Some(report) = report else { return OutputState::Idle(IDLE_STALLED) };
+    if let Some(e) = &report.error {
+        return OutputState::Error(e.clone());
+    }
+    if bypass {
+        return OutputState::Idle(IDLE_BYPASS);
+    }
+    if report.universes == 0 {
+        return OutputState::Idle(IDLE_UNUSED);
+    }
+    if fps < 0.5 {
+        return OutputState::Idle(IDLE_STALLED);
+    }
+    OutputState::Sending { fps: fps.round() as u32, universes: report.universes }
+}
+
+fn show_output_state(ui: &mut Ui, state: &OutputState) {
+    match state {
+        OutputState::Disabled => {
+            setup_ui::status_badge(ui, setup_ui::Status::Disabled);
+        }
+        OutputState::Preview => {
+            ui.colored_label(theme::TEXT_DIM, "Preview");
+        }
+        OutputState::Sending { fps, universes } => {
+            let unit = if *universes == 1 { "universe" } else { "universes" };
+            ui.colored_label(theme::SEM_SUCCESS, format!("Sending, {fps} fps, {universes} {unit}"));
+        }
+        OutputState::Idle(why) => {
+            ui.colored_label(theme::TEXT_DIM, "Idle").on_hover_text(*why);
+        }
+        OutputState::Error(e) => {
+            ui.colored_label(theme::SEM_DANGER, format!("Error: {e}")).on_hover_text(e);
+        }
     }
 }
 
@@ -300,6 +386,33 @@ fn show_config_editor(ui: &mut Ui, id: u32, cfg: &mut OutputConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn report(universes: u32, error: Option<&str>) -> InterfaceReport {
+        InterfaceReport { frames: 10, universes, error: error.map(String::from) }
+    }
+
+    #[test]
+    fn output_state_words() {
+        let r = report(6, None);
+        assert_eq!(output_state(false, false, None, Some(&r), 44.0, false), OutputState::Disabled);
+        assert_eq!(output_state(true, true, None, None, 0.0, false), OutputState::Preview);
+        assert_eq!(output_state(true, false, None, Some(&r), 43.6, false), OutputState::Sending { fps: 44, universes: 6 });
+        assert_eq!(output_state(true, false, None, Some(&report(0, None)), 0.0, false), OutputState::Idle(IDLE_UNUSED));
+        assert_eq!(output_state(true, false, None, Some(&r), 44.0, true), OutputState::Idle(IDLE_BYPASS));
+        assert_eq!(output_state(true, false, None, Some(&r), 0.0, false), OutputState::Idle(IDLE_STALLED));
+        assert_eq!(output_state(true, false, None, None, 0.0, false), OutputState::Idle(IDLE_STALLED));
+    }
+
+    #[test]
+    fn errors_win_over_everything_but_disabled() {
+        let failing = report(6, Some("Failed to send Art-Net packet: unreachable"));
+        assert_eq!(
+            output_state(true, false, None, Some(&failing), 44.0, true),
+            OutputState::Error("Failed to send Art-Net packet: unreachable".into())
+        );
+        assert_eq!(output_state(true, false, Some("bind failed"), None, 0.0, false), OutputState::Error("bind failed".into()));
+        assert_eq!(output_state(false, false, Some("bind failed"), None, 0.0, false), OutputState::Disabled);
+    }
 
     #[test]
     fn duplicate_copies_the_configuration() {
