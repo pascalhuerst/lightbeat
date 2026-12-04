@@ -483,3 +483,94 @@ mod stack_tree_tests {
         assert!(!g.go_to_node(NodeId(99)));
     }
 }
+
+/// What one node says about the stacks and effects, for `light_path_of`.
+struct StackFacts {
+    /// The stack's own name, for a stack.
+    stack: Option<String>,
+    /// The stack it is sent to (an effect, or a stack that is not a root).
+    link: Option<String>,
+    is_effect: bool,
+    groups: usize,
+}
+
+/// How far the graph is on the way from nothing to light: the Setup's Start
+/// page shows it as the last two steps of its checklist.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LightPath {
+    pub has_stack: bool,
+    /// A stack that is sent nowhere and has a group picked.
+    pub root_with_group: bool,
+    pub has_effect: bool,
+    /// An effect that points at a stack that exists.
+    pub effect_on_stack: bool,
+}
+
+fn light_path_of(nodes: &[StackFacts]) -> LightPath {
+    let stack_exists = |name: &str| nodes.iter().any(|n| n.stack.as_deref() == Some(name));
+    LightPath {
+        has_stack: nodes.iter().any(|n| n.stack.is_some()),
+        root_with_group: nodes.iter().any(|n| n.stack.is_some() && n.link.is_none() && n.groups > 0),
+        has_effect: nodes.iter().any(|n| n.is_effect),
+        effect_on_stack: nodes.iter().any(|n| n.is_effect && n.link.as_deref().is_some_and(stack_exists)),
+    }
+}
+
+impl NodeGraph {
+    /// Read from the nodes of every level when asked, which is only while the
+    /// Start page is on screen.
+    pub fn light_path(&self) -> LightPath {
+        let facts: Vec<StackFacts> = self
+            .levels
+            .iter()
+            .flat_map(|l| l.nodes.iter())
+            .map(|n| StackFacts {
+                stack: n.stack_name(),
+                link: n.linked_stack(),
+                is_effect: n.stack_name().is_none() && !n.effect_kind().is_empty(),
+                groups: n.root_groups().len(),
+            })
+            .collect();
+        light_path_of(&facts)
+    }
+}
+
+#[cfg(test)]
+mod light_path_tests {
+    use super::*;
+
+    fn stack(name: &str, link: Option<&str>, groups: usize) -> StackFacts {
+        StackFacts { stack: Some(name.into()), link: link.map(Into::into), is_effect: false, groups }
+    }
+
+    fn effect(link: Option<&str>) -> StackFacts {
+        StackFacts { stack: None, link: link.map(Into::into), is_effect: true, groups: 0 }
+    }
+
+    #[test]
+    fn nothing_is_done_in_an_empty_graph() {
+        assert_eq!(light_path_of(&[]), LightPath::default());
+    }
+
+    #[test]
+    fn a_stack_needs_to_be_a_root_with_a_group() {
+        assert!(!light_path_of(&[stack("A", None, 0)]).root_with_group);
+        assert!(!light_path_of(&[stack("A", Some("B"), 0), stack("B", None, 0)]).root_with_group);
+        let p = light_path_of(&[stack("A", None, 1)]);
+        assert!(p.has_stack && p.root_with_group);
+    }
+
+    #[test]
+    fn an_effect_counts_when_it_points_at_a_stack_that_exists() {
+        let lone = light_path_of(&[effect(None)]);
+        assert!(lone.has_effect && !lone.effect_on_stack);
+        assert!(!light_path_of(&[stack("A", None, 1), effect(Some("Gone"))]).effect_on_stack);
+        assert!(light_path_of(&[stack("A", None, 1), effect(Some("A"))]).effect_on_stack);
+    }
+
+    #[test]
+    fn a_stack_sent_to_a_stack_is_not_an_effect() {
+        let p = light_path_of(&[stack("A", None, 1), stack("B", Some("A"), 0)]);
+        assert!(!p.has_effect && !p.effect_on_stack);
+    }
+}

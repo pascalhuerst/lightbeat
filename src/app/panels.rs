@@ -359,7 +359,7 @@ impl LightBeatApp {
         egui::ScrollArea::both().id_salt(("setup_page", tab)).auto_shrink([false, false]).show(ui, |ui| {
             match tab {
                 SetupTab::Start => {
-                    ui.label("The checklist is not built yet.");
+                    self.show_start_page(ui);
                 }
                 SetupTab::DmxOutputs => {
                     let refs: Vec<u32> = self.object_manager.objects.iter().map(|o| o.interface_id).collect();

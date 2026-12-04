@@ -18,6 +18,8 @@ mod desk;
 mod desk_view;
 mod help_node;
 mod instances;
+
+pub use links::LightPath;
 #[cfg(test)]
 mod instances_tests;
 #[cfg(test)]
