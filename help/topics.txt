@@ -403,13 +403,20 @@ A bus passes through a portal unchanged. Its width is taken from the wire into t
 A group is a set of objects, the strips and the fixtures, that effects treat as one picture. Every effect draws on the group's axis from 0 to 1. This is how one Wave Loop can run across six LED strips as if they were one long strip.
 
 ## Making a group
-In Setup, Groups, add a group and put objects in it. For fixtures that are not strips, the order in the list decides where each one sits on the axis, spread evenly from first to last. Use the arrows to reorder them.
+In Setup, Groups, add a group and press Add members. Filter the list, tick the objects you want, or pick Select all shown, and press Add. The header of a group says what is inside, for example 6 strips, 948 LEDs. For fixtures that are not strips and have not been placed by hand, the order in the member list decides where each one sits on the axis, spread evenly from first to last. Use the arrows to reorder them. The member list starts closed when a group has many members.
 
 ## Strips on the axis
-A strip has a logical start and end, both on the 0 to 1 axis. The first LED goes to the start and the last to the end. If the end is lower than the start, the strip is reversed. That is how strips that have their first LED in the middle of a shelf, going outward on both sides, line up into one picture.
+A strip has a start and an end on the 0 to 1 axis. The first LED goes to the start and the last to the end. If the end is lower than the start, the strip is reversed. That is how strips that have their first LED in the middle of a shelf, going outward on both sides, line up into one picture. A strip that was never placed is drawn faint and marked not placed. Effects do not see it until you place it or press Reset layout.
 
 ## The Space picture
-Below the strips in the group editor is the Space picture. Drag a strip or a fixture to place it, left and right along the axis, up and down for height. Tick height on a strip to place it at a height by hand. Without one, strips fall into rows by their order and spans. Heights matter to the effects that move Down and Up and to Ripple Burst and Spark Burst, which measure distance across the picture. It is 2D only.
+The picture under the group's name is where you arrange the group. It shows what the effects see: left to right is the axis, top to bottom is the height. A strip is a bar with a dot at its first LED and an arrowhead at its last. A fixture is a dot.
+- Click an item to select it. Its numbers appear under the picture: start, end, reverse and height for a strip, X and Y for a fixture.
+- Drag a strip by its body to move it left and right and up and down. Drag one end to change the start or the end. Drag an end past the other one and the strip is reversed.
+- Drag a fixture to place it.
+- Dragging snaps to 0, the middle, 1 and to the ends and heights of the other items. Hold Shift to drag freely.
+- Items you have not moved stand where the effects put them by themselves: strips in rows by their order and span, fixtures spread along the middle line. Moving one makes its place your own.
+- Spread evenly puts the fixtures along the axis in the order of the member list. Reset layout, which asks twice, goes back to the automatic places.
+Heights matter to the effects that move Down and Up and to Ripple Burst and Spark Burst, which measure distance across the picture. It is 2D only.
 
 ## How effects use it
 - Fill, Wave Loop, Chase Loop and Flash Burst paint by the place on the axis.
@@ -465,7 +472,7 @@ Setup is where you describe your hardware: what lights you have, where they are 
 - Interfaces: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
 - Fixture templates: what the channels of a kind of fixture are, including LED strips with their pixel layout.
 - Objects: the fixtures themselves, each made from a template with a DMX address and an interface.
-- Groups: the objects that act as one picture, and where each strip sits on the 0..1 axis.
+- Groups: the objects that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis.
 - Color palettes, Palette groups, Gradient presets: colors you reuse.
 - Audio inputs, Input controllers, DMX inputs: the inputs that nodes read.
 

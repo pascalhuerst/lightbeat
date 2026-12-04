@@ -102,9 +102,11 @@ src/
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
 │   ├── object_list.rs            # Fixture instances (address, interface).
-│   ├── group_list.rs             # Groups, strip layout, the "Space" picture,
-│   │                             # member reorder. group_context.rs shares the
-│   │                             # groups with the node widgets.
+│   ├── group_list.rs             # Groups: header summary, member list and the
+│   │                             # "Add members" panel. group_context.rs shares
+│   │                             # the groups with the node widgets.
+│   ├── group_space.rs            # The Space picture, the group's main editor
+│   │                             # (hit-test, snapping, drag maths are pure).
 │   ├── color_palette_list.rs     # Palettes (a palette = 4 colors).
 │   ├── color_palette_group_list.rs
 │   ├── gradient_preset_list.rs   # Reusable gradient presets.
@@ -229,8 +231,20 @@ import; the project only when saved.
   where a strip's first/last LED maps onto the group's normalized 0..1 axis.
   `end < start` means the strip is reversed.
 - For non-strip Color fixtures in a group, the **Effect Stack** computes
-  implicit positions from `i / (n-1)` based on order in `object_ids`. The
-  group_list UI has up/down arrow buttons to reorder.
+  implicit positions from `i / (n-1)` based on order in `object_ids`; the
+  member list has up/down arrows to reorder.
+- The group editor's picture (`group_space.rs`) is the main editor and takes
+  its items from `Geometry::target_specs` / `Geometry::heights`, the same
+  functions the Effect Stack uses, so it shows what the effects see. A strip
+  only exists for effects once it has a `strip_layout` entry: "Add members"
+  and "Reset layout" make one (whole axis, automatic height), and a strip
+  without one is drawn as a ghost ("not placed"). Gestures: click selects (its
+  numbers appear in a row under the picture), drag the body to move (x and y,
+  which makes the height explicit), drag an end to change start or end (past
+  the other end reverses the strip), drag a fixture. Drags snap to 0, 0.5, 1
+  and to the other items; Shift drags freely. "Spread evenly" places the
+  fixtures by member order, "Reset layout" goes back to automatic. A group's
+  header reads e.g. "6 strips, 948 LEDs".
 
 ### Gradient
 - `PortType::Gradient` carries `GRADIENT_STOP_COUNT` (8) stops. Convert with
@@ -304,7 +318,7 @@ import; the project only when saved.
 - Positions: `Geometry::position` gives (x, y), both 0..1 in the group's space
   (y from the top). A strip's `StripLayout::y` and a fixture's
   `FixturePlacement` (x, y) are set by hand in the group editor's "Space"
-  picture; without them strips fall into rows by their spans (the shelf's
+  picture (the main editor of a group); without them strips fall into rows by their spans (the shelf's
   halves that touch share a row) and fixtures spread along the axis on the
   middle line. `Geometry::rows` ranks the heights for the stack preview.
   Wave Loop, Chase Loop and Comet Burst share six directions
