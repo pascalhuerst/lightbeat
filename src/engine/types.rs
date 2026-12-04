@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub use super::mappings::{HandControl, Mapping, MappingLive};
 pub use super::promoted::{PromotedKind, PromotedParam};
 pub use super::snapshots::SnapshotSet;
 use std::borrow::Cow;
@@ -311,6 +312,17 @@ pub struct NodeSharedState {
     pub snapshot_progress: f32,
     /// Param names the node refuses to have promoted (written by the engine).
     pub non_promotable: &'static [&'static str],
+    /// What drives this node's settings and controls: keys, controller inputs,
+    /// DMX channels (`engine::mappings`). UI-owned and saved with the node;
+    /// changes reach the engine through `pending_mappings`. Not copied by
+    /// duplicate, paste or macros, and per instance in a linked subgraph.
+    pub mappings: Vec<Mapping>,
+    pub pending_mappings: Option<Vec<Mapping>>,
+    /// Written by the engine: what each mapping's source and target are doing.
+    pub mapping_live: Vec<MappingLive>,
+    /// Written by the engine: what the mouse does on this node, by name, for
+    /// the targets a mapping can have besides the settings.
+    pub hand_controls: Vec<HandControl>,
     /// Show only the ports that have a wire (plus the variadic "+" ports).
     /// UI-owned and saved with the project; the engine never reads it.
     pub hide_unused_ports: bool,
@@ -360,6 +372,10 @@ impl NodeSharedState {
             snapshot_fading: false,
             snapshot_progress: 1.0,
             non_promotable: &[],
+            mappings: Vec::new(),
+            pending_mappings: None,
+            mapping_live: Vec::new(),
+            hand_controls: Vec::new(),
             hide_unused_ports: false,
             panel: None,
             desk: None,
@@ -612,6 +628,19 @@ pub trait ProcessNode: Send {
     /// hand, a wire may carry a BPM or a DMX value. The node must cope with
     /// whatever arrives.
     fn unclamped_input_params(&self) -> &'static [&'static str] { &[] }
+
+    /// What the mouse does on this node besides setting its params: a fader's
+    /// value, a button's press. Names are the saved address of a mapping, so a
+    /// resized group keeps "fader 3". Empty for nodes that are not controls.
+    fn hand_controls(&self) -> Vec<HandControl> { Vec::new() }
+    /// Where hand control `index` stands, 0..1 (what a Pickup mapping waits to cross).
+    fn hand_value(&self, _index: usize) -> f32 { 0.0 }
+    /// Do to hand control `index` exactly what the mouse would: a `Level` goes
+    /// to `value` (0..1) as a drag does, a `Press` goes down at 0.5 and up
+    /// again below it, and the node's own settings decide what that does. Where
+    /// the mouse would not react (an input drives the control and no override
+    /// is allowed) nothing happens.
+    fn set_hand_control(&mut self, _index: usize, _value: f32) {}
 
     fn save_data(&self) -> Option<serde_json::Value> { None }
     fn load_data(&mut self, _data: &serde_json::Value) {}

@@ -27,6 +27,7 @@ const IDLE_WAKE_EARLY_SECS: f32 = 0.003;
 impl LightBeatApp {
     pub(crate) fn update_frame(&mut self, ctx: &egui::Context) {
         self.frame_bookkeeping(ctx);
+        self.update_mappings(ctx);
 
         self.show_menu_bar(ctx);
 
@@ -604,6 +605,7 @@ impl LightBeatApp {
             InspectorMode::Auto => has_selection,
         };
         let in_subgraph = self.graph.active_level_index() != 0;
+        let mut mapping_request = None;
         if show_inspector {
             egui::SidePanel::right("inspector")
                 .default_width(250.0)
@@ -648,6 +650,12 @@ impl LightBeatApp {
                             } else if selected.len() == 1 {
                                 let node = &mut *selected.into_iter().next().unwrap();
                                 widgets::inspector::show_inspector(ui, node.as_mut(), in_subgraph);
+                                let shared = node.shared_state().clone();
+                                let names = engine::mappings::labels::SetupNames::capture(&self.sources);
+                                let learning = self.mapping_learn.as_ref().filter(|l| std::sync::Arc::ptr_eq(l.node(), &shared)).map(|l| l.target().clone());
+                                if let Some(request) = widgets::mappings_section::show(ui, &shared, &names, learning.as_ref()) {
+                                    mapping_request = Some((shared, request));
+                                }
                             } else {
                                 ui.heading(format!("{} nodes selected", selected.len()));
                                 ui.separator();
@@ -655,6 +663,11 @@ impl LightBeatApp {
                             }
                         });
                 });
+        }
+        match mapping_request {
+            Some((node, widgets::mappings_section::Request::Learn(target))) => self.start_learn(node, target),
+            Some((_, widgets::mappings_section::Request::Cancel)) => self.cancel_learn(),
+            None => {}
         }
     }
 

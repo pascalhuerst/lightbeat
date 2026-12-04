@@ -174,6 +174,32 @@ impl ProcessNode for FaderGroupProcessNode {
         }
     }
 
+    fn hand_controls(&self) -> Vec<HandControl> {
+        (1..=self.cell_count()).map(|n| HandControl::level(format!("fader {n}"))).collect()
+    }
+
+    /// What cell `index` shows under the mouse: the override when its input
+    /// may be overridden, the stored value otherwise.
+    fn hand_value(&self, index: usize) -> f32 {
+        let (Some(&enabled), Some(&mode)) = (self.inputs_enabled.get(index), self.mouse_override.get(index)) else { return 0.0 };
+        if enabled && mode.allows_override() {
+            self.override_values[index].unwrap_or(self.input_values[index])
+        } else {
+            self.mouse_values[index]
+        }
+    }
+
+    /// The drag of one cell, as `FaderProcessNode` has it.
+    fn set_hand_control(&mut self, index: usize, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        let (Some(&enabled), Some(&mode)) = (self.inputs_enabled.get(index), self.mouse_override.get(index)) else { return };
+        if !enabled {
+            self.mouse_values[index] = value;
+        } else if mode.allows_override() {
+            self.override_values[index] = Some(value);
+        }
+    }
+
     fn read_output(&self, ch: usize) -> f32 {
         // The bus lanes come first, then one output per cell.
         let bus = bus_lanes(self.cell_count());
@@ -312,6 +338,27 @@ mod tests {
         let mut b = FaderGroupProcessNode::new(NodeId(2));
         b.load_data(&saved);
         assert_eq!(b.save_data().unwrap(), saved);
+    }
+}
+
+#[cfg(test)]
+mod hand_tests {
+    use super::*;
+
+    #[test]
+    fn each_cell_is_a_fader_by_its_number_and_follows_the_mouse_rules() {
+        let mut n = FaderGroupProcessNode::new(NodeId(1));
+        let names: Vec<_> = n.hand_controls().into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["fader 1", "fader 2", "fader 3", "fader 4"]);
+        n.load_data(&serde_json::json!({ "inputs_enabled": [false, true, true, false], "mouse_override": ["no", "no", "clear_on_reset", "no"] }));
+        for i in 0..4 {
+            n.set_hand_control(i, 0.6);
+        }
+        n.process();
+        let out: Vec<f32> = (0..4).map(|i| n.read_output(i)).collect();
+        assert_eq!(out, vec![0.6, 0.0, 0.6, 0.6], "cell 2 is driven by its input and cannot be overridden");
+        assert_eq!(n.hand_value(2), 0.6);
+        n.set_hand_control(9, 1.0);
     }
 }
 

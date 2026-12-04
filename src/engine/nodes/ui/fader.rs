@@ -146,6 +146,31 @@ impl ProcessNode for FaderProcessNode {
         &["Input enabled"]
     }
 
+    fn hand_controls(&self) -> Vec<HandControl> {
+        vec![HandControl::level("value")]
+    }
+
+    /// What the fader shows under the mouse: the override when an input is
+    /// driving it and the mouse may override, the stored value otherwise.
+    fn hand_value(&self, _index: usize) -> f32 {
+        if self.inputs_enabled && self.mouse_override.allows_override() {
+            self.override_value.unwrap_or(self.input_value)
+        } else {
+            self.mouse_value
+        }
+    }
+
+    /// The drag of the widget: the stored value without an input, an override
+    /// with one that allows it, and nothing where the mouse is not sensed.
+    fn set_hand_control(&mut self, _index: usize, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        if !self.inputs_enabled {
+            self.mouse_value = value;
+        } else if self.mouse_override.allows_override() {
+            self.override_value = Some(value);
+        }
+    }
+
     fn params(&self) -> Vec<ParamDef> {
         vec![
             ParamDef::Choice {
@@ -237,6 +262,26 @@ impl ProcessNode for FaderProcessNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hand_control_does_what_a_drag_does() {
+        let mut f = FaderProcessNode::new(NodeId(1));
+        assert_eq!(f.hand_controls(), vec![HandControl::level("value")]);
+        f.set_hand_control(0, 0.4);
+        f.process();
+        assert_eq!(f.read_output(0), 0.4);
+        // With an input and no override allowed the mouse is not sensed.
+        f.set_param(1, ParamValue::Bool(true));
+        f.set_hand_control(0, 0.9);
+        f.write_input(0, 0.2);
+        f.process();
+        assert_eq!(f.read_output(0), 0.2);
+        // With the override allowed it takes over, and reads back as the override.
+        f.set_param(2, ParamValue::Choice(1));
+        f.set_hand_control(0, 0.9);
+        f.process();
+        assert_eq!((f.read_output(0), f.hand_value(0)), (0.9, 0.9));
+    }
 
     #[test]
     fn save_load_round_trip() {

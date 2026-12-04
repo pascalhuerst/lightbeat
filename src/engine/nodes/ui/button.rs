@@ -55,6 +55,8 @@ pub struct ButtonProcessNode {
     trigger_pending: bool,
     /// Current Logic output (1.0 high, 0.0 low).
     output: f32,
+    /// Whether the press of a hand control is down, so only its edge clicks.
+    hand_down: bool,
 
     /// Input signal (Logic).
     input_value: f32,
@@ -86,6 +88,7 @@ impl ButtonProcessNode {
             last_click_id: 0,
             trigger_pending: false,
             output: 0.0,
+            hand_down: false,
             input_value: 0.0,
             prev_input_value: 0.0,
             inputs_enabled: false,
@@ -119,6 +122,15 @@ impl ButtonProcessNode {
 
     fn rebuild_ports(&mut self) {
         self.inputs = ports_for(self.inputs_enabled).0;
+    }
+
+    /// Whether the mouse can click the button: not a toggle that an input
+    /// fully drives.
+    fn interactive(&self) -> bool {
+        match self.mode {
+            ButtonMode::Trigger => true,
+            ButtonMode::Toggle => !self.inputs_enabled || self.override_enabled,
+        }
     }
 
     fn handle_click(&mut self) {
@@ -192,6 +204,20 @@ impl ProcessNode for ButtonProcessNode {
 
     fn non_promotable_params(&self) -> &'static [&'static str] {
         &["Input enabled"]
+    }
+
+    fn hand_controls(&self) -> Vec<HandControl> {
+        vec![HandControl::press("press")]
+    }
+
+    /// A click, on the way down: the node's mode decides whether that fires a
+    /// trigger or flips the toggle.
+    fn set_hand_control(&mut self, _index: usize, value: f32) {
+        let down = value >= 0.5;
+        if down && !self.hand_down && self.interactive() {
+            self.handle_click();
+        }
+        self.hand_down = down;
     }
 
     fn params(&self) -> Vec<ParamDef> {
@@ -315,6 +341,42 @@ mod tests {
         assert_eq!(b.inputs().len(), 1);
         let out = b.save_data().unwrap();
         assert_eq!(out, serde_json::json!({ "label": "Go", "state": true, "override_state": null }));
+    }
+
+    #[test]
+    fn a_hand_press_clicks_once_and_the_mode_decides_what_that_does() {
+        let mut b = ButtonProcessNode::new(NodeId(1));
+        assert_eq!(b.hand_controls(), vec![HandControl::press("press")]);
+        b.set_hand_control(0, 1.0);
+        b.set_hand_control(0, 1.0);
+        b.process();
+        assert_eq!(b.read_output(0), 1.0, "a trigger fires");
+        b.set_hand_control(0, 0.0);
+        b.process();
+        assert_eq!(b.read_output(0), 0.0);
+        b.set_param(0, ParamValue::Choice(1));
+        b.set_hand_control(0, 1.0);
+        b.set_hand_control(0, 0.0);
+        b.process();
+        assert_eq!(b.read_output(0), 1.0, "a toggle flips and stays");
+        b.set_hand_control(0, 1.0);
+        b.process();
+        assert_eq!(b.read_output(0), 0.0);
+    }
+
+    #[test]
+    fn a_toggle_an_input_drives_is_not_clicked() {
+        let mut b = ButtonProcessNode::new(NodeId(1));
+        b.set_param(0, ParamValue::Choice(1));
+        b.set_param(1, ParamValue::Bool(true));
+        b.set_hand_control(0, 1.0);
+        b.process();
+        assert_eq!(b.read_output(0), 0.0, "the mouse would not sense it either");
+        b.set_hand_control(0, 0.0);
+        b.set_param(2, ParamValue::Bool(true));
+        b.set_hand_control(0, 1.0);
+        b.process();
+        assert_eq!(b.read_output(0), 1.0, "an override can be clicked");
     }
 
     #[test]

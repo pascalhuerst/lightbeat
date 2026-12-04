@@ -99,6 +99,7 @@ impl Rig {
                 let (type_name, id, shared) = (node.type_name(), node.node_id(), std::sync::Arc::clone(node.shared_state()));
                 let desc = self.table.iter().find(|d| d.name == type_name).unwrap();
                 let node = (desc.engine)(id, &self.ctx);
+                crate::app::registry::resend_lists(&mut shared.lock());
                 let cmd = if new.subgraph_path.is_empty() {
                     EngineCommand::AddNode { node, shared }
                 } else {

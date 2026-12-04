@@ -2,6 +2,7 @@ pub mod config_json;
 pub mod effects;
 pub mod graph;
 pub mod lanes;
+pub mod mappings;
 pub mod nodes;
 pub mod param_spec;
 pub mod probe;
@@ -59,6 +60,7 @@ impl EngineHandle {
         object_store: SharedObjectStore,
         effect_hub: effects::EffectHub,
         perf: SharedPerfStats,
+        sources: mappings::sources::SourceHub,
     ) -> Self {
         let rb = HeapRb::new(COMMAND_BUFFER_SIZE);
         let (command_tx, command_rx) = rb.split();
@@ -66,7 +68,7 @@ impl EngineHandle {
         let stopped = Arc::new(AtomicBool::new(false));
         let thread_stopped = stopped.clone();
         let handle = thread::spawn(move || {
-            let graph = EngineGraph::new(dmx_shared, object_store, effect_hub, perf);
+            let graph = EngineGraph::new(dmx_shared, object_store, effect_hub, perf, sources);
             graph.run(command_rx, thread_stopped);
         });
 
