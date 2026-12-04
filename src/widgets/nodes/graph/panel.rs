@@ -342,7 +342,9 @@ pub(super) fn draw_cell(
             if let Some(w) = nodes[i].as_any_mut().downcast_mut::<SubgraphWidget>() {
                 w.set_in_cell(true);
             }
+            nodes[i].set_surface(true);
             nodes[i].show_content(&mut child, z);
+            nodes[i].set_surface(false);
             if let Some(w) = nodes[i].as_any_mut().downcast_mut::<SubgraphWidget>() {
                 w.set_in_cell(false);
             }

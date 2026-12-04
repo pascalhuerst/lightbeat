@@ -9,6 +9,8 @@ You need at least one stack for any effect to be seen. Make one stack per group 
 ## How
 - Link an effect to a stack by picking the stack's name in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
 - Name the stack in its inspector. The effects find it by that name.
+- Under the picture is a thin handle. Drag it up or down to give the picture or the list more room, double-click it to put it back. A list pulled down to less than one row is hidden and the node is the picture alone. Make the node taller and the picture grows with it.
+- On the Desk and on a front panel the picture is the point: a stack starts there with no list, and a small grip at the bottom edge shows the handle. Drag it up to bring the list. The Desk keeps its own split, apart from the one on the canvas.
 - The list is blended from the bottom up, and the top of the list is drawn on top. Each layer has a blend mode (Override, Add, Max, Min, Multiply), an opacity, and Mute and Solo.
 - Solo a layer to see only it, mute one to take it out for a while. Muted layers and layers nobody sees are not even drawn, which saves work.
 - Pick the groups the stack writes to in the Groups part of the inspector. Only a root stack, one that is not sent to another stack, writes to groups.

@@ -158,6 +158,15 @@ pub struct StackConfig {
     pub folded: bool,
     #[serde(default)]
     pub mode: StackMode,
+    /// The height the user pulled the layer list to on the canvas, in
+    /// unzoomed pixels; the picture takes the rest. `None` is the list at the
+    /// height its rows need.
+    #[serde(default)]
+    pub list_height: Option<f32>,
+    /// The same for a Desk item or a front-panel cell. Its own value because
+    /// there the picture is the point: `None` is no list at all.
+    #[serde(default)]
+    pub surface_list_height: Option<f32>,
 }
 
 /// One target in the preview: where it sits and what it shows.

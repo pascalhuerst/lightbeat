@@ -962,7 +962,7 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "mode", "name", "parent", "targets"]),
+        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "list_height", "mode", "name", "parent", "surface_list_height", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
         ("Wave Loop", &["stack", "name"]),
@@ -1348,6 +1348,7 @@ mod tests {
             if !widget.shows_on_surfaces() {
                 continue;
             }
+            widget.set_surface(true);
             let layout = widget.layout();
             let cell = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), widget.surface_size());
             let content = cell_content_rect(cell, &layout, 1.0);
@@ -1357,6 +1358,50 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "content outside its cell:\n{}", bad.join("\n"));
+    }
+
+    /// The Effect Stack with a picture and layers, at every zoom, on the canvas
+    /// and in a Desk cell, with the splitter anywhere from no list to a list
+    /// bigger than the node: its content never leaves its rect.
+    #[test]
+    fn an_effect_stack_stays_inside_its_rect_with_any_split_at_every_zoom() {
+        use crate::engine::effects::stack::{PreviewStrip, StackDisplay};
+        use widgets::nodes::node::StackMember;
+        let ctx = context();
+        let desc = node_table().into_iter().find(|d| d.name == "Effect Stack").unwrap();
+        let mut bad = Vec::new();
+        for on_surface in [false, true] {
+            for split in [None, Some(0.0), Some(10.0), Some(60.0), Some(500.0)] {
+                for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                    let shared = new_shared_state(desc.channels.0, desc.channels.1);
+                    let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
+                    shared.lock().display = Some(Box::new(StackDisplay {
+                        pixels: 32, preview: vec![strip(0), strip(1), strip(2)], rows: 3,
+                        levels: Vec::new(), scenes: None,
+                    }));
+                    let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
+                    let members = (1..=3u64)
+                        .map(|n| StackMember { node_id: NodeId(n), label: format!("fx {n}"), kind: "Burst", type_name: "Ripple Burst" })
+                        .collect();
+                    let key = if on_surface { "surface_list_height" } else { "list_height" };
+                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", key: split })), &[]);
+                    widget.set_stack_members(members);
+                    let (content, used) = if on_surface {
+                        widgets::nodes::node::NodeWidget::set_surface(widget.as_mut(), true);
+                        let layout = widget.layout();
+                        let cell = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), widget.surface_size() * zoom);
+                        let content = widgets::nodes::panel::cell_content_rect(cell, &layout, zoom);
+                        (content, draw_in(widget.as_mut(), content, zoom))
+                    } else {
+                        drawn_extent(widget.as_mut(), None, zoom)
+                    };
+                    if overflow(content, used) > 1.5 {
+                        bad.push(format!("surface {on_surface}, split {split:?}, zoom {zoom}: content {:?}, used {:?}", content.size(), used.size()));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "content outside its rect:\n{}", bad.join("\n"));
     }
 
     /// A group whose cells are mapped paints an LED in the corner of each, over
