@@ -29,6 +29,36 @@ pub(crate) fn bookmark_key(events: &[egui::Event]) -> Option<(usize, bool)> {
     })
 }
 
+/// The plain keys (no Ctrl, Alt or Command) the patch and the app react to, and
+/// what each does. A key some mapping has as its source is taken from the
+/// shortcut (`app::mappings`), which the learn says. Tab, F1 and Esc are not
+/// here: they cannot be learned at all.
+const PLAIN_KEYS: [(Key, &str); 17] = [
+    (Key::F, "fit the view"),
+    (Key::Home, "fit the view"),
+    (Key::M, "show or hide the minimap"),
+    (Key::H, "hide or show unused ports"),
+    (Key::Delete, "delete the selection"),
+    (Key::Backspace, "delete the selection"),
+    (Key::Space, "pan with Space and drag"),
+    (Key::F11, "full screen"),
+    (Key::Num0, "connect ports in a row while drawing a wire"),
+    (Key::Num2, "connect ports in a row while drawing a wire"),
+    (Key::Num3, "connect ports in a row while drawing a wire"),
+    (Key::Num4, "connect ports in a row while drawing a wire"),
+    (Key::Num5, "connect ports in a row while drawing a wire"),
+    (Key::Num6, "connect ports in a row while drawing a wire"),
+    (Key::Num7, "connect ports in a row while drawing a wire"),
+    (Key::Num8, "connect ports in a row while drawing a wire"),
+    (Key::Num9, "connect ports in a row while drawing a wire"),
+];
+
+/// What the key does as a shortcut, by egui's name for it. Shift does not
+/// change it: the shortcuts read the key whatever Shift says.
+pub(crate) fn plain_shortcut(key: &str, _shift: bool) -> Option<&'static str> {
+    PLAIN_KEYS.iter().find(|(k, _)| k.name() == key).map(|(_, what)| *what)
+}
+
 enum Keys {
     Shortcut(KeyboardShortcut),
     Text(&'static str),
@@ -65,7 +95,7 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("Drag an item's title"), "Move it (snaps to the grid)"),
                 (Text("Drag an item's corner"), "Resize it"),
                 (Text("Double-click a page tab"), "Rename the page"),
-                (Text("Right-click an item"), "Show it in the patch, or remove it from the Desk"),
+                (Text("Right-click an item"), "Show it in the patch, fit it to its content, remove it from the Desk, or learn a mapping for it"),
             ],
         ),
         (
@@ -99,7 +129,7 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("H"), "Hide or show unused ports of the selected nodes"),
                 (Text("Double-click a subgraph"), "Open it"),
                 (Text("Double-click a Portal Receive"), "Go to its Portal Send"),
-                (Text("Right-click a selected node or a port"), "More actions"),
+                (Text("Right-click a selected node or a port"), "More actions, among them Learn mapping: then press a key or move a controller or a DMX channel (Esc cancels)"),
             ],
         ),
         (
@@ -152,6 +182,14 @@ mod tests {
 
     fn key(key: Key, physical: Option<Key>, modifiers: Modifiers) -> egui::Event {
         egui::Event::Key { key, physical_key: physical, pressed: true, repeat: false, modifiers }
+    }
+
+    #[test]
+    fn the_plain_keys_of_the_patch_are_named_for_the_learn_notice() {
+        assert_eq!(plain_shortcut("F", false), Some("fit the view"));
+        assert_eq!(plain_shortcut(Key::Num3.name(), false), Some("connect ports in a row while drawing a wire"));
+        assert_eq!(plain_shortcut("Q", false), None);
+        assert_eq!(plain_shortcut(Key::Tab.name(), false), None, "Tab cannot be learned, so it is not listed");
     }
 
     #[test]

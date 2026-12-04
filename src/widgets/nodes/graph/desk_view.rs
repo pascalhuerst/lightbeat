@@ -142,7 +142,7 @@ impl NodeGraph {
                     draw_strip(&painter, strip, nodes[e.index].display_title());
                 }
                 let style = zoomed_style(ui.style(), 1.0);
-                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &style, zoom: 1.0 };
+                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &style, zoom: 1.0, tags: self.show_mapping_tags };
                 draw_cell(&mut self.levels, &mut nodes, e.index, None, cell, "desk", &mut paint, 0);
                 (min, strip)
             }
@@ -150,6 +150,7 @@ impl NodeGraph {
                 let (strip, body) = geometry::strip_and_cell(item, 0.0);
                 let title = format!("{}: {}", nodes[e.index].display_title(), nodes[e.index].param_display(name).1);
                 draw_param_item(ui, nodes[e.index].as_ref(), name, item, strip, body, &title, view);
+                super::panel::mapping_overlay(ui, &ui.painter().with_clip_rect(view), item, nodes[e.index].shared_state(), Some(name), 1.0, self.show_mapping_tags, "desk");
                 (geometry::item_min(PARAM_CELL, 0.0), strip)
             }
             DeskKind::Snapshots => {

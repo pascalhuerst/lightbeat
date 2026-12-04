@@ -169,6 +169,12 @@ pub const ACCENT_SUBGRAPH: Color32 = Color32::from_rgb(190, 90, 150);
 /// (macros instantiated from the library) use this so they read as distinct
 /// from editable Subgraphs at a glance.
 pub const ACCENT_MACRO: Color32 = Color32::from_rgb(140, 110, 220);
+/// Mappings: the pulsing frame of a control waiting for its source, the tag of
+/// a mapped control and the marker next to a mapped setting. Lime, which no
+/// selection, link, macro, type or warning colour is.
+pub const MAPPING: Color32 = Color32::from_rgb(190, 230, 60);
+/// The text on a `MAPPING` tag.
+pub const MAPPING_ON: Color32 = Color32::from_rgb(30, 40, 10);
 /// The "xN" badge of a linked subgraph and the banner inside its definition.
 pub const LINK_BADGE: Color32 = Color32::from_rgb(120, 200, 220);
 /// The "x16" on a node that runs once per lane of a bus.

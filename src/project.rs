@@ -411,6 +411,7 @@ pub fn load_graph(graph: &mut NodeGraph, project: &ProjectFile) -> Vec<usize> {
                 shared.desk = saved.desk.clone();
                 if !saved.mappings.is_empty() {
                     shared.mappings = saved.mappings.clone();
+                    crate::engine::mappings::note_changed();
                     shared.pending_mappings = Some(saved.mappings.clone());
                 }
                 shared.def_node = saved.def_node;
