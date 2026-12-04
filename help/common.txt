@@ -1,0 +1,29 @@
+# Ports
+- in: The signal the node works on. What it does with it is the point of the node.
+- in N: One of several inputs of the same kind, counted from 1. Unconnected ones count as 0.
+- out: The result. Its range and type depend on the node.
+- out N: One of several outputs of the same kind, counted from 1.
+- trigger: A pulse. The node acts on the rising edge, when the signal goes from below 0.5 to 0.5 or above.
+- gate: A logic level. High (0.5 or above) while something is held or on, low otherwise. The node acts on both edges or on the level, depending on the node.
+- reset: A rising edge puts the node back to its starting state.
+- phase: A position inside a cycle, 0 to 1. At 1 it wraps back to 0. See the topic on phases.
+- amount: How much of the node's effect to apply, 0 to 1.
+- bus: A wire that carries several lanes at once, one value per lane. See the topic on buses.
+- color: A color as red, green and blue, each 0 to 1. One wire carries all three.
+- palette: A palette: four colors on one wire.
+- gradient: A gradient: up to eight color stops on one wire.
+- position: A pan and tilt pair, each 0 to 1, on one wire.
+- pan: The pan value, 0 to 1 across the fixture's range.
+- tilt: The tilt value, 0 to 1 across the fixture's range.
+- connected: High while the device behind the node is present and answering. Low while it is missing or has not been found yet. A missing device only makes the other outputs read 0.
+- bpm: Tempo in beats per minute.
+- scene: Picks which scene shows. Scenes are counted from 0 in the order of the list.
+- fade: A phase that moves a change from its start (0) to its end (1). Put a Transition in front of it to ease the move.
+- Snapshot select: Picks a snapshot by its place in the list, counted from 0 (with "Spread 0..1 over the list" on in the snapshot panel, by a value from 0 to 1 spread over the list). When the picked snapshot changes, it is recalled.
+- Snapshot fade: A phase that fades the settings from the snapshot they were at to the one picked. At 0 the old one stands, at 1 the new one. While it is wired it sets the position of the fade and the node's own fade time is not used.
+
+# Settings
+- Type: What kind of signal the node works on. Auto picks it from the first wire you connect. A fixed type drops any wires that no longer fit.
+- Mode: Which of the node's ways of working is on. The ports and the other settings can change with it.
+- Operation: Turns the node into one of its siblings in place (Add into Sub, AND into OR, and so on). The other settings stay as they are.
+- Name: A label for you. It is shown on the node and in lists, and it does not change what the node does.

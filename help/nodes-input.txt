@@ -1,0 +1,53 @@
+# Node: Fader
+A fader you move with the mouse. It outputs a number between 0 and 1.
+
+## Why
+The fader is the basic control for playing a show by hand: master brightness, a speed, a mix between two things. Wire its output to whatever should be under your hand. It can also sit on the Desk, where you play it with the rest of your controls and without the patch around it.
+
+It can also follow a signal. Then it shows the incoming value, and you can take over by hand for a while and give control back.
+
+## How
+- Drag in the fader to set it. Hold Shift while dragging for fine steps. Double-click to put it back to 0, or to the middle with Bipolar on.
+- The output is always 0 to 1. To get -1 to 1 wire it into a Scale Offset with Scale 2 and Offset -1.
+- Switch on Input enabled to wire a signal into the fader. The fader then shows that signal. This is how a hardware fader or a snapshot can move the on-screen fader.
+- With an input wired and Mouse override on, you can grab the fader and your value wins over the input. Pick how you get back: double-click to clear, or let the input cross your value again (the pickup modes).
+- Pickup modes avoid a jump. With "pickup increase" the input takes control again when it rises past your value, with "pickup decrease" when it falls past it.
+- Give the fader a name in the inspector. The name becomes the node's title, wherever the fader is shown.
+- Make the node taller or wider to get a longer throw and so finer control.
+
+## Inputs
+- in: The signal the fader follows. Only there while Input enabled is on. The fader's output is this value, unless you have taken over by hand with Mouse override.
+
+## Outputs
+- out: The fader's value, 0 to 1. With an input and no override it is the input.
+
+## Settings
+- Orientation: Vertical or Horizontal.
+- Input enabled: Adds the input port, so the fader can follow a wire. Off, the fader is only moved by hand.
+- Mouse override: What your hand may do while an input is wired. "No" leaves the fader to the input. "Yes, clear on reset" lets you override it until you double-click. The two pickup modes hand control back to the input when it passes your value, rising or falling.
+- Bipolar: Draws the fill from the middle, and makes a double-click return to the middle. The output stays 0 to 1 with 0.5 in the middle.
+
+## See
+- promoted-params
+- Fader Group
+- Scale Offset
+
+# Node: Color Picker
+A color you pick with the mouse. It outputs that color on a Color wire.
+
+## Why
+Use it to choose the color of an effect by eye: wire it to the gradient input of a Fill or a Bar, or to anything else that takes a color. It is a control, so it can live on the Desk and be changed during the show.
+
+## How
+- Click or drag in the big picture to choose the color: the hue runs from left to right and the saturation from full at the top to none at the bottom.
+- The strip under it sets the brightness. Drag to the left for darker. The swatch next to it shows the result.
+- Make the node taller and the numbers appear: RGB and HSV values you can drag or type, and a hex field. The hex field takes RRGGBB or RGB.
+- A Color wire goes into the "gradient" input of an effect as a gradient of one color. For a gradient of several colors, build it with Colors to Gradient from several pickers.
+- Give the node a name in the inspector to tell several of them apart.
+
+## Outputs
+- color: The picked color, red, green and blue, each 0 to 1.
+
+## See
+- port-types
+- Effect Stack

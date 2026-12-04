@@ -1,0 +1,119 @@
+# Topic: port-types | Port types
+Every port has a type, shown by its color. The type says what the signal means and decides which wires are allowed.
+
+## The types
+- *Number* (red): any value in any range. Most settings and levels are numbers.
+- *Logic* (yellow): on or off. 0.5 and above is high, below is low. Triggers and gates are logic.
+- *Phase* (purple): a position in a cycle from 0 to 1. A value outside the range wraps around.
+- *Color* (cyan): red, green and blue, three values on one wire.
+- *Position* (green): pan and tilt, two values on one wire.
+- *Palette*: four colors on one wire.
+- *Gradient*: up to eight color stops, each with a position and an opacity, on one wire.
+- *Any* (a white ring): accepts every type. A node that works on several types has Any ports until you connect the first wire.
+
+## What you can connect
+A wire goes from an output to an input of the same type. Any matches everything. A plain color can also feed a gradient input, as a gradient of that one color.
+
+## One wire, several values
+Color, Position, Palette and Gradient carry more than one value, but you still draw one wire. The node on the other end reads them all. To take them apart or build them, use the nodes that are named "X to Y", for example Color to Components.
+
+## Types that follow the wire
+A node that works on several types starts with Any ports and a Type setting on Auto. When you connect the first wire, the node takes that wire's type. Set Type by hand to force one. Wires that no longer fit are removed.
+
+## See
+- phase
+- bus
+
+# Topic: phase | Phases
+A phase is a number that runs from 0 to 1 and then starts again from 0. It says where you are inside one cycle: a beat, a bar, a sweep, a fade.
+
+## Why a phase and not a time
+Almost everything in LightBeat that moves is driven by a phase. One clock can drive a dozen things and they all stay in step, whatever the tempo is. If the tempo changes, the phase just runs faster or slower, and nothing needs to be told. A time in seconds cannot do that.
+
+## Where phases come from
+- A clock node: the Link Clock follows the tempo of Ableton Link, the Internal Clock makes its own.
+- Time to Phase turns a time into a phase. A trigger starts one run from 0 to 1 over the time you set. With "Run continuously" it repeats.
+- The LFO has a phase output next to its wave.
+- Phase Scaler makes a faster or slower phase out of one you have, by a power of two.
+
+## What you do with a phase
+- Drive a wave: the LFO can take a phase on its input and then draws its waveform along it.
+- Shape it: a Transition in "Phase out" mode turns a straight run from 0 to 1 into an eased one.
+- Fade with it: snapshots and the scenes of an Effect Stack fade by a phase. At 0 the old state stands, at 1 the new one.
+
+## Wrapping
+A phase that goes past 1 comes back in at 0, and one that goes below 0 comes back in from 1. So you can add to a phase freely: it is always a valid position in the cycle.
+
+## See
+- port-types
+- Time to Phase
+- Phase Scaler
+- LFO
+
+# Topic: bus | Buses
+A bus is one wire that carries many values side by side. Each value has its own lane, and one wire can have up to 64 lanes. You use a bus when you have a row of things that should all be treated the same, such as sixteen faders for sixteen fixtures.
+
+## What a bus is for
+Without a bus you would draw sixteen wires and build sixteen copies of the same patch. With a bus you draw one wire and one patch, and the patch runs once for every lane.
+
+## How you know a wire is a bus
+A bus port has a second ring around it. A node that runs on several lanes shows how many in its title, for example "x8".
+
+## Making and unmaking a bus
+- Bus Merge takes single wires in and puts out one bus with a lane for each input.
+- Bus Split does the reverse: a bus in, one wire per lane out.
+- Bus Pick takes one lane out of a bus, by its number.
+- Some nodes make a bus on their own, for example Fader Group, Button Group, Trigger Bank and Toggle Bank.
+
+## Nodes on a bus
+Most nodes can run on a bus. Feed one with a bus and it runs once for every lane, each lane with its own state. Settings are shared by all lanes. A single wire into a node that runs on a bus is given to every lane. If two inputs are both buses, they must have the same number of lanes.
+
+A few nodes cannot run on lanes: hardware nodes, controls, banks, effects, effect stacks and the bus tools themselves. A Subgraph and the portals do not run on lanes either, but they pass a bus through unchanged.
+
+## Looking at one lane
+The width of a bus is worked out from the wires and is never saved. A node on a bus shows one lane at a time on its face. The inspector has a Lane stepper to choose which.
+
+## Through subgraphs and portals
+A bus passes through a Subgraph's ports and through Portal Send and Receive unchanged. Each copy of a linked subgraph works out its own widths.
+
+## See
+- port-types
+- Bus Merge
+- Subgraph
+
+# Topic: promoted-params | Settings as inputs
+Any setting of a node can be turned into an input port, so that a wire can set it. Then a fader, an LFO or a clock can move a setting that would otherwise stay where you put it.
+
+## How to do it
+Select the node and tick the box labelled "in" next to the setting in the inspector. A port with the setting's name appears below the node's own inputs. Untick it to take the port away again.
+
+## What the wire does
+While a wire is connected, it sets the value and the control in the inspector is locked. A number is taken as it comes, held to the setting's range. A switch is on at 0.5 and above. A dropdown reads a 0 to 1 signal spread over its options, so a phase or a fader can choose among them.
+
+## Which settings
+Settings that reshape the node cannot be inputs: modes, types and the number of slots. Their box is not there. Some nodes start with a few settings already exposed, for example Range to Unit and Counter.
+
+## See
+- port-types
+- phase
+
+# Topic: effect-stacks | Effects and stacks
+An effect is a small node that draws a picture of light: a fill, a bar, a wave, a ripple. It has controls as inputs and no outputs. It does not write to any fixture. It hands its picture to an Effect Stack, and the stack decides what is seen.
+
+## How effects reach the lights
+- You pick a stack by name in the effect's inspector. Wires are not needed: effects and stacks are linked by name, so copy, paste and macros keep working.
+- The stack blends the pictures of its effects in the order of its list, top first, each with its own blend mode and opacity, and publishes one image.
+- A stack that is sent to no other stack is a root. A root picks groups and writes its image to the fixtures in them.
+
+## Stacks inside stacks
+A stack can be sent to another stack with "Send to" in its inspector. It then appears in that stack's list like an effect, with its own blend, opacity, mute and solo. Only root stacks write to fixtures. Two roots on one group is allowed but you are warned, since they would fight over it.
+
+## Layers and scenes
+A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
+
+## Why effects do not write directly
+Because only stacks write to fixtures, two effects can never fight over a fixture. You see the result of the blend, and you can mute or solo a layer to find out what is doing what.
+
+## See
+- Effect Stack
+- phase

@@ -1,0 +1,31 @@
+# Node: Effect Stack
+Collects the effects sent to it, blends them into one picture and writes that picture to the lights.
+
+## Why
+Effects do not touch the fixtures themselves. They draw a picture and hand it to a stack. The stack is the one place where pictures meet: it decides what is on top, how layers mix and how bright each one is, and it is the only thing that writes to your fixtures. That is why two effects can never fight over a light.
+
+You need at least one stack for any effect to be seen. Make one stack per group of fixtures you want to treat as a whole, or build a tree of stacks to mix whole looks.
+
+## How
+- Link an effect to a stack by picking the stack's name in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
+- Name the stack in its inspector. The effects find it by that name.
+- The list is blended from the bottom up, and the top of the list is drawn on top. Each layer has a blend mode (Override, Add, Max, Min, Multiply), an opacity, and Mute and Solo.
+- Solo a layer to see only it, mute one to take it out for a while. Muted layers and layers nobody sees are not even drawn, which saves work.
+- Pick the groups the stack writes to in the Groups part of the inspector. Only a root stack, one that is not sent to another stack, writes to groups.
+- To mix whole looks, make several stacks and send them to a parent stack with "Send to". The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
+- Set the mode to Scenes to play one child at a time. The scene input picks which one, counted from 0 in the order of the list, and the fade input moves smoothly from the old scene to the new one. Without a wire on fade the change is a cut.
+- A smooth change of scene needs a phase: wire a Time to Phase through a Transition into fade, and set scene from a fader or a counter.
+- Wire a fader into amount to dim the whole stack. Wire the same fader on several stacks for a master.
+
+## Inputs
+- amount: Scales the whole stack, 0 to 1. Not wired it is 1. A root stack at 0 is not drawn at all.
+- scene: In Scenes mode, the number of the scene to show. The first scene in the list is 0. It is rounded to a whole number and held to the scenes there are.
+- fade: In Scenes mode, a phase that fades from the old scene to the new one. At 0 the old one shows, at 1 the new one. Right after a scene change it is ignored for a few milliseconds, because whatever makes the phase restarts a moment later.
+
+## Settings
+- White: The level that a fixture set to a "separate" white gets on its white LEDs, 0 to 1. Only a root stack uses it, and of two roots on one fixture the later one wins.
+
+## See
+- effect-stacks
+- phase
+- Time to Phase

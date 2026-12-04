@@ -1,0 +1,29 @@
+# Node: Bus Merge
+Takes several single wires and puts them on one wire, a bus, with a lane for each.
+
+## Why
+When a row of things should be handled the same way, a bus lets you draw one wire and build one patch instead of a copy per item. Bus Merge is where the bus starts: you wire the individual signals in, and one bus comes out. A node you then feed with the bus runs once for every lane.
+
+## How
+- Set Inputs to the number of signals you have. A new node has 4. The bus on the output is as wide as the number of inputs.
+- Lane 1 is the first input, lane 2 the second, and so on. The order is the order of the ports on the node.
+- All inputs have the same type. Leave Type on Auto and the node takes the type of the first wire you connect, from either side.
+- Unconnected inputs are lanes with the value 0.
+- To get the single signals back, use Bus Split. To get just one lane, use Bus Pick.
+- Changing the type or the number of inputs rebuilds the ports. Wires that no longer fit are removed.
+
+## Inputs
+- in N: The signal for lane N. All inputs are of the one type set by Type.
+
+## Outputs
+- bus: All the inputs as one wire with as many lanes as there are inputs. A node that takes it runs once for each lane.
+
+## Settings
+- Type: The type of the signals, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Inputs: How many signals go in and so how many lanes the bus has, from 2 to 64.
+
+## See
+- bus
+- port-types
+- Bus Split
+- Bus Pick

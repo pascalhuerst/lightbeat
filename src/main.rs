@@ -17,6 +17,7 @@ mod linked;
 mod link_controller;
 mod objects;
 mod paths;
+mod help;
 mod perf;
 mod project;
 mod theme;

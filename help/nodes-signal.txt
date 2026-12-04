@@ -1,0 +1,36 @@
+# Node: LFO
+A low-frequency oscillator: a wave that rises and falls over and over, slowly enough to see on a light.
+
+## Why
+The LFO is the simplest way to make something move without touching it. Wire it to a brightness, a position or any setting and the value sweeps back and forth by itself.
+
+It runs on its own clock, at a rate in Hz, and does not follow the tempo. To make a wave that stays in time with the music, switch on Phase input and drive it from a phase, for example from a clock. Then the wave is a function of that phase, one cycle per cycle of the phase.
+
+## How
+- For a smooth sweep use Sine or Triangle. For a hard on and off use Square. For a ramp that jumps back use Saw, or Reverse Saw for the other direction.
+- Random picks a new value at the start of every cycle and holds it until the next. It is a steady stream of random steps.
+- Many things want 0 to 1 and not -1 to 1, for example a brightness. Switch on Unipolar.
+- To turn the wave into a wider range use Amplitude. A negative Amplitude flips the wave upside down.
+- Wire a trigger into the input to restart the cycle from the beginning on every pulse. That keeps a free-running wave lined up with something that starts at a known moment.
+- With Phase input on, the wire is the clock. Wire in a phase from a clock node (with a Phase Scaler if you want it faster or slower) and the wave follows the tempo.
+- The phase output of the free-running LFO is a sawtooth from 0 to 1. Use it to drive other things in step with the wave.
+
+## Inputs
+- trigger: A rising edge restarts the cycle at its beginning. For the Random waveform it also picks a new value. Shown only while Phase input is off.
+- phase: With Phase input on, this is the clock of the wave. The wave is read at this position of its cycle, so the output follows the wire exactly. A phase outside 0 to 1 wraps around.
+
+## Outputs
+- out: The wave. Between -1 and 1, or between 0 and 1 with Unipolar, multiplied by Amplitude.
+- phase: Where the LFO is in its cycle, 0 to 1, from 0 at the start of the cycle. Not there while Phase input is on, because then the phase comes from outside.
+
+## Settings
+- Rate: How many cycles a second, from 0.01 to 20 Hz. Not used while Phase input is on.
+- Waveform: The shape of the wave: Sine, Triangle, Saw, Reverse Saw, Square, Random or Cosine. Cosine is a sine that starts at its peak. Triangle and Saw start at the bottom of their range. Square is high in the first half of the cycle and low in the second.
+- Unipolar (0..1): Squeezes the wave into 0 to 1 instead of -1 to 1.
+- Phase input: Makes the wire the clock. The LFO then has no rate of its own, no trigger input and no phase output. Switching it changes the ports.
+- Amplitude: A factor on the finished output, from -10 to 10. At 1 the wave keeps its range, at 2 it swings twice as far, and a negative value inverts it.
+
+## See
+- phase
+- promoted-params
+- Phase Scaler
