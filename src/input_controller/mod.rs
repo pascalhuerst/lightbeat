@@ -258,6 +258,10 @@ pub struct ControllerRuntime {
     /// with this id. Cleared on first match. Used by the per-row "Learn"
     /// button to fix mis-mapped factory preset CCs.
     pub relearn_input_id: Option<u32>,
+    /// When the device last sent anything, whether or not it matched an
+    /// input. The activity light of the Setup tab reads it; the log above is
+    /// capped, so its length cannot say this.
+    pub last_event: Option<std::time::Instant>,
 }
 
 /// Keep the log small so UI rendering stays cheap on Push-class devices that
@@ -265,6 +269,15 @@ pub struct ControllerRuntime {
 pub const ACTIVITY_LOG_CAPACITY: usize = 128;
 
 impl ControllerRuntime {
+    /// Appends to the activity log (kept small) and notes that the device is alive.
+    pub fn log_event(&mut self, entry: ActivityLogEntry) {
+        self.activity_log.push_back(entry);
+        while self.activity_log.len() > ACTIVITY_LOG_CAPACITY {
+            self.activity_log.pop_front();
+        }
+        self.last_event = Some(std::time::Instant::now());
+    }
+
     pub fn from_persistent(c: &InputController) -> Self {
         // Kinds that ship with a canonical layout: use the saved inputs if
         // the user has customised anything (non-empty list from a previous
@@ -297,6 +310,7 @@ impl ControllerRuntime {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         }
     }
 
@@ -672,6 +686,7 @@ impl InputControllerManager {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         });
         drop(state);
         self.reconcile_sessions();
@@ -709,6 +724,7 @@ impl InputControllerManager {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         });
         drop(state);
         self.reconcile_sessions();
@@ -747,6 +763,7 @@ impl InputControllerManager {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         });
         drop(state);
         self.reconcile_sessions();
@@ -786,6 +803,7 @@ impl InputControllerManager {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         });
         drop(state);
         self.reconcile_sessions();
@@ -821,6 +839,7 @@ impl InputControllerManager {
             last_match_idx: None,
             last_match_instant: None,
             relearn_input_id: None,
+            last_event: None,
         });
         drop(state);
         self.reconcile_sessions();

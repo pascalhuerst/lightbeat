@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use parking_lot::Mutex;
 
 use crate::interfaces::DmxOutput;
@@ -78,6 +79,54 @@ impl UniverseOutput {
     }
 }
 
+/// What one interface can say about its own sending. The engine thread
+/// writes it once per send pass (a few atomic stores; the text only when it
+/// changes) and the Setup window reads it.
+#[derive(Default)]
+pub struct InterfaceStats {
+    /// Send passes in which at least one universe went out.
+    frames: AtomicU64,
+    /// Universes sent in the latest pass.
+    universes: AtomicU32,
+    /// Whether the latest pass had a failed send.
+    failing: AtomicBool,
+    last_error: Mutex<Option<String>>,
+}
+
+/// A copy of `InterfaceStats` for the UI to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterfaceReport {
+    pub frames: u64,
+    pub universes: u32,
+    pub error: Option<String>,
+}
+
+impl InterfaceStats {
+    /// One send pass: how many universes went out and the first error, if any.
+    fn record_pass(&self, sent: u32, error: Option<&str>) {
+        if sent > 0 {
+            self.frames.fetch_add(1, Ordering::Relaxed);
+        }
+        self.universes.store(sent, Ordering::Relaxed);
+        self.failing.store(error.is_some(), Ordering::Relaxed);
+        if let Some(e) = error {
+            let mut last = self.last_error.lock();
+            if last.as_deref() != Some(e) {
+                *last = Some(e.to_string());
+            }
+        }
+    }
+
+    pub fn report(&self) -> InterfaceReport {
+        let error = if self.failing.load(Ordering::Relaxed) { self.last_error.lock().clone() } else { None };
+        InterfaceReport {
+            frames: self.frames.load(Ordering::Relaxed),
+            universes: self.universes.load(Ordering::Relaxed),
+            error,
+        }
+    }
+}
+
 /// Shared state between the DmxOutputManager (engine) and the UI.
 pub struct DmxSharedState {
     /// Output data per universe, keyed by (interface_id, net, subnet, universe).
@@ -90,6 +139,10 @@ pub struct DmxSharedState {
     pub bypass: bool,
     /// Global blackout: force all channels to 0 on the wire.
     pub blackout: bool,
+    /// Sending statistics per interface id; replaced whenever the interfaces are.
+    pub interface_stats: HashMap<u32, Arc<InterfaceStats>>,
+    /// Interfaces that could not be opened at all (set by the UI when it builds them).
+    pub interface_errors: HashMap<u32, String>,
 }
 
 impl DmxSharedState {
@@ -101,6 +154,8 @@ impl DmxSharedState {
             // applied in main.rs right after the config is loaded.
             bypass: false,
             blackout: false,
+            interface_stats: HashMap::new(),
+            interface_errors: HashMap::new(),
         }
     }
 }
@@ -139,6 +194,7 @@ pub fn new_shared_object_store() -> SharedObjectStore {
 struct InterfaceOutput {
     id: u32,
     output: Box<dyn DmxOutput>,
+    stats: Arc<InterfaceStats>,
     /// Universe buffers for this interface, keyed by (net, subnet, universe).
     universes: HashMap<(u8, u8, u8), DmxUniverse>,
 }
@@ -173,9 +229,11 @@ impl DmxOutputManager {
             .map(|(id, output)| InterfaceOutput {
                 id,
                 output,
+                stats: Arc::new(InterfaceStats::default()),
                 universes: HashMap::new(),
             })
             .collect();
+        self.shared.lock().interface_stats = self.interfaces.iter().map(|i| (i.id, i.stats.clone())).collect();
     }
 
     pub fn tick(&mut self) {
@@ -266,6 +324,8 @@ impl DmxOutputManager {
 
         if !bypass {
             for iface in &mut self.interfaces {
+                let mut sent = 0u32;
+                let mut error: Option<String> = None;
                 for (&(net, subnet, uni), universe) in &iface.universes {
                     let mut send_uni = universe.clone();
 
@@ -288,10 +348,15 @@ impl DmxOutputManager {
                         }
                     }
 
-                    if let Err(e) = iface.output.send_universe(&send_uni) {
-                        eprintln!("DMX send error: {}", e);
+                    match iface.output.send_universe(&send_uni) {
+                        Ok(()) => sent += 1,
+                        Err(e) => {
+                            eprintln!("DMX send error: {}", e);
+                            error.get_or_insert(e);
+                        }
                     }
                 }
+                iface.stats.record_pass(sent, error.as_deref());
             }
         }
 
@@ -301,5 +366,32 @@ impl DmxOutputManager {
                 universe.mark_clean();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pass_counts_a_frame_only_when_something_was_sent() {
+        let s = InterfaceStats::default();
+        s.record_pass(0, None);
+        assert_eq!(s.report().frames, 0);
+        s.record_pass(6, None);
+        s.record_pass(6, None);
+        let r = s.report();
+        assert_eq!((r.frames, r.universes, r.error), (2, 6, None));
+    }
+
+    #[test]
+    fn an_error_shows_while_it_lasts_and_clears_on_the_next_good_pass() {
+        let s = InterfaceStats::default();
+        s.record_pass(5, Some("unreachable"));
+        assert_eq!(s.report().error.as_deref(), Some("unreachable"));
+        s.record_pass(6, None);
+        assert_eq!(s.report().error, None);
+        s.record_pass(5, Some("refused"));
+        assert_eq!(s.report().error.as_deref(), Some("refused"));
     }
 }

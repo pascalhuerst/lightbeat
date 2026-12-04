@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
 use crossbeam_channel::Receiver;
@@ -34,8 +35,25 @@ pub struct AnalyzerFrame {
 
 pub type SharedAnalyzerFrame = Arc<Mutex<AnalyzerFrame>>;
 
+/// Loudest absolute sample since the UI last took it, as `f32` bits. Bits of
+/// non-negative floats order like the floats, so `fetch_max` keeps the peak
+/// and the reader `swap`s it back to 0. Written for every chunk whatever
+/// analyzers are configured, so an input without any still shows a level.
+pub type SharedPeak = Arc<AtomicU32>;
+
+/// Takes (and resets) the peak a worker recorded since the last call.
+pub fn take_peak(peak: &AtomicU32) -> f32 {
+    f32::from_bits(peak.swap(0, Ordering::Relaxed))
+}
+
+fn chunk_peak(samples: &[f32]) -> f32 {
+    // f32::max ignores a NaN, so a broken device cannot poison the meter.
+    samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()))
+}
+
 pub struct AnalyzerWorker {
     pub frame: SharedAnalyzerFrame,
+    pub peak: SharedPeak,
     pub handles: Vec<AnalyzerHandle>,
     _join: Option<thread::JoinHandle<()>>,
 }
@@ -63,13 +81,15 @@ impl AnalyzerWorker {
             sample_index: 0,
         }));
 
+        let peak: SharedPeak = Arc::new(AtomicU32::new(0));
         let frame_thread = frame.clone();
+        let peak_thread = peak.clone();
         let join = thread::Builder::new()
             .name("lightbeat-analyzer-worker".into())
-            .spawn(move || run(rx, procs, frame_thread))
+            .spawn(move || run(rx, procs, frame_thread, peak_thread))
             .expect("spawn analyzer worker thread");
 
-        Self { frame, handles, _join: Some(join) }
+        Self { frame, peak, handles, _join: Some(join) }
     }
 }
 
@@ -92,6 +112,7 @@ fn run(
     rx: Receiver<AudioChunk>,
     procs: Vec<Box<dyn AnalyzerProc>>,
     frame: SharedAnalyzerFrame,
+    peak: SharedPeak,
 ) {
     // Worst-case analyzer latency — the "slowest" voice sets the virtual
     // clock; every other analyzer is delayed to match.
@@ -121,6 +142,7 @@ fn run(
     let mut samples_processed: u64 = 0;
 
     while let Ok(chunk) = rx.recv() {
+        peak.fetch_max(chunk_peak(&chunk.mono_f32).to_bits(), Ordering::Relaxed);
         samples_processed = samples_processed.saturating_add(chunk.mono_f32.len() as u64);
         // Target virtual sample index — everything older than this is "now"
         // for the purposes of this frame.
@@ -170,5 +192,27 @@ fn run(
         fr.values = values;
         fr.onset_counts = onset_counts;
         fr.sample_index = virtual_now;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunk_peak_is_the_loudest_sample_either_way_up() {
+        assert_eq!(chunk_peak(&[0.1, -0.7, 0.3]), 0.7);
+        assert_eq!(chunk_peak(&[]), 0.0);
+        assert_eq!(chunk_peak(&[f32::NAN, 0.2]), 0.2);
+    }
+
+    #[test]
+    fn the_reader_gets_the_peak_once() {
+        let p = AtomicU32::new(0);
+        p.fetch_max(0.25_f32.to_bits(), Ordering::Relaxed);
+        p.fetch_max(0.5_f32.to_bits(), Ordering::Relaxed);
+        p.fetch_max(0.1_f32.to_bits(), Ordering::Relaxed);
+        assert_eq!(take_peak(&p), 0.5);
+        assert_eq!(take_peak(&p), 0.0);
     }
 }
