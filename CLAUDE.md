@@ -44,7 +44,8 @@ src/
 │   │                             # file dialogs, unsaved-changes logic.
 │   ├── frame.rs                  # update_frame: menu bar, status bar,
 │   │                             # inspector panel, canvas, shortcuts, dialogs.
-│   ├── panels.rs                 # Add Nodes panel, Setup window, frame inspector.
+│   ├── panels.rs                 # Add Nodes panel, Setup window (sidebar, pages),
+│   │                             # frame inspector. setup_start.rs: Start page.
 │   ├── macros.rs                 # macro library actions and dialogs.
 │   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
@@ -95,14 +96,14 @@ src/
 │   ├── snapshots.rs              # Snapshot list at the bottom of the inspector.
 │   ├── fader.rs                  # The shared fader control (drag, Shift = fine,
 │   │                             # double-click = reset).
-│   ├── setup_ui.rs               # Shared building blocks of the Setup tabs and
+│   ├── setup_ui.rs               # Shared building blocks of the Setup pages and
 │   │                             # node inspectors: add/delete/duplicate/move
 │   │                             # buttons, item_header, status_badge,
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
 │   ├── identify.rs               # Identify (hold to light a fixture) through
 │   │                             # the DMX overrides; encode_value lives here.
-│   ├── universe_map.rs           # The universe map of the Objects tab.
+│   ├── universe_map.rs           # The universe map of the Fixtures page.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
 │   ├── object_list.rs            # Fixture instances: table with row selection
 │   │                             # and bulk edits, and the one "Add fixtures" step.
@@ -205,11 +206,24 @@ category, macros; an entry is clicked or dragged onto the canvas). Centre: the c
 Right: the inspector (Show/Auto/Hide), with the snapshot panel under it when one
 node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
 Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
-(View menu; tabs Interfaces, Fixture templates, Objects, Groups, Color
-palettes, Palette groups, Gradient presets, Audio inputs, Input controllers,
-DMX inputs; all built from `widgets/setup_ui.rs`; the device tabs show live
-feedback, see "Device status" below) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
-(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
+(View menu; a sidebar of pages under three areas, drawn by
+`show_setup_pages` in `app/panels.rs`: Start, then **Devices** (DMX outputs,
+Audio inputs, Controllers, DMX inputs), **Rig** (Fixture types, Fixtures,
+Groups) and **Library** (Palettes with the palette groups, Gradients);
+`SETUP_AREAS` holds titles and the one-sentence purpose of each page; all
+pages built from `widgets/setup_ui.rs`; the device pages show live feedback,
+see "Device status" below) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
+(`update_frame`) and `app/panels.rs`. **Vocabulary**: the UI says *fixture*
+for an `Object`, *fixture type* for a `Fixture` and *DMX output* (or just
+output) for an interface (`interface_id`, `InterfaceManager`); *Controllers*
+for input controllers, *Palettes* and *Gradients* for the library pages. The
+code, the files and the node and port names keep the old words, and the
+`setup_tab` value in `settings.json` keeps its old names (`Interfaces`,
+`Objects`, ...; an unknown one opens Start). The **Start** page
+(`app/setup_start.rs`) is a five-step checklist from nothing to light; its
+done-logic is pure (`facts_of`, `done`) and the two graph steps come from
+`NodeGraph::light_path`. The window opens on Start while the setup has no
+output and no fixture. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
 import; the project only when saved.
 
 ---
@@ -405,7 +419,7 @@ import; the project only when saved.
   format got `"white": "Add"`. The new field has no serde default; the step is
   what makes old files valid.
 
-### Device status in the Setup tabs
+### Device status in the Setup pages
 - Each device row proves that the hardware works. Building blocks in
   `setup_ui.rs`: `level_meter` (+ `meter_levels`, a `MeterState` kept in egui
   memory: bar falls back, peak held 1 s, dB scale over 60 dB), `activity_light`
@@ -453,7 +467,7 @@ import; the project only when saved.
   a strip), a dimmer's grey, a marker for pan and for tilt (coarse + fine
   together). The header names the hovered channel (object / channel / byte).
 
-### Objects tab: conflicts, universe map, Identify
+### Fixtures page: conflicts, universe map, Identify
 - `patch::conflicts` lists, per object, the objects on the same interface +
   net/subnet/universe whose channels intersect (interface 0 objects among
   themselves) and the channels past 512 that are cut off. The table shows such
@@ -480,8 +494,9 @@ import; the project only when saved.
   survives. `Identify::frame_end` runs every frame from `update_frame`, also
   with the Setup window closed, and ends it in any frame where nothing called
   `hold`. An object with no interface is not identified; Blackout and Bypass
-  still win (the hover text says so). The Groups tab is meant to call `hold`
-  with a group's member ids.
+  still win (the hover text says so). The Groups page calls `hold` with a
+  group's member ids (button under the name) and with the member selected in
+  the Space picture (`group_space::IdentifyAsk`).
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one
@@ -529,7 +544,7 @@ import; the project only when saved.
   sent, only on change. Removing an entry from the middle moves the wires after
   it via `NodeWidget::take_removed_port` and `NodeGraph::remap_removed_ports`.
 - **DMX Input** (Art-Net from another lighting desk, e.g. Chamsys): a *DMX
-  input* in the setup (`SetupFile::dmx_inputs`, tab "DMX Inputs") lists the
+  input* in the setup (`SetupFile::dmx_inputs`, page "DMX inputs") lists the
   universes (15-bit port addresses, shown as net.sub.universe) a desk sends us.
   `dmx_input::DmxInputHub` (worker in `dmx_input/artnet.rs`) listens on UDP 6454
   (SO_REUSEPORT, so other Art-Net software can share the port; only open while an
@@ -546,7 +561,7 @@ import; the project only when saved.
   lowest channel that moved on the desk. Values hold when the desk goes quiet;
   `connected` is high while a universe has had a packet in the last 5 s.
   sACN input would be another `DmxInputKind` feeding the same hub.
-- **Finding Art-Net nodes**: the setup's Interfaces tab lists the nodes on
+- **Finding Art-Net nodes**: the setup's DMX outputs page lists the nodes on
   the network under "Found on the network", each with "Add interface" (an
   Art-Net interface sending straight to that address). The hub's socket does
   it, since ArtPollReply goes to port 6454 of the asker: while the tab is on
