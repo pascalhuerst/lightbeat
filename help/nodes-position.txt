@@ -1,0 +1,49 @@
+# Node: Pan Tilt to Position
+Joins two numbers, pan and tilt, into one position wire.
+
+## Why
+A position is a pan and tilt pair on one wire. Several nodes treat it as one thing: Transition can move both values together, Tick Delay can delay them, a Multiplexer can switch between positions, and an XY Pad makes one. When your pan and tilt come from separate sources, for example two LFOs or two faders, this node makes them a position so you only need one wire after that.
+
+## How
+- Wire one number into pan and one into tilt. An input with nothing wired is 0.
+- Neither value is limited here. Keep them between 0 and 1 for a range that fits the usual pan and tilt.
+- Two LFOs at different rates, one into each input, draw a loop or a figure eight.
+- To go back to two numbers, use Position to Pan Tilt.
+
+## Inputs
+- pan: The pan value, usually 0 to 1.
+- tilt: The tilt value, usually 0 to 1.
+
+## Outputs
+- position: Pan and tilt as one position wire. The values pass through unchanged.
+
+## See
+- Position to Pan Tilt
+- XY Pad
+- Transition
+- port-types
+
+# Node: Position to Pan Tilt
+Splits a position wire into two numbers, pan and tilt.
+
+## Why
+A position holds pan and tilt together. When you want one of them alone, to show the pan on a Scope or to scale the tilt by itself, this node gives you each as an ordinary number.
+
+## How
+- The position usually comes from an XY Pad, a DMX Input or a node that holds or moves a position.
+- The values pass through unchanged, so the range is what the source gives. An XY Pad gives 0 to 1.
+- To change only one of the two, split the position here, change that number, and put them together again with Pan Tilt to Position.
+- With nothing wired, both outputs are 0.
+
+## Inputs
+- position: The position to split.
+
+## Outputs
+- pan: The pan part of the position.
+- tilt: The tilt part of the position.
+
+## See
+- Pan Tilt to Position
+- XY Pad
+- Scale Offset
+- port-types
