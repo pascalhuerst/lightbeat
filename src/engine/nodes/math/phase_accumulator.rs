@@ -66,6 +66,13 @@ impl PhaseAccumulatorProcessNode {
     }
 }
 
+impl PhaseAccumulatorProcessNode {
+    // Min and Max are two independent sliders, so Min can be set above Max;
+    // `f32::clamp` panics on such a range, which would stop the engine.
+    fn low(&self) -> f32 { self.min.min(self.max) }
+    fn high(&self) -> f32 { self.min.max(self.max) }
+}
+
 impl ProcessNode for PhaseAccumulatorProcessNode {
     fn node_id(&self) -> NodeId { self.id }
     fn type_name(&self) -> &'static str { "Phase Accumulator" }
@@ -109,7 +116,7 @@ impl ProcessNode for PhaseAccumulatorProcessNode {
         else if delta < -0.5 { delta += 1.0; }
         self.prev_in = self.in_value;
 
-        self.state = (self.state + delta * self.scale).clamp(self.min, self.max);
+        self.state = (self.state + delta * self.scale).clamp(self.low(), self.high());
     }
 
     fn read_output(&self, pi: usize) -> f32 {
@@ -129,7 +136,7 @@ impl ProcessNode for PhaseAccumulatorProcessNode {
         }
         // Re-clamp in case the user tightened the range past the current
         // value.
-        self.state = self.state.clamp(self.min, self.max);
+        self.state = self.state.clamp(self.low(), self.high());
     }
 
     /// The accumulated phase is what the node is doing, not how it is set up.
@@ -140,7 +147,22 @@ impl ProcessNode for PhaseAccumulatorProcessNode {
     }
     fn load_data(&mut self, data: &serde_json::Value) {
         if let Some(v) = data.get("state").and_then(|v| v.as_f64()) {
-            self.state = (v as f32).clamp(self.min, self.max);
+            self.state = (v as f32).clamp(self.low(), self.high());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_above_max_does_not_stop_the_engine() {
+        let mut n = PhaseAccumulatorProcessNode::new(NodeId(1));
+        n.set_param(0, ParamValue::Float(5.0));
+        n.set_param(1, ParamValue::Float(2.0));
+        n.write_input(0, 0.25);
+        n.process();
+        assert!((2.0..=5.0).contains(&n.read_output(0)));
     }
 }
