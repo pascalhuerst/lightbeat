@@ -3,6 +3,12 @@
 - in N: One of several inputs of the same kind, counted from 1. Unconnected ones count as 0.
 - out: The result. Its range and type depend on the node.
 - out N: One of several outputs of the same kind, counted from 1.
+- +: The port that adds a port. Wire something to it and a new input of the same kind appears with the wire on it.
+- beat: A pulse on every beat.
+- play: High while the clock is playing, low while it is stopped.
+- Q: The state the node holds: high after it was set, low after it was reset.
+- !Q: The opposite of Q.
+- any change: A pulse whenever any control of the device changes.
 - trigger: A pulse. The node acts on the rising edge, when the signal goes from below 0.5 to 0.5 or above.
 - gate: A logic level. High (0.5 or above) while something is held or on, low otherwise. The node acts on both edges or on the level, depending on the node.
 - reset: A rising edge puts the node back to its starting state.
@@ -26,4 +32,4 @@
 - Type: What kind of signal the node works on. Auto picks it from the first wire you connect. A fixed type drops any wires that no longer fit.
 - Mode: Which of the node's ways of working is on. The ports and the other settings can change with it.
 - Operation: Turns the node into one of its siblings in place (Add into Sub, AND into OR, and so on). The other settings stay as they are.
-- Name: A label for you. It is shown on the node and in lists, and it does not change what the node does.
+- Name: What the node is called. It is shown on the node and in lists. For most nodes it is only a label. Where other nodes find this one by its name, such as an Effect Stack or a Portal Send, changing it changes what is linked.
