@@ -22,12 +22,12 @@ use super::files;
 use super::page::node_page;
 use super::parse::{Block, Library};
 
-/// Categories whose every node has a complete entry. Move a category here
-/// when its file is done; the always-on test then holds it to it.
-const HELP_COMPLETE_CATEGORIES: &[&str] = &[];
+/// Categories whose every node has a complete entry, which the always-on
+/// test holds them to: all of them. A new node needs its help entry.
+const HELP_COMPLETE_CATEGORIES: &[&str] = &CATEGORIES;
 
-/// Nodes that are complete although their category is not yet.
-const HELP_COMPLETE_NODES: &[&str] = &["LFO", "Fader", "Bus Merge", "Effect Stack", "Color Picker"];
+/// Nodes that are complete although their category is not.
+const HELP_COMPLETE_NODES: &[&str] = &[];
 
 /// What is missing for `desc`, one line per thing: `node | kind | name`.
 fn missing(lib: &Library, desc: &NodeDescriptor, ctx: &NodeContext) -> Vec<String> {

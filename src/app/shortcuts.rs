@@ -75,7 +75,7 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("Trackpad scroll"), "Pan"),
                 (Text("Ctrl+scroll or pinch"), "Zoom"),
                 (Text("Middle drag, Shift+drag or Space+drag"), "Pan"),
-                (Text("F or Home"), "Fit the view to everything"),
+                (Text("F or Home"), "Fit the view to the selection, or to everything"),
                 (Text("M"), "Show or hide the minimap"),
                 (Text("Double-click empty canvas"), "Leave a subgraph"),
                 (Text("Ctrl+1 to 9"), "Go to bookmark 1 to 9 (View, Bookmarks)"),

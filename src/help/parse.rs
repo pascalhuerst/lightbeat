@@ -325,11 +325,21 @@ fn texts(ctx: &mut Ctx, section: &str, lines: &Lines) -> Vec<String> {
     bullets_only(ctx, section, lines).into_iter().map(|(_, t)| t).collect()
 }
 
-/// `- name: text` lines. The name ends at the first `: `.
+/// A name and its text: the name ends at the first `: `, unless it is written
+/// in backticks, which is how a name that holds a `: ` itself is given
+/// (the Audio Input's `Clock: beat`).
+fn name_and_text(text: &str) -> Option<(&str, &str)> {
+    match text.strip_prefix('`') {
+        Some(rest) => rest.split_once("`: "),
+        None => text.split_once(": "),
+    }
+}
+
+/// `- name: text` lines.
 fn items(ctx: &mut Ctx, section: &str, lines: &Lines) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     for (line, text) in bullets_only(ctx, section, lines) {
-        let Some((name, body)) = text.split_once(": ") else {
+        let Some((name, body)) = name_and_text(&text) else {
             ctx.err(line, format!("{section} lines look like `- name: text`, found \"{text}\""));
             continue;
         };
@@ -454,6 +464,13 @@ pub fn numbered_pattern(name: &str) -> Option<String> {
     (!head.is_empty() && !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())).then(|| format!("{head} N"))
 }
 
+/// `Clock 2: beat` is the port `Clock: beat` of a second analyzer of a kind.
+pub fn unnumbered_prefix(name: &str) -> Option<String> {
+    let (head, tail) = name.split_once(": ")?;
+    let (kind, number) = head.rsplit_once(' ')?;
+    (!kind.is_empty() && !number.is_empty() && number.chars().all(|c| c.is_ascii_digit())).then(|| format!("{kind}: {tail}"))
+}
+
 fn find<'a>(list: &'a [Item], name: &str) -> Option<&'a str> {
     list.iter().find(|i| i.name == name).map(|i| i.text.as_str())
 }
@@ -461,7 +478,7 @@ fn find<'a>(list: &'a [Item], name: &str) -> Option<&'a str> {
 /// The node's own entry for `name`, its own pattern, the common entry, the
 /// common pattern: the most specific text wins.
 fn lookup<'a>(own: &'a [Item], common: &'a [Item], name: &str) -> Option<&'a str> {
-    let pattern = numbered_pattern(name);
+    let pattern = numbered_pattern(name).or_else(|| unnumbered_prefix(name));
     let by_pattern = |list: &'a [Item]| pattern.as_deref().and_then(|p| find(list, p));
     find(own, name).or_else(|| by_pattern(own)).or_else(|| find(common, name)).or_else(|| by_pattern(common))
 }
@@ -717,6 +734,12 @@ Words.
 
     #[test]
     fn numbered_names_map_to_their_pattern() {
+        assert_eq!(unnumbered_prefix("Clock 2: beat").as_deref(), Some("Clock: beat"));
+        assert_eq!(unnumbered_prefix("Clock: beat"), None);
+        assert_eq!(unnumbered_prefix("in 3"), None);
+        assert_eq!(name_and_text("`Clock: beat`: A pulse."), Some(("Clock: beat", "A pulse.")));
+        assert_eq!(name_and_text("out: The wave: -1 to 1."), Some(("out", "The wave: -1 to 1.")));
+        assert_eq!(name_and_text("`unclosed: text"), None);
         assert_eq!(numbered_pattern("in 3").as_deref(), Some("in N"));
         assert_eq!(numbered_pattern("Pos 12").as_deref(), Some("Pos N"));
         assert_eq!(numbered_pattern("in"), None);

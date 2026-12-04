@@ -197,7 +197,7 @@ Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
 (View menu; tabs Interfaces, Fixture templates, Objects, Groups, Color
 palettes, Palette groups, Gradient presets, Audio inputs, Input controllers,
 DMX inputs; all built from `widgets/setup_ui.rs`) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
-(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` on exit, on Ctrl+S and on
+(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
 import; the project only when saved.
 
 ---
@@ -307,7 +307,8 @@ import; the project only when saved.
   picture; without them strips fall into rows by their spans (the shelf's
   halves that touch share a row) and fixtures spread along the axis on the
   middle line. `Geometry::rows` ranks the heights for the stack preview.
-  Wave Loop can travel Down/Up as well as along x. Still 2D; 3D is not planned.
+  Wave Loop, Chase Loop and Comet Burst share six directions
+  (`effects/direction.rs`: Right, Left, Outward, Inward, Down, Up). Still 2D; 3D is not planned.
 - The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
   this stack marked, since the sending is by name and not visible as wires.
 

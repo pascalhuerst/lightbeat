@@ -509,21 +509,47 @@ This is how the lights hear the room. A microphone or a line from a mixer goes i
 - The Clock analyzer needs a few seconds of music to find the tempo. Until it has, all its outputs are 0. Use its confidence output to see whether it is sure. Give it the real BPM range of the music (less than one octave) so it does not pick half or double. The bar_shift setting moves where the bar starts, and lead_ms moves the whole clock earlier or later.
 - Triggers, such as beat, kick, snare, hat, drop, started and stopped, are counted in the analyzer, so none is lost. Each lasts one tick in the patch.
 - The device is looked for when the setup loads and on Rescan. connected is high while a stream is open. A missing device gives 0 on all outputs.
-- Clock: beat (a pulse on every beat), beat phase, bar phase (four beats) and 16th phase, each 0 to 1, step (the sixteenth of the bar, 0 to 15), bpm and confidence (0 to 1).
-- Peak: peak, with an instant rise and a fall over the release time, and rms, the average level. Both 0 to 1.
-- Env: envelope, a follower with its own attack and release time, 0 to 1.
-- Spectrum: eight octave bands, "63 Hz" up to "8 kHz", each 0 to 1. A kick sits in the lowest, hats in the highest. Floor and gain set how the level is scaled.
-- Drums: kick, snare and hat pulses, and a level for each that jumps to 1 on a hit and fades. Use a level for something that should swell and not flash. Sensitivity is in the inspector.
-- Bright: brightness, 0 to 1, where the energy sits between dark (bass) and bright (hats, risers).
-- Build-up: tension, 0 to 1, how far the highs have risen since a breakdown began; breakdown, high while the bass is gone; drop, a pulse when it comes back after a real breakdown.
-- Signal: signal, high while sound is above the threshold and for a hold time after it; started and stopped, a pulse each.
-- Loud: momentary (the last 400 ms) and short term (3 s) loudness, each 0 to 1 on a scale from a floor in LUFS to 0.
-- Key: key, the tonic from 0 (C) to 11 (B); major, high for a major key; confidence, 0 to 1.
 - Audio reaches the analyzers as mono.
 - The drum triggers are a guess from the sound. The kick can also fire on a long bass note, and the Key analyzer needs several seconds of tonal material.
 
 ## Outputs
 - connected: High while the input's stream is open. Low while the input is disabled or its device is missing.
+- `Clock: beat`: A pulse on every beat.
+- `Clock: beat phase`: A phase that runs from 0 to 1 over one beat.
+- `Clock: bar phase`: A phase that runs from 0 to 1 over a bar of four beats.
+- `Clock: 16th phase`: A phase that runs from 0 to 1 over one sixteenth note.
+- `Clock: step`: The sixteenth of the bar you are in, 0 to 15.
+- `Clock: bpm`: The tempo the clock has found, in beats per minute. 0 until it has one.
+- `Clock: confidence`: How sure the clock is of its tempo, 0 to 1.
+- `Peak: peak`: The level, 0 to 1. It rises at once and falls over the release time.
+- `Peak: rms`: The average level, 0 to 1. Calmer than peak.
+- `Env: envelope`: The level followed with its own attack and release time, 0 to 1.
+- `Spectrum: 63 Hz`: The level of the lowest octave band, 0 to 1. A kick sits here.
+- `Spectrum: 125 Hz`: The level of the bass band, 0 to 1.
+- `Spectrum: 250 Hz`: The level of the low-mid band, 0 to 1.
+- `Spectrum: 500 Hz`: The level of the mid band, 0 to 1.
+- `Spectrum: 1 kHz`: The level of the band around 1 kHz, 0 to 1. Voices and leads sit here.
+- `Spectrum: 2 kHz`: The level of the upper-mid band, 0 to 1.
+- `Spectrum: 4 kHz`: The level of the presence band, 0 to 1. Snares and claps reach up here.
+- `Spectrum: 8 kHz`: The level of the highest band, 0 to 1. Hats sit here.
+- `Drums: kick`: A pulse on every kick.
+- `Drums: snare`: A pulse on every snare or clap.
+- `Drums: hat`: A pulse on every hat.
+- `Drums: kick level`: Jumps to 1 on a kick and fades. Use it for something that should swell and not flash.
+- `Drums: snare level`: Jumps to 1 on a snare and fades.
+- `Drums: hat level`: Jumps to 1 on a hat and fades.
+- `Bright: brightness`: Where the energy of the sound sits, from 0 (dark, bass) to 1 (bright, hats and risers).
+- `Build-up: tension`: How far the highs have risen since a breakdown began, 0 to 1.
+- `Build-up: breakdown`: High while the bass is gone.
+- `Build-up: drop`: A pulse when the bass comes back after a real breakdown.
+- `Signal: signal`: High while sound is above the threshold, and for the hold time after it.
+- `Signal: started`: A pulse when sound begins.
+- `Signal: stopped`: A pulse when sound has ended.
+- `Loud: momentary`: The loudness of the last 400 ms, 0 to 1 on a scale from the floor in LUFS to 0.
+- `Loud: short term`: The loudness of the last 3 s, on the same scale.
+- `Key: key`: The tonic of the key, from 0 (C) to 11 (B).
+- `Key: major`: High for a major key, low for a minor one.
+- `Key: confidence`: How sure the analyzer is of the key, 0 to 1.
 
 ## See
 - hardware
