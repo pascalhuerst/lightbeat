@@ -766,6 +766,44 @@ mod tests {
         assert!(g.desk().locked);
     }
 
+    /// Map the first node's setting and draw once more, so its LED is placed.
+    fn mapped_item() -> (NodeGraph, Pointer, Rect, Pos2) {
+        use crate::engine::mappings::model::TargetKind;
+        use crate::engine::mappings::{Mapping, Source, Target};
+        let (mut g, mut p, _, item) = drawn();
+        let q = Source::Key { key: "Q".into(), shift: false };
+        g.levels[0].nodes[0].shared_state().lock().mappings.push(Mapping::new(1, q, Target::Setting { name: "Value".into() }, TargetKind::Float));
+        p.frame(&mut g, vec![]);
+        let led = crate::widgets::mapping_led::corner(item, 0.0, false, 1.0);
+        (g, p, item, led)
+    }
+
+    #[test]
+    fn the_led_of_a_desk_item_takes_the_click_that_would_move_the_item() {
+        let (mut g, mut p, _, led) = mapped_item();
+        g.desk.locked = false;
+        let before = rect_of_node_1(&g);
+        p.drag(&mut g, led, Vec2::new(47.0, 33.0));
+        assert_eq!(rect_of_node_1(&g), before, "the LED is over the title strip and is not a handle");
+        assert!(!crate::widgets::mapping_led::popover_open(&p.ctx));
+        p.go(&mut g, led);
+        p.button(&mut g, egui::PointerButton::Primary, true);
+        p.button(&mut g, egui::PointerButton::Primary, false);
+        assert!(crate::widgets::mapping_led::popover_open(&p.ctx), "a click on the LED asks for its popover");
+        assert_eq!(rect_of_node_1(&g), before);
+    }
+
+    #[test]
+    fn on_a_locked_desk_the_led_shows_but_its_click_does_nothing() {
+        let (mut g, mut p, _, led) = mapped_item();
+        assert!(g.desk().locked);
+        p.go(&mut g, led);
+        p.button(&mut g, egui::PointerButton::Primary, true);
+        p.button(&mut g, egui::PointerButton::Primary, false);
+        assert!(!crate::widgets::mapping_led::popover_open(&p.ctx));
+        assert!(!crate::widgets::mapping_led::interactive(&p.ctx));
+    }
+
     #[test]
     fn right_clicking_an_item_of_an_unlocked_desk_opens_its_menu() {
         let (mut g, mut p, _, item) = drawn();

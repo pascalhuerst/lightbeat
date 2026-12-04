@@ -76,7 +76,8 @@ pub struct AppConfig {
     /// Draw wires that run between the same two nodes as one cable.
     #[serde(default = "default_true")]
     pub collapse_parallel_wires: bool,
-    /// A tag on the nodes that have mappings.
+    /// The LEDs of mapped nodes on the canvas and the Desk (the field kept its
+    /// old name so that the saved choice still counts).
     #[serde(default = "default_true")]
     pub show_mapping_tags: bool,
     /// Which panels and windows are open, so the next start looks the same.

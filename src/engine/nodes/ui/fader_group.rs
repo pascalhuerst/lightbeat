@@ -175,7 +175,7 @@ impl ProcessNode for FaderGroupProcessNode {
     }
 
     fn hand_controls(&self) -> Vec<HandControl> {
-        (1..=self.cell_count()).map(|n| HandControl::level(format!("fader {n}"))).collect()
+        (1..=self.cell_count()).map(|n| HandControl::level(format!("fader {n}")).in_cell()).collect()
     }
 
     /// What cell `index` shows under the mouse: the override when its input

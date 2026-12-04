@@ -98,7 +98,8 @@ src/
 │   │                             # view, plus the multi-selection variant.
 │   ├── snapshots.rs              # Snapshot list at the bottom of the inspector.
 │   ├── mappings_section.rs       # The "Mappings" section of a node's inspector.
-│   ├── mapping_ui.rs             # Learn requests, context-menu entries, tag, pulse (3g).
+│   ├── mapping_ui.rs             # Learn requests, menu/popover entries, pulse (3g).
+│   ├── mapping_led.rs            # The mapping LED: state, paint, hover, click, popover (3g).
 │   ├── mappings_window.rs        # View, Mappings: all mappings in one table.
 │   ├── fader.rs                  # The shared fader control (drag, Shift = fine,
 │   │                             # double-click = reset).
@@ -1094,11 +1095,11 @@ declarations named below.
     setting's row or a pinned Desk item); existing mappings are listed with a
     Remove. Places: the node menu of the canvas (one node selected), the Desk
     item menu (not while locked), a setting's name in the inspector. A front
-    panel cell has no menu of its own and so no entry.
+    panel cell has no menu of its own; its LED has the popover.
   - *While learning* (`app/mappings.rs`): a banner (`show_mapping_banner`, an
     `Area` at the top of the canvas, so the first click on Cancel does not
     reach the canvas), the node pulses in `theme::MAPPING` (`mapping_ui::
-    paint_pulse`, called through `panel::mapping_overlay` on the canvas, in
+    paint_pulse`, called through `panel::learning_pulse` on the canvas, in
     every `draw_cell` and in a Desk setting cell), Esc or Cancel stops, a new
     request replaces the session, and a session whose node has left the graph
     (open, new, undo) is dropped. While it waits every plain key event is
@@ -1127,12 +1128,54 @@ declarations named below.
     `remove_mapping`.
   - *Section*: "Mappings (n)" in a collapsing header (open when the node has
     some), range in the setting's own units (`mappings_section::Units`), Invert
-    swaps the ends, re-learn keeps options; a setting row has a lime marker
-    when it has a mapping (`setting_marker`).
-  - *Tag*: a lime dot with a keyboard or sliders glyph in the corner of a node
-    that has mappings, hover lists them (`paint_tag`, View, Show mapping tags,
-    `AppConfig::show_mapping_tags`). It is painted over the chrome after the
-    content, never inside `show_content`, so it cannot change a node's size.
+    swaps the ends, re-learn keeps options; each block starts with its LED.
+  - *The LED* (`widgets/mapping_led.rs`): the one indicator of a mapping, a
+    7 px dot (scaled with zoom on the canvas, a 14 px hit area) used by every
+    place: a node on the canvas (corner left of the enable switch), a Desk item
+    (whole or a pinned setting), a front-panel cell, each cell of a Fader Group
+    / Button Group (`mapping_led::cell`, called from the widget's
+    `show_content`), a setting's row in the inspector, and the first column of
+    each row in the Mappings window and each block of the inspector section
+    (`inline`). `state(&Situation)` is the pure decision: *learning*
+    (pulsing ring) beats *missing* (hollow `SEM_WARNING` ring: the source or
+    target of any of its mappings is missing, from `MappingLive`) beats *idle*
+    (dim `MAPPING` dot, glowing over `FADE_SECS` = 0.3 s after the source
+    acted) beats *mappable* (thin ring, Map mode, no mapping). A `Spot` says what
+    it is about with a `mapping_ui::Scope`: `Corner` (settings and the hand
+    controls that have no cell of their own; `HandControl::cell` marks the
+    group cells), `Setting(name)`, `Hand(name)` (one cell), `One(id)` (one
+    mapping, for the lists). A node whose mappings are only on cells shows no
+    corner LED. **Activity**: the engine counts what each source did
+    (`MappingLive::events`, so a tap between two UI frames still blinks); the
+    UI keeps the counter last seen and the time it changed per (node, mapping
+    id) in egui memory (`observe`), so every place blinks together. **Rule:**
+    an LED is painted over the content with the painter and never changes a
+    node's size or layout; the registry zoom tests include a mapped group.
+    **Cost**: the app publishes `mapping_led::Global` every frame (LEDs on or
+    off, Map mode, the set of nodes with a mapping from `mapping_index().mapped`,
+    the node being learned); `Global::wants(node)` is a set lookup, so a node
+    with no mapping costs nothing outside Map mode. **Click**: hover lists
+    "source -> target" (with "(missing)"), a click opens a popover
+    (`show_popover`, one `Area` drawn after everything, closed by a click
+    outside or Esc) made by `mapping_ui::popover_entries`, the same code as the
+    context menus (learn again, remove, add another). The LED is registered
+    after the content's own widgets with `Sense::click_and_drag`, so egui gives
+    it the press and the control under it never sees one; the canvas hit-tests
+    nodes itself, so the LED rects of the frame are noted (`over_led`) and
+    `handle_interactions` ignores a press on one. The Desk draws its LEDs after
+    its move/resize handles. On a locked Desk and in its full screen the LED
+    only hovers (`set_interactive`). View, "Show mapping LEDs"
+    (`AppConfig::show_mapping_tags`, the field kept its name) hides the ones on
+    the canvas and the Desk, not in the inspector or lists.
+  - *Map mode* (`LightBeatApp::map_mode`, not saved; View menu and a status
+    bar button): every mappable control without a mapping shows the ring
+    (control nodes on the canvas and Desk, each group cell, each mappable
+    setting row in the inspector); a click on a ring starts the learn for its
+    target at once (`activate`), or opens the popover when the node has
+    several controls. Switching it on opens the Mappings window; Esc leaves it
+    when no learn waits and no popover is open; the banner says "Map mode" and
+    the mode stays on after a mapping is made. A locked Desk shows the rings and
+    the banner says to unlock it.
   - *Disabled subgraphs*: an `InnerGraph` that was not ticked for more than
     one root tick starts its mappings over (`NodeMappings::forget`, using
     `sources::tick_number`), so a key tapped while it was disabled does not

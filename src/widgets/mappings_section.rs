@@ -10,7 +10,7 @@ use crate::engine::mappings::model::TargetInfo;
 use crate::engine::mappings::{BinaryMode, Mapping, Takeover, Target};
 use crate::engine::types::{ParamDef, SharedState};
 use crate::theme;
-use crate::widgets::mapping_ui;
+use crate::widgets::{mapping_led, mapping_ui};
 use crate::widgets::setup_ui;
 
 const TAKEOVERS: [(Takeover, &str, &str); 2] = [
@@ -120,9 +120,9 @@ enum Edit {
 pub fn show(ui: &mut Ui, node: &SharedState, title: &str) {
     let names = mapping_ui::names(ui.ctx());
     let learning = mapping_ui::learning(ui.ctx()).filter(|l| std::sync::Arc::ptr_eq(&l.node, node));
-    let (offered, list, live, params) = {
+    let (offered, list, params) = {
         let s = node.lock();
-        (targets_of(&s), s.mappings.clone(), s.mapping_live.clone(), s.current_params.clone())
+        (targets_of(&s), s.mappings.clone(), s.current_params.clone())
     };
     ui.separator();
     // Open from the start only when the node has mappings; the state is kept
@@ -136,7 +136,7 @@ pub fn show(ui: &mut Ui, node: &SharedState, title: &str) {
                 setup_ui::empty_state(ui, "Nothing drives this node. Learn a key, a controller or a DMX channel.");
             }
             for m in &list {
-                if let Some(e) = mapping_block(ui, m, &names, &offered, &params, live.iter().find(|l| l.id == m.id).copied()) {
+                if let Some(e) = mapping_block(ui, node, title, m, &names, &offered, &params) {
                     edit = Some(e);
                 }
                 ui.add_space(4.0);
@@ -161,21 +161,18 @@ pub fn show(ui: &mut Ui, node: &SharedState, title: &str) {
 /// One mapping as two lines: what drives what, and the options that apply.
 fn mapping_block(
     ui: &mut Ui,
+    node: &SharedState,
+    title: &str,
     m: &Mapping,
     names: &SetupNames,
     offered: &[TargetInfo],
     params: &[ParamDef],
-    live: Option<crate::engine::mappings::MappingLive>,
 ) -> Option<Edit> {
     let mut result = None;
     let source = source_label(&m.source, names);
     let target = target_label_in(&m.target, offered);
     ui.horizontal(|ui| {
-        let (color, hover) = match live {
-            Some(l) if l.source_exists => (theme::SEM_SUCCESS, format!("The source is at {:.2}", l.value.unwrap_or(0.0))),
-            _ => (theme::TEXT_DIM, "The source is not there".to_string()),
-        };
-        ui.colored_label(color, icon::CIRCLE).on_hover_text(hover);
+        mapping_led::inline(ui, &mapping_led::Spot { node, title, scope: mapping_ui::Scope::One(m.id), salt: "section" });
         let r = ui.label(text(&source));
         if source.missing {
             r.on_hover_text("This controller, input or DMX channel is not in the setup (a controller that is not plugged in is still listed). The mapping is kept and works again when it is back.");

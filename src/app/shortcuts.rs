@@ -130,6 +130,8 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Text("Double-click a subgraph"), "Open it"),
                 (Text("Double-click a Portal Receive"), "Go to its Portal Send"),
                 (Text("Right-click a selected node or a port"), "More actions, among them Learn mapping: then press a key or move a controller or a DMX channel (Esc cancels)"),
+                (Text("Click the LED of a mapped node"), "Its mappings: learn again, remove, add another"),
+                (Text("Map mode (View menu or status bar)"), "A ring on every control without a mapping: click one, then press a key or move a controller (Esc leaves)"),
             ],
         ),
         (

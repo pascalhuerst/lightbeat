@@ -448,8 +448,13 @@ impl LightBeatApp {
                         self.save_settings();
                         ui.close_menu();
                     }
-                    if ui.checkbox(&mut self.config.show_mapping_tags, "Show mapping tags").on_hover_text("A small tag on nodes that have a mapping").changed() {
+                    if ui.checkbox(&mut self.config.show_mapping_tags, "Show mapping LEDs").on_hover_text("A small light on nodes and controls that have a mapping; it blinks when the source acts").changed() {
                         self.save_settings();
+                        ui.close_menu();
+                    }
+                    let mut map_mode = self.map_mode;
+                    if ui.checkbox(&mut map_mode, "Map mode").on_hover_text("Click a ring on any control or setting, then press a key or move a controller or a DMX channel (Esc leaves)").changed() {
+                        self.set_map_mode(map_mode);
                         ui.close_menu();
                     }
                     ui.separator();
@@ -689,6 +694,7 @@ impl LightBeatApp {
 
     fn show_status_bar(&mut self, ctx: &egui::Context) {
         // Status bar.
+        let mut toggle_map_mode = false;
         egui::TopBottomPanel::bottom("status_bar")
             .exact_height(28.0)
             .show(ctx, |ui| {
@@ -719,6 +725,19 @@ impl LightBeatApp {
                         .fill(if shared.bypass { theme::SEM_WARNING } else { theme::CLEAR });
                     if ui.add(bypass_btn).clicked() {
                         shared.bypass = !shared.bypass;
+                    }
+
+                    ui.separator();
+
+                    // Map mode button: lit while on.
+                    let map_text = if self.map_mode {
+                        egui::RichText::new("Map mode").color(theme::MAPPING_ON).strong()
+                    } else {
+                        egui::RichText::new("Map mode").color(theme::TEXT_DIM)
+                    };
+                    let map_btn = egui::Button::new(map_text).fill(if self.map_mode { theme::MAPPING } else { theme::CLEAR });
+                    if ui.add(map_btn).on_hover_text("Show a ring on every control without a mapping and click one to map it").clicked() {
+                        toggle_map_mode = true;
                     }
 
                     ui.separator();
@@ -856,6 +875,9 @@ impl LightBeatApp {
                     });
                 });
             });
+        if toggle_map_mode {
+            self.set_map_mode(!self.map_mode);
+        }
     }
 
     fn show_canvas(&mut self, ctx: &egui::Context) {
@@ -866,7 +888,6 @@ impl LightBeatApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             canvas_area = ui.max_rect();
             self.graph.collapse_wires = self.config.collapse_parallel_wires;
-            self.graph.show_mapping_tags = self.config.show_mapping_tags;
             match self.view {
                 // The help shows the selected node itself, so the canvas does
                 // not draw it a second time under the sheet.
@@ -879,6 +900,8 @@ impl LightBeatApp {
             self.view = View::Patch;
         }
         self.show_mapping_banner(ctx, canvas_area);
+        // After everything that can open it, so a click this frame shows at once.
+        widgets::mapping_led::show_popover(ctx);
         self.ui_timers
             .record_graph(&self.perf, graph_started.elapsed().as_micros() as u64);
 

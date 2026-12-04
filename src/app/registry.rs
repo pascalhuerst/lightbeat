@@ -1358,4 +1358,55 @@ mod tests {
         }
         assert!(bad.is_empty(), "content outside its cell:\n{}", bad.join("\n"));
     }
+
+    /// A group whose cells are mapped paints an LED in the corner of each, over
+    /// the cell and inside it: the content still fits its node, and the hit
+    /// areas lie in the content at every zoom (nothing below the level of detail
+    /// where the LEDs are dropped).
+    #[test]
+    fn a_mapped_group_paints_its_cell_leds_inside_the_cells_at_every_zoom() {
+        use crate::engine::mappings::model::TargetKind;
+        use crate::engine::mappings::{Mapping, Source, Target};
+        use widgets::nodes::node::{Detail, content_rect, node_size, zoomed_style};
+        let ctx = context();
+        for (name, cell_name) in [("Fader Group", "fader"), ("Button Group", "button")] {
+            let desc = node_table().into_iter().find(|d| d.name == name).unwrap();
+            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                let shared = new_shared_state(desc.channels.0, desc.channels.1);
+                for n in [1, 2] {
+                    let mut s = shared.lock();
+                    let id = Mapping::next_id(&s.mappings);
+                    let target = Target::Hand { name: format!("{cell_name} {n}") };
+                    s.mappings.push(Mapping::new(id, Source::Key { key: "Q".into(), shift: false }, target, TargetKind::Level));
+                }
+                let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
+                let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), node_size(&*widget, None) * zoom);
+                let content = content_rect(rect, &widget.layout(), zoom);
+                let egui_ctx = egui::Context::default();
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, content.max.to_vec2() + egui::vec2(200.0, 200.0));
+                let mut used = content;
+                for _ in 0..3 {
+                    let _ = egui_ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |c| {
+                        widgets::mapping_led::begin_frame(c);
+                        egui::CentralPanel::default().frame(egui::Frame::NONE).show(c, |ui| {
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(egui::Layout::top_down(egui::Align::LEFT)));
+                            child.set_style(zoomed_style(ui.style(), zoom));
+                            widget.show_content(&mut child, zoom);
+                            used = child.min_rect();
+                        });
+                    });
+                }
+                assert!(overflow(content, used) <= 1.5, "{name} at zoom {zoom}: the LEDs changed the layout");
+                let hits = widgets::mapping_led::hit_areas(&egui_ctx);
+                if Detail::of(zoom) == Detail::Minimal {
+                    assert!(hits.is_empty(), "{name} at zoom {zoom}: no LEDs at minimal detail");
+                } else {
+                    assert_eq!(hits.len(), 2, "{name} at zoom {zoom}: one LED per mapped cell");
+                    for hit in hits {
+                        assert!(content.expand(1.0).contains_rect(hit), "{name} at zoom {zoom}: {hit:?} outside {content:?}");
+                    }
+                }
+            }
+        }
+    }
 }

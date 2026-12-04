@@ -7,7 +7,7 @@ use crate::engine::nodes::ui::button_group::{ports_for, ButtonGroupDisplay};
 use crate::engine::nodes::ui::common::MouseOverrideMode;
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::setup_ui;
+use crate::widgets::{mapping_led, setup_ui};
 use crate::widgets::fader::highlight_alpha;
 use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
@@ -198,6 +198,7 @@ impl NodeWidget for ButtonGroupWidget {
             .collect();
         let mut overrides_changed = false;
         let mut clicks_changed = false;
+        let cell_leds = mapping_led::cells_wanted(ui.ctx(), &self.shared, zoom);
 
         for r in 0..rows {
             for c in 0..cols {
@@ -247,7 +248,7 @@ impl NodeWidget for ButtonGroupWidget {
                 // Input-state badge when overridden.
                 if self.inputs_enabled && override_active {
                     let dot_r = 3.5 * zoom;
-                    let dot_pos = egui::pos2(inner.max.x - dot_r - 2.0 * zoom, inner.min.y + dot_r + 2.0 * zoom);
+                    let dot_pos = egui::pos2(inner.min.x + dot_r + 2.0 * zoom, inner.min.y + dot_r + 2.0 * zoom);
                     let in_color = if self.input_values.get(idx).copied().unwrap_or(0.0) >= 0.5 {
                         theme::SEM_PRIMARY
                     } else {
@@ -275,6 +276,9 @@ impl NodeWidget for ButtonGroupWidget {
                         *entry = entry.wrapping_add(1);
                         clicks_changed = true;
                     }
+                }
+                if cell_leds {
+                    mapping_led::cell(ui, &self.shared, self.display_title(), &format!("button {}", idx + 1), inner, zoom);
                 }
             }
         }

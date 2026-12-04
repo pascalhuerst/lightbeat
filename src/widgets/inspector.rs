@@ -6,9 +6,9 @@ use crate::engine::types::{ParamDef, ParamValue, PortDef, PortType, PromotedKind
 use crate::engine::nodes::meta::subgraph::{BRIDGE_IN_NODE_ID, BRIDGE_OUT_NODE_ID};
 use crate::theme;
 use super::setup_ui;
-use super::mapping_ui;
+use super::{mapping_led, mapping_ui};
 use crate::engine::mappings::labels::targets_of;
-use crate::engine::mappings::{Mapping, Target};
+use crate::engine::mappings::Target;
 
 /// Read params from a node's shared state.
 fn read_params(node: &dyn NodeWidget) -> Vec<ParamDef> {
@@ -148,8 +148,7 @@ struct PromoteCtx {
     non_promotable: &'static [&'static str],
     connected: Vec<bool>,
     native_inputs: usize,
-    /// What drives settings of the node, and which settings can be mapped.
-    mappings: Vec<Mapping>,
+    /// Which settings can be mapped.
     mappable: Vec<String>,
 }
 
@@ -164,7 +163,6 @@ impl PromoteCtx {
             non_promotable: shared.non_promotable,
             connected: shared.inputs_connected.clone(),
             native_inputs,
-            mappings: shared.mappings.clone(),
             mappable: targets_of(&shared)
                 .into_iter()
                 .filter_map(|t| match t.target {
@@ -408,9 +406,11 @@ fn param_row(
             pin_toggles(ui, nodes[0], pins, name);
         }
         // Mapping is for one node's setting: the multi-selection has no `promo`.
-        if let Some(promo) = promo {
-            let mine: Vec<&Mapping> = promo.mappings.iter().filter(|m| matches!(&m.target, Target::Setting { name: n } if n == name)).collect();
-            mapping_ui::setting_marker(ui, &mine);
+        if let Some(promo) = promo
+            && promo.mappable.iter().any(|n| n == name)
+        {
+            let spot = mapping_led::Spot { node: nodes[0].shared_state(), title: nodes[0].display_title(), scope: mapping_ui::Scope::Setting(name), salt: "inspector" };
+            mapping_led::inline(ui, &spot);
         }
     });
     if let (Some(promo), Some(response)) = (promo, menu_on)

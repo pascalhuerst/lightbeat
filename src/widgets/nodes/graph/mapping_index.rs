@@ -14,6 +14,9 @@ pub struct MappingIndex {
     /// The keys some mapping has as its source, with Shift or without: the
     /// keys the app's own shortcuts must leave alone.
     pub keys: HashSet<(String, bool)>,
+    /// The nodes that have a mapping, by the address of their shared state, so
+    /// that drawing a node without one costs a lookup and not a lock.
+    pub mapped: std::sync::Arc<HashSet<usize>>,
 }
 
 impl NodeGraph {
@@ -47,6 +50,7 @@ impl NodeGraph {
 
     fn build_mapping_index(&self) -> MappingIndex {
         let mut index = MappingIndex::default();
+        let mut mapped = HashSet::new();
         for (li, level) in self.levels.iter().enumerate() {
             let Some(titles) = self.level_titles(li) else { continue };
             let place = std::iter::once("Root".to_string()).chain(titles).collect::<Vec<_>>().join(" / ");
@@ -56,6 +60,9 @@ impl NodeGraph {
                     continue;
                 }
                 let list = node.shared_state().lock().mappings.clone();
+                if !list.is_empty() {
+                    mapped.insert(std::sync::Arc::as_ptr(node.shared_state()) as usize);
+                }
                 for mapping in list {
                     if let crate::engine::mappings::Source::Key { key, shift } = &mapping.source {
                         index.keys.insert((key.clone(), *shift));
@@ -71,6 +78,7 @@ impl NodeGraph {
                 }
             }
         }
+        index.mapped = std::sync::Arc::new(mapped);
         index
     }
 
@@ -141,6 +149,48 @@ mod tests {
         assert_eq!(index.keys.len(), 1, "a controller input is not a key");
         shared.lock().remove_mapping(1);
         assert!(g.mapping_index().keys.is_empty(), "removing the mapping frees its key at once");
+    }
+
+    /// Frames of the canvas with a pointer, to press where an LED is.
+    fn canvas_frame(g: &mut NodeGraph, ctx: &egui::Context, time: f64, events: Vec<egui::Event>) {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
+        let input = egui::RawInput { time: Some(time), screen_rect: Some(screen), events, ..Default::default() };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| g.show(ui, false));
+        });
+    }
+
+    fn click(g: &mut NodeGraph, ctx: &egui::Context, at: Pos2, time: &mut f64) {
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for events in [vec![egui::Event::PointerMoved(at)], vec![button(true)], vec![button(false)], vec![]] {
+            *time += 0.05;
+            canvas_frame(g, ctx, *time, events);
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_led_of_a_node_opens_its_popover_and_leaves_the_node_alone() {
+        use crate::widgets::mapping_led;
+        let (mut g, id) = graph_with_fader();
+        {
+            let shared = state_of(&g, id);
+            let mut s = shared.lock();
+            s.hand_controls = vec![crate::engine::mappings::HandControl::level("value")];
+            s.add_mapping(Source::Key { key: "Q".into(), shift: false }, Target::Hand { name: "value".into() }).unwrap();
+        }
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            time += 0.05;
+            canvas_frame(&mut g, &ctx, time, vec![]);
+        }
+        let hit = *mapping_led::hit_areas(&ctx).first().expect("the mapped node shows an LED");
+        click(&mut g, &ctx, hit.center(), &mut time);
+        assert!(mapping_led::popover_open(&ctx));
+        assert!(g.selected_nodes.is_empty(), "the click was the LED's, not the node's");
+        // The same press a little aside, on the node, does select it.
+        click(&mut g, &ctx, hit.center() + Vec2::new(-12.0, 12.0), &mut time);
+        assert_eq!(g.selected_nodes, vec![0]);
     }
 
     #[test]
