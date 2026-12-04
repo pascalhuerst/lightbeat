@@ -68,6 +68,10 @@ pub fn show(ui: &mut Ui, mgr: &mut AudioInputManager, missing: &[String]) -> boo
             header.duplicate = Some("Duplicate audio input");
             header.enabled = Some(c.enabled);
             header.status = Some(status_of(c.status));
+            // Without a stream there is nothing to read: an empty meter.
+            let raw = c.peak.as_ref().map_or(0.0, |p| crate::audio::analyzers::take_peak(p));
+            let (level, peak) = setup_ui::meter_levels(ui, ("audio_meter", c.id), raw);
+            header.live = Some(setup_ui::Live::Meter { level, peak });
             let actions = setup_ui::item_header(ui, c.id, open, header, |ui| {
                 let mut name = c.name.clone();
                 if setup_ui::name_field(ui, &mut name) {

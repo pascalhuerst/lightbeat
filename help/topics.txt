@@ -469,6 +469,9 @@ Setup is where you describe your hardware: what lights you have, where they are 
 - Color palettes, Palette groups, Gradient presets: colors you reuse.
 - Audio inputs, Input controllers, DMX inputs: the inputs that nodes read.
 
+## Seeing that a device works
+Every device row shows that it is alive, as in a DAW. An interface says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, an input controller a light that blinks on every message from the device, and a DMX input a light and the packets per second of each universe. They only move while their tab is open.
+
 ## Setup and project
 The setup is saved in setup.json and it is not part of the project. It is written a couple of seconds after a change and when you quit. Nodes in a project refer to setup things by number or name, so a project needs a setup that has them. File, Export setup writes the setup to a file you can carry, and Import setup replaces the setup with one from a file.
 
@@ -499,7 +502,7 @@ LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks
 Every hardware node has a connected output as its first port. It is high while the device is present and answering. A missing device only makes the other outputs read 0, so wire connected where you need to know.
 
 ## Missing devices and Rescan
-Hardware that is not found shows as Waiting, and the status bar lists it with a Rescan button. LightBeat looks for devices when the setup loads, when you edit it and when you press Rescan, not on a timer, because scanning USB and audio is slow. Plug in, then press Rescan.
+Hardware that is not found shows as Waiting, with an empty meter or a dark light, and the status bar lists it with a Rescan button. A device that is Connected but whose meter or light never moves is present but silent: check its cable, its level or its channel. LightBeat looks for devices when the setup loads, when you edit it and when you press Rescan, not on a timer, because scanning USB and audio is slow. Plug in, then press Rescan.
 
 ## What commonly goes wrong
 - The X1 is a USB device, not MIDI. On Linux it needs the udev rule from the contrib folder.
@@ -523,6 +526,8 @@ LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an
 
 ## Interfaces
 In Setup, Interfaces, add an Art-Net or an sACN interface and set its address and universes. Each interface can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add interface, which makes an Art-Net interface that sends straight to that node. The list is only searched while the tab is open.
+
+Each interface also says what it does. Sending shows the frames per second and the number of universes that go out. Idle means nothing is sent: no object uses the interface and no test universe of the DMX monitor is on it, or Bypass is on. Error shows why the last send failed, for example an address that cannot be reached; it goes when a send works again.
 
 ## Universes and addresses
 An object has a DMX address: a start channel, a universe and an interface. Its footprint is the number of channels it uses. A universe holds 512 channels.

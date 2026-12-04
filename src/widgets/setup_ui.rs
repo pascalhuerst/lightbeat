@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::time::Duration;
 
 use egui::collapsing_header::{paint_default_icon, CollapsingState};
-use egui::{Align, Layout, Response, RichText, Ui};
+use egui::{Align, Layout, Response, RichText, Sense, Ui, Vec2};
 use egui_phosphor::regular as icon;
 
 use crate::theme;
@@ -263,6 +263,169 @@ impl Status {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Live feedback: level meter, activity light, rates
+// ---------------------------------------------------------------------------
+
+/// Where the meter turns amber and red, as fractions of its length (about
+/// -18 dB and -3 dB on the scale of `level_from_peak`).
+const METER_AMBER_FROM: f32 = 0.7;
+const METER_RED_FROM: f32 = 0.95;
+/// The scale of a meter reaches this far down, in dB.
+const METER_FLOOR_DB: f32 = 60.0;
+/// How fast the bar falls back, in full scales per second.
+const METER_FALL_PER_SEC: f32 = 1.5;
+/// How long the peak mark stays before it falls.
+const METER_PEAK_HOLD_SECS: f64 = 1.0;
+/// An activity light is gone this long after its event.
+const LIGHT_FADE_SECS: f64 = 0.5;
+
+/// A linear peak (0..1 is full scale) on the meter's dB scale, 0..1.
+pub fn level_from_peak(peak: f32) -> f32 {
+    if peak <= 0.0 {
+        return 0.0;
+    }
+    ((20.0 * peak.log10() + METER_FLOOR_DB) / METER_FLOOR_DB).clamp(0.0, 1.0)
+}
+
+/// What a meter shows: a bar that jumps up and falls back, and a mark that
+/// holds the highest recent value. Pure, so the timing can be tested.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MeterState {
+    pub level: f32,
+    pub peak: f32,
+    last_time: f64,
+    peak_time: f64,
+}
+
+impl MeterState {
+    /// `raw` is the newest reading on the meter's 0..1 scale, `now` in seconds.
+    pub fn update(&mut self, raw: f32, now: f64) {
+        let dt = (now - self.last_time).max(0.0) as f32;
+        self.last_time = now;
+        let fall = METER_FALL_PER_SEC * dt;
+        self.level = raw.max(self.level - fall);
+        if raw >= self.peak {
+            self.peak = raw;
+            self.peak_time = now;
+        } else if now - self.peak_time > METER_PEAK_HOLD_SECS {
+            self.peak = raw.max(self.peak - fall);
+        }
+    }
+}
+
+/// Brightness of an activity light 0..1: full right at the event, linear down
+/// to nothing after `LIGHT_FADE_SECS`. None means it never happened.
+pub fn light_intensity(seconds_since_event: Option<f64>) -> f32 {
+    match seconds_since_event {
+        Some(t) if t >= 0.0 => (1.0 - t / LIGHT_FADE_SECS).clamp(0.0, 1.0) as f32,
+        Some(_) => 1.0,
+        None => 0.0,
+    }
+}
+
+const RATE_WINDOW_SECS: f64 = 0.5;
+
+/// Events per second from a counter that only grows, measured over windows of
+/// at least half a second so a 44 Hz stream does not flicker between 43 and 45.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RateTracker {
+    window_start: f64,
+    window_count: u64,
+    pub rate: f64,
+    primed: bool,
+}
+
+impl RateTracker {
+    pub fn update(&mut self, now: f64, count: u64) -> f64 {
+        // A counter that went down belongs to a replaced source: start over.
+        if !self.primed || count < self.window_count {
+            *self = Self { window_start: now, window_count: count, rate: 0.0, primed: true };
+            return 0.0;
+        }
+        let dt = now - self.window_start;
+        if dt >= RATE_WINDOW_SECS {
+            self.rate = (count - self.window_count) as f64 / dt;
+            self.window_start = now;
+            self.window_count = count;
+        }
+        self.rate
+    }
+}
+
+/// The rate of `count` for the thing identified by `id`, kept between frames.
+pub fn counter_rate(ui: &Ui, id: impl Hash, count: u64) -> f64 {
+    let id = ui.make_persistent_id(("rate", id));
+    let now = ui.input(|i| i.time);
+    ui.data_mut(|d| d.get_temp_mut_or_default::<RateTracker>(id).update(now, count))
+}
+
+/// Takes a new reading (linear peak, 0..1 full scale) for the meter of `id`
+/// and returns what to draw: (bar, held peak) on the dB scale.
+pub fn meter_levels(ui: &Ui, id: impl Hash, peak: f32) -> (f32, f32) {
+    let id = ui.make_persistent_id(("meter", id));
+    let now = ui.input(|i| i.time);
+    ui.data_mut(|d| {
+        let m = d.get_temp_mut_or_default::<MeterState>(id);
+        m.update(level_from_peak(peak), now);
+        (m.level, m.peak)
+    })
+}
+
+const METER_SIZE: Vec2 = Vec2::new(96.0, 8.0);
+
+/// A small horizontal level meter, green into amber into red. `level` and
+/// `peak_hold` are 0..1 on the meter's scale (see `meter_levels`).
+pub fn level_meter(ui: &mut Ui, level: f32, peak_hold: f32) -> Response {
+    let (resp, painter) = ui.allocate_painter(METER_SIZE, Sense::hover());
+    let r = resp.rect;
+    painter.rect_filled(r, 2.0, theme::BG_DEEP);
+    let at = |f: f32| r.min.x + r.width() * f.clamp(0.0, 1.0);
+    let zones = [
+        (0.0, METER_AMBER_FROM, theme::SEM_SUCCESS),
+        (METER_AMBER_FROM, METER_RED_FROM, theme::SEM_WARNING),
+        (METER_RED_FROM, 1.0, theme::SEM_DANGER),
+    ];
+    for (from, to, color) in zones {
+        let to = to.min(level);
+        if to > from {
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(at(from), r.min.y), egui::pos2(at(to), r.max.y)), 0.0, color);
+        }
+    }
+    if peak_hold > 0.01 {
+        let color = if peak_hold >= METER_RED_FROM {
+            theme::SEM_DANGER
+        } else if peak_hold >= METER_AMBER_FROM {
+            theme::SEM_WARNING
+        } else {
+            theme::SEM_SUCCESS
+        };
+        let x = at(peak_hold).min(r.max.x - 1.0);
+        painter.line_segment([egui::pos2(x, r.min.y), egui::pos2(x, r.max.y)], egui::Stroke::new(2.0_f32, color));
+    }
+    painter.rect_stroke(r, 2.0, egui::Stroke::new(1.0_f32, theme::STROKE), egui::StrokeKind::Inside);
+    resp
+}
+
+/// A small dot that lights up when something just happened and fades out in
+/// half a second. `seconds_since_last_event` is None when nothing ever did.
+pub fn activity_light(ui: &mut Ui, seconds_since_last_event: Option<f64>) -> Response {
+    let (resp, painter) = ui.allocate_painter(Vec2::splat(12.0), Sense::hover());
+    let color = theme::mix_color(theme::STROKE, theme::SEM_SUCCESS, light_intensity(seconds_since_last_event));
+    painter.circle_filled(resp.rect.center(), 4.5, color);
+    resp
+}
+
+/// Hover text for an activity light: when the last event was.
+pub fn last_event_text(seconds_since_last_event: Option<f64>, what: &str) -> String {
+    match seconds_since_last_event {
+        None => format!("No {what} yet"),
+        Some(t) if t < 1.0 => format!("Last {what} just now"),
+        Some(t) if t < 60.0 => format!("Last {what} {t:.0} s ago"),
+        Some(t) => format!("Last {what} {:.0} min ago", t / 60.0),
+    }
+}
+
 /// Returns the label's response so a caller can attach a hover text.
 pub fn status_badge(ui: &mut Ui, status: Status) -> Response {
     ui.colored_label(status.color(), status.label())
@@ -302,9 +465,18 @@ pub fn hardware_bar(ui: &mut Ui, missing: &[String]) -> bool {
 // Collapsible item
 // ---------------------------------------------------------------------------
 
+/// Live feedback in an item's header row.
+#[derive(Clone, Copy, Debug)]
+pub enum Live {
+    Meter { level: f32, peak: f32 },
+    Activity { seconds_since: Option<f64>, what: &'static str },
+}
+
 /// What goes into the header row of a collapsible item. The name is edited
 /// inside the body, the header only shows it.
 pub struct ItemHeader<'a> {
+    /// A meter or light shown left of the status.
+    pub live: Option<Live>,
     pub title: &'a str,
     pub status: Option<Status>,
     /// Shows an "Enabled" checkbox with this value.
@@ -316,7 +488,7 @@ pub struct ItemHeader<'a> {
 
 impl<'a> ItemHeader<'a> {
     pub fn new(title: &'a str, delete: &'a str) -> Self {
-        Self { title, status: None, enabled: None, duplicate: None, delete }
+        Self { title, live: None, status: None, enabled: None, duplicate: None, delete }
     }
 }
 
@@ -375,6 +547,15 @@ pub fn item_header(
             }
             if let Some(status) = header.status {
                 status_badge(ui, status);
+            }
+            match header.live {
+                Some(Live::Meter { level, peak }) => {
+                    level_meter(ui, level, peak).on_hover_text("Input level");
+                }
+                Some(Live::Activity { seconds_since, what }) => {
+                    activity_light(ui, seconds_since).on_hover_text(last_event_text(seconds_since, what));
+                }
+                None => {}
             }
         });
     });
@@ -465,6 +646,64 @@ mod tests {
         assert_eq!(delete_hover("Delete template", 0, "object"), "Delete template");
         assert_eq!(delete_hover("Delete template", 1, "object"), "Delete template (used by 1 object)");
         assert_eq!(delete_hover("Delete template", 3, "object"), "Delete template (used by 3 objects)");
+    }
+
+    #[test]
+    fn the_light_is_full_at_the_event_and_gone_after_half_a_second() {
+        assert_eq!(light_intensity(None), 0.0);
+        assert_eq!(light_intensity(Some(0.0)), 1.0);
+        assert!((light_intensity(Some(0.25)) - 0.5).abs() < 1e-6);
+        assert_eq!(light_intensity(Some(0.5)), 0.0);
+        assert_eq!(light_intensity(Some(30.0)), 0.0);
+    }
+
+    #[test]
+    fn the_meter_scale_runs_from_minus_60_db_to_full_scale() {
+        assert_eq!(level_from_peak(0.0), 0.0);
+        assert_eq!(level_from_peak(0.0001), 0.0);
+        assert!((level_from_peak(1.0) - 1.0).abs() < 1e-6);
+        assert!((level_from_peak(0.5) - (1.0 - 6.0206 / 60.0)).abs() < 1e-3);
+        assert_eq!(level_from_peak(4.0), 1.0);
+    }
+
+    #[test]
+    fn the_bar_jumps_up_and_falls_the_peak_holds_then_falls() {
+        let mut m = MeterState::default();
+        m.update(0.8, 10.0);
+        assert_eq!((m.level, m.peak), (0.8, 0.8));
+        m.update(0.0, 10.2);
+        assert!((m.level - 0.5).abs() < 1e-5, "{}", m.level);
+        assert_eq!(m.peak, 0.8);
+        m.update(0.0, 11.5);
+        assert!(m.peak < 0.8);
+        m.update(0.0, 20.0);
+        assert_eq!((m.level, m.peak), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_rate_is_the_count_over_the_window() {
+        let mut r = RateTracker::default();
+        assert_eq!(r.update(0.0, 100), 0.0);
+        assert_eq!(r.update(0.2, 108), 0.0);
+        assert!((r.update(1.0, 144) - 44.0).abs() < 1e-9);
+        assert!((r.update(1.2, 153) - 44.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_counter_that_restarts_starts_the_rate_over() {
+        let mut r = RateTracker::default();
+        r.update(0.0, 0);
+        r.update(1.0, 44);
+        assert_eq!(r.update(2.0, 3), 0.0);
+        assert!((r.update(3.0, 47) - 44.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn last_event_is_told_in_plain_words() {
+        assert_eq!(last_event_text(None, "message"), "No message yet");
+        assert_eq!(last_event_text(Some(0.3), "message"), "Last message just now");
+        assert_eq!(last_event_text(Some(12.4), "message"), "Last message 12 s ago");
+        assert_eq!(last_event_text(Some(130.0), "packet"), "Last packet 2 min ago");
     }
 
     #[test]

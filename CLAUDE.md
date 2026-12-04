@@ -196,7 +196,8 @@ node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
 Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
 (View menu; tabs Interfaces, Fixture templates, Objects, Groups, Color
 palettes, Palette groups, Gradient presets, Audio inputs, Input controllers,
-DMX inputs; all built from `widgets/setup_ui.rs`) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
+DMX inputs; all built from `widgets/setup_ui.rs`; the device tabs show live
+feedback, see "Device status" below) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
 (`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
 import; the project only when saved.
 
@@ -381,6 +382,28 @@ import; the project only when saved.
   "Rgbw" colour channels became `Leds` layouts with `Blend`, and every strip
   format got `"white": "Add"`. The new field has no serde default; the step is
   what makes old files valid.
+
+### Device status in the Setup tabs
+- Each device row proves that the hardware works. Building blocks in
+  `setup_ui.rs`: `level_meter` (+ `meter_levels`, a `MeterState` kept in egui
+  memory: bar falls back, peak held 1 s, dB scale over 60 dB), `activity_light`
+  (`light_intensity`: full at the event, gone after 0.5 s), `counter_rate`
+  (`RateTracker`, windows of 0.5 s), shown in `ItemHeader::live`
+  (`Live::Meter` / `Live::Activity`).
+- Sources: **Interfaces**: `dmx_io::InterfaceStats` per interface (atomics: send
+  passes, universes of the last pass, failing flag; the error text is stored only
+  when it changes), written by `DmxOutputManager::tick` once per interface and
+  pass, published in `DmxSharedState::interface_stats`; `interface_errors` holds
+  interfaces that could not be built (set by `sync_interfaces` on the UI
+  thread). The Output column words it (`output_state`: Sending / Idle with a
+  reason / Error). **Audio inputs**: the analyzer worker thread stores the
+  largest sample of each chunk with `fetch_max` in `AnalyzerWorker::peak`
+  (`AudioInputRuntime::peak`), the UI `swap`s it to 0 each frame
+  (`take_peak`); present with no analyzer too. **Input controllers**:
+  `ControllerRuntime::last_event`, stamped by `log_event` for every message of
+  MIDI and X1 sessions. **DMX inputs**: `Universe::last_rx` and `rate`.
+- `show_setup_tabs` asks for a repaint every 50 ms while one of these four tabs
+  is shown (the app otherwise idles at `idle_repaint_hz`).
 
 ### DMX monitor
 - Has a separate **interface** dropdown and **universe** number picker.

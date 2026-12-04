@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::types::{ParamDef, ParamValue, PortDef, PortType};
 
-pub use worker::{AnalyzerWorker, SharedAnalyzerFrame};
+pub use worker::{AnalyzerWorker, SharedAnalyzerFrame, SharedPeak, take_peak};
 
 /// Persistent identifier for an analyzer type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

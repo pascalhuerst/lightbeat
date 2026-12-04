@@ -4,6 +4,9 @@ use crate::widgets;
 use crate::app::macros::MacroDragPayload;
 use eframe::egui;
 
+/// How often a device tab asks to be redrawn so its live feedback moves.
+const LIVE_TAB_REPAINT: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// Active tab in the consolidated Setup window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SetupTab {
@@ -241,6 +244,14 @@ impl LightBeatApp {
             }
         });
         ui.separator();
+        // The meters, lights and rates only move when the window is redrawn,
+        // and the app idles at a low rate: ask for ~20 Hz while one is shown.
+        if matches!(
+            self.setup_active_tab,
+            SetupTab::Interfaces | SetupTab::AudioInputs | SetupTab::InputControllers | SetupTab::DmxInputs
+        ) {
+            ui.ctx().request_repaint_after(LIVE_TAB_REPAINT);
+        }
         let mut rescan = false;
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
             match self.setup_active_tab {
@@ -250,7 +261,7 @@ impl LightBeatApp {
                     self.dmx_inputs.discover();
                     let found = self.dmx_inputs.found_nodes();
                     let error = self.dmx_inputs.discovery_error();
-                    self.interface_manager.show(ui, &refs, &found, error.as_deref());
+                    self.interface_manager.show(ui, &refs, &self.dmx_shared, &found, error.as_deref());
                 }
                 SetupTab::FixtureTemplates => {
                     let refs: Vec<u32> = self.object_manager.objects.iter().map(|o| o.fixture_id).collect();

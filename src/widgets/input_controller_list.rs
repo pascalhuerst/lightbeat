@@ -87,6 +87,10 @@ pub fn show(ui: &mut Ui, mgr: &mut InputControllerManager, missing: &[String]) -
             let mut header = ItemHeader::new(&title, "Delete controller");
             header.duplicate = Some("Duplicate controller");
             header.status = Some(status_of(&c.kind, c.status));
+            header.live = Some(setup_ui::Live::Activity {
+                seconds_since: c.last_event.map(|t| t.elapsed().as_secs_f64()),
+                what: "message",
+            });
             let actions = setup_ui::item_header(ui, c.id, open, header, |ui| {
                 let mut name = c.name.clone();
                 if setup_ui::name_field(ui, &mut name) {

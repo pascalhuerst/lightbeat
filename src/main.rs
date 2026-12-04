@@ -433,16 +433,21 @@ impl LightBeatApp {
     /// Build and send DMX output interfaces to the engine.
     fn sync_interfaces(&mut self) {
         let mut ifaces: Vec<(u32, Box<dyn interfaces::DmxOutput>)> = Vec::new();
+        let mut errors = std::collections::HashMap::new();
         for entry in &self.interface_manager.interfaces {
             if !entry.enabled { continue; }
             let config = interfaces::DmxOutputConfig::from_output_config(&entry.config);
             if let Some(cfg) = config {
                 match cfg.build() {
                     Ok(output) => ifaces.push((entry.id, output)),
-                    Err(e) => eprintln!("Failed to create interface '{}': {}", entry.name, e),
+                    Err(e) => {
+                        eprintln!("Failed to create interface '{}': {}", entry.name, e);
+                        errors.insert(entry.id, e);
+                    }
                 }
             }
         }
+        self.dmx_shared.lock().interface_errors = errors;
         self.engine.send(EngineCommand::SetInterfaces(ifaces));
     }
 
