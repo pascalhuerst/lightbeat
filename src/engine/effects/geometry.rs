@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::{LayerBuffer, Pixel};
 use crate::dmx_io::ObjectStore;
 use crate::objects::channel::ChannelKind;
+use crate::objects::group::Group;
+use crate::objects::object::Object;
 
 /// A render target as configured: an LED strip mapped onto the group's 0..1
 /// axis, or a single fixture at one point of it.
@@ -81,18 +83,48 @@ impl Geometry {
         Self::from_targets(targets)
     }
 
-    /// Heights the effects will see for strips given as (object, start, end,
-    /// height), for the group editor's picture.
-    pub fn from_specs_for_layout(strips: &[(u32, f32, f32, Option<f32>)]) -> std::collections::HashMap<u32, f32> {
-        let targets = strips
+    /// What a group is to the effects: its strips that have a layout entry
+    /// (in the order of `strip_layout`), then its colour fixtures in member
+    /// order, spread along the axis unless placed by hand. The group editor
+    /// draws from this same list, so its picture is what the effects see.
+    pub fn target_specs(group: &Group, objects: &[Object]) -> Vec<TargetSpec> {
+        let is_strip = |o: &Object| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::LedStrip { .. }));
+        let mut specs: Vec<TargetSpec> = group
+            .strip_layout
             .iter()
-            .map(|(id, start, end, y)| Target {
-                spec: TargetSpec::Strip { object_id: *id, logical_start: *start, logical_end: *end, y: *y },
-                count: 2,
+            .filter(|l| objects.iter().find(|o| o.id == l.object_id).is_some_and(is_strip))
+            .map(|l| TargetSpec::Strip {
+                object_id: l.object_id,
+                logical_start: l.logical_start,
+                logical_end: l.logical_end,
+                y: l.y,
             })
             .collect();
-        let g = Self::from_targets(targets);
-        strips.iter().zip(&g.ys).map(|((id, ..), y)| (*id, *y)).collect()
+
+        let fixtures: Vec<u32> = group
+            .object_ids
+            .iter()
+            .filter_map(|oid| objects.iter().find(|o| o.id == *oid))
+            .filter(|o| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::Color { .. })) && !is_strip(o))
+            .map(|o| o.id)
+            .collect();
+        let n = fixtures.len();
+        for (i, object_id) in fixtures.into_iter().enumerate() {
+            specs.push(match group.fixture_layout.iter().find(|f| f.object_id == object_id) {
+                Some(f) => TargetSpec::Fixture { object_id, position: f.x, y: Some(f.y) },
+                None => TargetSpec::Fixture { object_id, position: even_position(i, n), y: None },
+            });
+        }
+        specs
+    }
+
+    /// The height of each of `specs` as the effects will compute it.
+    pub fn heights(specs: &[TargetSpec]) -> Vec<f32> {
+        let targets = specs
+            .iter()
+            .map(|spec| Target { spec: spec.clone(), count: if matches!(spec, TargetSpec::Strip { .. }) { 2 } else { 1 } })
+            .collect();
+        Self::from_targets(targets).ys
     }
 
     fn from_targets(targets: Vec<Target>) -> Self {
@@ -136,6 +168,12 @@ impl Geometry {
     pub fn fits(&self, buf: &LayerBuffer) -> bool {
         buf.len() == self.targets.len() && buf.iter().zip(&self.targets).all(|(b, t)| b.len() == t.count)
     }
+}
+
+/// Where fixture `i` of `n` stands when nobody placed it: spread from the
+/// first to the last, a lone one in the middle.
+pub fn even_position(i: usize, n: usize) -> f32 {
+    if n <= 1 { 0.5 } else { i as f32 / (n - 1) as f32 }
 }
 
 fn explicit_y(spec: &TargetSpec) -> Option<f32> {
@@ -199,6 +237,14 @@ mod tests {
 
     fn geometry(targets: Vec<Target>) -> Geometry {
         Geometry::from_targets(targets)
+    }
+
+    #[test]
+    fn fixtures_spread_evenly_and_a_lone_one_stands_in_the_middle() {
+        assert_eq!(even_position(0, 1), 0.5);
+        assert_eq!(even_position(0, 3), 0.0);
+        assert_eq!(even_position(1, 3), 0.5);
+        assert_eq!(even_position(2, 3), 1.0);
     }
 
     #[test]
