@@ -1,0 +1,117 @@
+# Node: >=
+Compares two numbers and gives a logic level: high while a is greater than or equal to b.
+
+## Why
+This is how a number becomes a decision. Wire a level to a, a limit to b, and the output is high whenever the level is at or above the limit. Use it to open a gate when the audio is loud, to switch an effect on in the second half of a cycle, or to start something once a counter has reached a number.
+
+## How
+- The output is 1 while a is at least b, otherwise 0. It follows the inputs on every tick. It is a level, not a pulse. For a pulse on the way up, wire the output to something that reacts to the rising edge, or put a Change Detect after it.
+- Wire a Const Value to b to set the limit by hand, or a signal if the limit should move.
+- A wobbly signal near the limit makes the output flicker. For that, use a Schmitt Trigger, which has a gap between on and off.
+- Unwired inputs count as 0, so with nothing wired the output is high (0 is at least 0).
+- The Operation setting turns this node into <=, == or != in place. The wires stay.
+- There is no plain greater than. For a strictly greater than b, use <= and a NOT after it.
+- Combine several with AND, OR and NOT, for example to check that a level is between two limits.
+
+## Inputs
+- a: The value that is checked.
+- b: The value it is compared with.
+
+## Outputs
+- out: High (1) while a is greater than or equal to b, low (0) otherwise.
+
+## Settings
+- Operation: Turns the node into >=, <=, == or !=. The inputs and wires stay as they are.
+
+## See
+- <=
+- Schmitt Trigger
+- AND
+- triggers-and-gates
+
+# Node: <=
+Compares two numbers and gives a logic level: high while a is less than or equal to b.
+
+## Why
+The mirror of >=. It tells you when something is at or below a limit: the level has fallen under a threshold, a counter is still in the first half of its range, a fader is down. Wire the result to a gate or to the select of a Multiplexer.
+
+## How
+- The output is 1 while a is at most b, otherwise 0. It follows the inputs on every tick. It is a level, not a pulse.
+- Wire a Const Value to b to set the limit by hand, or a signal if the limit should move.
+- Unwired inputs count as 0, so with nothing wired the output is high.
+- A wobbly signal near the limit makes the output flicker. Use a Schmitt Trigger if that is a problem.
+- To get strictly less than, use >= and a NOT after it.
+- The Operation setting turns this node into >=, == or != in place. The wires stay.
+
+## Inputs
+- a: The value that is checked.
+- b: The value it is compared with.
+
+## Outputs
+- out: High (1) while a is less than or equal to b, low (0) otherwise.
+
+## Settings
+- Operation: Turns the node into >=, <=, == or !=. The inputs and wires stay as they are.
+
+## See
+- >=
+- NOT
+- Schmitt Trigger
+- triggers-and-gates
+
+# Node: ==
+Compares two numbers and gives a logic level: high while a and b are the same.
+
+## Why
+It finds a value among others: the step where a Counter is at 3, the scene index that has been picked, the palette number that is on now. Wire a number to a and the number you look for to b, and the output is high while they match. Several of these on one counter make a set of outputs, one per step.
+
+## How
+- The output is 1 while a and b differ by less than a millionth, otherwise 0. That is exact for whole numbers, such as counts and indexes.
+- For a value that moves smoothly, such as a fader, it will almost never be high. Use >= and <= together instead.
+- Unwired inputs count as 0, so with nothing wired the output is high.
+- To get a pulse when a match begins, wire the output to something that reacts to the rising edge.
+- The Operation setting turns this node into >=, <= or != in place. The wires stay.
+
+## Inputs
+- a: The value that is checked.
+- b: The value it is compared with.
+
+## Outputs
+- out: High (1) while a and b are equal, low (0) otherwise.
+
+## Settings
+- Operation: Turns the node into >=, <=, == or !=. The inputs and wires stay as they are.
+
+## See
+- !=
+- Counter
+- Multiplexer
+- AND
+
+# Node: !=
+Compares two numbers and gives a logic level: high while a and b are different.
+
+## Why
+It is the opposite of ==. It is high whenever a value is not the one you name: any step but step 0, any scene but the first, a fader that is not at rest. It is also a simple "is there any signal" test: compare a level with a Const Value of 0.
+
+## How
+- The output is 1 while a and b differ by a millionth or more, otherwise 0. It is exact for whole numbers.
+- For a value that moves smoothly, such as a fader, it is almost always high.
+- Unwired inputs count as 0, so with nothing wired the output is low.
+- The Operation setting turns this node into >=, <= or == in place. The wires stay.
+
+## Inputs
+- a: The value that is checked.
+- b: The value it is compared with.
+
+## Outputs
+- out: High (1) while a and b are different, low (0) otherwise.
+
+## Settings
+- Operation: Turns the node into >=, <=, == or !=. The inputs and wires stay as they are.
+
+## See
+- ==
+- Counter
+- Change Detect
+- OR
