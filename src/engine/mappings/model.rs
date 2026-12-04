@@ -211,6 +211,9 @@ pub struct MappingLive {
     /// The last value the source gave (0 or 1 for a binary one); `None` while
     /// the source is missing.
     pub value: Option<f32>,
+    /// Counts what the source did (moved, pressed, released); the UI blinks
+    /// when it changes, which a press and release between two frames cannot hide.
+    pub events: u32,
     pub source_exists: bool,
     pub target_exists: bool,
 }

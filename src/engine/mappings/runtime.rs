@@ -69,6 +69,9 @@ struct Entry {
     /// the next, so the node sees the press at all.
     deferred_release: bool,
     seen: Option<f32>,
+    /// How many times the source did something (moved, pressed, released), so
+    /// the UI can blink for a tap that ended between two of its frames.
+    events: u32,
 }
 
 impl Entry {
@@ -85,6 +88,7 @@ impl Entry {
             last_level: None,
             deferred_release: false,
             seen: None,
+            events: 0,
         }
     }
 
@@ -120,7 +124,10 @@ impl Entry {
             Reading::Continuous(x) => {
                 self.seen = Some(x);
                 match std::mem::replace(&mut self.prev, Prev::Level(x)) {
-                    Prev::Level(before) if before != x => self.on_level(before, x, node, copies),
+                    Prev::Level(before) if before != x => {
+                        self.events = self.events.wrapping_add(1);
+                        self.on_level(before, x, node, copies)
+                    }
                     Prev::Level(_) => {}
                     _ => self.switched_on = self.scaled(x) >= 0.5,
                 }
@@ -134,6 +141,7 @@ impl Entry {
                     },
                     _ => (false, false),
                 };
+                self.events = self.events.wrapping_add(u32::from(pressed) + u32::from(released));
                 if std::mem::take(&mut self.deferred_release) {
                     self.on_release(node, copies);
                 }
@@ -341,6 +349,7 @@ impl NodeMappings {
         out.extend(self.entries.iter().map(|e| MappingLive {
             id: e.m.id,
             value: e.seen,
+            events: e.events,
             source_exists: e.seen.is_some(),
             target_exists: !matches!(e.target, Resolved::Missing),
         }));

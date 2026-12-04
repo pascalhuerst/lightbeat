@@ -338,7 +338,7 @@ fn a_missing_source_does_nothing_and_a_returning_one_starts_over() {
     assert_eq!(r.node.amount, 5.0);
     let mut live = Vec::new();
     r.mappings.live(&mut live);
-    assert_eq!(live, vec![MappingLive { id: 1, value: None, source_exists: false, target_exists: true }]);
+    assert_eq!(live, vec![MappingLive { id: 1, value: None, events: 1, source_exists: false, target_exists: true }]);
     r.hub.controllers.lock().push(controller(1, vec![(10, MidiSource::Cc { channel: 1, controller: 7 })]));
     r.hub.controllers.lock()[0].values[0] = 0.9;
     r.tick();
@@ -413,8 +413,23 @@ fn the_live_state_names_the_value_the_source_gave() {
     assert_eq!(
         live,
         vec![
-            MappingLive { id: 1, value: Some(0.25), source_exists: true, target_exists: true },
-            MappingLive { id: 2, value: Some(1.0), source_exists: true, target_exists: true },
+            MappingLive { id: 1, value: Some(0.25), events: 1, source_exists: true, target_exists: true },
+            MappingLive { id: 2, value: Some(1.0), events: 1, source_exists: true, target_exists: true },
         ]
     );
+}
+
+#[test]
+fn the_events_count_every_move_press_and_release_even_a_tap_within_one_tick() {
+    let mut r = Rig::new();
+    r.map(FADER, setting("Amount"), |_| {});
+    r.map(key("Q"), setting("Flag"), |_| {});
+    r.fader(0.5);
+    r.hub.keyboard.press("Q", false);
+    r.hub.keyboard.release("Q");
+    r.tick();
+    let mut live = Vec::new();
+    r.mappings.live(&mut live);
+    assert_eq!(live[1].events, 2, "a press and a release that ended inside one tick are both seen");
+    assert!(live[0].events >= 1, "a move counts");
 }
