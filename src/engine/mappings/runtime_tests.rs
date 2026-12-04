@@ -375,6 +375,21 @@ fn editing_a_mapping_keeps_what_the_source_last_showed() {
 }
 
 #[test]
+fn a_setting_reaches_the_copies_of_a_laned_node_too() {
+    use crate::engine::lanes::Lane;
+    use crate::engine::promoted::PromotedInputs;
+    let mut r = Rig::new();
+    r.map(FADER, setting("Amount"), |_| {});
+    let mut copies = vec![Lane { node: Box::new(Probe::new()), promoted: PromotedInputs::default() }];
+    r.hub.controllers.lock()[0].values[0] = 0.5;
+    begin_tick();
+    r.mappings.step(&mut r.node, &mut copies);
+    let copy = copies[0].node.params();
+    assert!(matches!(copy[0], ParamDef::Float { value, .. } if (value - 5.0).abs() < 1e-5));
+    assert!((r.node.amount - 5.0).abs() < 1e-5);
+}
+
+#[test]
 fn a_write_that_repeats_the_last_is_not_made_again() {
     let mut r = Rig::new();
     r.map(FADER, setting("Count"), |_| {});

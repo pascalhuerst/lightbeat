@@ -98,7 +98,7 @@ impl KeyboardState {
 
     pub fn release(&self, key: &str) {
         let mut keys = self.0.keys.lock();
-        let slot = keys.slot(key);
+        let Some(slot) = keys.names.iter().position(|n| n == key) else { return };
         let cell = &mut keys.cells[slot];
         if let Some(shift) = cell.held.take() {
             cell.releases[usize::from(shift)] += 1;
@@ -122,8 +122,16 @@ impl KeyboardState {
         }
     }
 
+    /// The slot of `key`. A key seen for the first time makes the engine's
+    /// copy of the cells stale, since it has no cell for it yet.
     pub(super) fn slot(&self, key: &str) -> usize {
-        self.0.keys.lock().slot(key)
+        let mut keys = self.0.keys.lock();
+        let known = keys.names.len();
+        let slot = keys.slot(key);
+        if keys.names.len() != known {
+            self.0.version.fetch_add(1, Ordering::Release);
+        }
+        slot
     }
 
     fn version(&self) -> u64 {
@@ -344,6 +352,18 @@ pub(crate) mod tests {
         h.keyboard.release("Q");
         begin_tick();
         assert_eq!(read(&q, slot), Reading::Binary { held: false, counts: Some((1, 1)) });
+    }
+
+    #[test]
+    fn a_key_first_named_by_a_mapping_is_there_for_the_engine_at_once() {
+        let h = hub();
+        h.keyboard.press("A", false);
+        let late = Source::Key { key: "L".into(), shift: false };
+        begin_tick();
+        assert_eq!(read(&Source::Key { key: "A".into(), shift: false }, key_slot(&Source::Key { key: "A".into(), shift: false })), Reading::Binary { held: true, counts: Some((1, 0)) });
+        let slot = key_slot(&late);
+        h.keyboard.release("never pressed");
+        assert_eq!(read(&late, slot), Reading::Binary { held: false, counts: Some((0, 0)) });
     }
 
     #[test]

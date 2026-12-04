@@ -18,9 +18,7 @@ pub mod model;
 pub mod runtime;
 pub mod sources;
 
-pub use model::{
-    Applicable, BinaryMode, HandControl, HandKind, Mapping, MappingLive, Source, Takeover, Target, TargetInfo, TargetKind,
-};
+pub use model::{BinaryMode, HandControl, Mapping, MappingLive, Source, Takeover, Target};
 pub use runtime::NodeMappings;
 
 use crate::engine::types::NodeSharedState;

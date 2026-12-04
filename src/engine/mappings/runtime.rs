@@ -233,7 +233,7 @@ impl Entry {
     fn apply_unit(&mut self, y: f32, quiet: bool, node: &mut dyn ProcessNode, copies: &mut [Lane]) {
         match self.target {
             Resolved::Param { idx, spec } => {
-                let v = spec.from_unit(y);
+                let v = spec.value_at(y);
                 self.put_param(idx, spec, v, quiet, node, copies);
             }
             Resolved::Hand { idx, kind: HandKind::Level } => {

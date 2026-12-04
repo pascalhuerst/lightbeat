@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-pub use super::mappings::{HandControl, HandKind, Mapping, MappingLive};
+pub use super::mappings::{HandControl, Mapping, MappingLive};
 pub use super::promoted::{PromotedKind, PromotedParam};
 pub use super::snapshots::SnapshotSet;
 use std::borrow::Cow;

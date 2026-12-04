@@ -355,7 +355,7 @@ mod hand_tests {
             n.set_hand_control(i, 0.6);
         }
         n.process();
-        let out: Vec<f32> = (0..4).map(|i| n.read_output(1 + 4 + i)).collect();
+        let out: Vec<f32> = (0..4).map(|i| n.read_output(i)).collect();
         assert_eq!(out, vec![0.6, 0.0, 0.6, 0.6], "cell 2 is driven by its input and cannot be overridden");
         assert_eq!(n.hand_value(2), 0.6);
         n.set_hand_control(9, 1.0);

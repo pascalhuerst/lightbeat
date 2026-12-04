@@ -26,6 +26,8 @@ mod instances_tests;
 mod instances_desk_tests;
 #[cfg(test)]
 mod bus_through_tests;
+#[cfg(test)]
+mod mappings_tests;
 
 use draw::*;
 

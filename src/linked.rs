@@ -1128,6 +1128,44 @@ mod tests {
         assert_eq!(canon(0.1), canon(0.9));
     }
 
+    fn driven_by_q() -> Vec<crate::engine::types::Mapping> {
+        use crate::engine::mappings::model::TargetKind;
+        use crate::engine::mappings::{Source, Target};
+        vec![crate::engine::types::Mapping::new(
+            1,
+            Source::Key { key: "Q".into(), shift: false },
+            Target::Setting { name: "Level".into() },
+            TargetKind::Float,
+        )]
+    }
+
+    #[test]
+    fn what_drives_a_node_belongs_to_its_instance() {
+        let mut base = pair();
+        base.nodes[0].inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        // Mapping a key is no edit of the definition: nothing is synced.
+        let mut cur = base.clone();
+        cur.nodes[1].inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        assert!(plan(Some(&base), &cur).is_empty());
+        // An edit in instance 2 reaches instance 1, which keeps its own mappings...
+        set_param(&mut cur.nodes[1].inner_graph.as_mut().unwrap().nodes[0], 0, 0.3);
+        let steps = plan_sync(&cur, &[vec![2]], &Known::new(), &mut counter(1000));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].result.inner_graph.as_ref().unwrap().nodes[0].mappings, driven_by_q());
+        // ...and an instance with none does not get the source's.
+        cur.nodes[0].inner_graph.as_mut().unwrap().nodes[0].mappings.clear();
+        let steps = plan_sync(&cur, &[vec![2]], &Known::new(), &mut counter(1000));
+        assert!(steps[0].result.inner_graph.as_ref().unwrap().nodes[0].mappings.is_empty());
+    }
+
+    #[test]
+    fn a_node_new_to_an_instance_starts_with_no_mappings() {
+        let mut s = plain(1, 2, 0.5);
+        s.inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        let copy = fresh_copy(s.inner_graph.as_ref().unwrap().nodes.first().unwrap(), &mut counter(500));
+        assert!(copy.mappings.is_empty());
+    }
+
     #[test]
     fn whether_a_node_is_on_the_panel_follows_the_definition() {
         let base = pair();

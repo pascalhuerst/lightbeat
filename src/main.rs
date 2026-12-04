@@ -182,6 +182,8 @@ struct LightBeatApp {
     /// What the mappings read: the keyboard (published by the UI each frame),
     /// the controllers and the DMX inputs. The engine thread has its own clone.
     sources: engine::mappings::sources::SourceHub,
+    /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
+    mapping_learn: Option<app::mappings::LearnSession>,
     /// Portal Sends publish here by name; Portal Receives read.
     portals: engine::nodes::meta::portal::SharedPortalRegistry,
     library: LibraryManager,
@@ -314,6 +316,7 @@ impl LightBeatApp {
             audio_inputs: AudioInputManager::new(),
             dmx_inputs,
             sources,
+            mapping_learn: None,
             portals: std::sync::Arc::new(parking_lot::Mutex::new(
                 engine::nodes::meta::portal::PortalRegistry::default(),
             )),

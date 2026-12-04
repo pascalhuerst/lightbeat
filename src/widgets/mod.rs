@@ -15,6 +15,7 @@ pub mod group_space;
 pub mod input_controller_list;
 pub mod inspector;
 pub mod interface_list;
+pub mod mappings_section;
 pub mod nodes;
 pub mod object_list;
 pub mod setup_ui;

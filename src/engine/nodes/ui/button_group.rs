@@ -328,10 +328,10 @@ mod hand_tests {
         n.set_hand_control(2, 1.0);
         n.set_hand_control(2, 1.0);
         n.process();
-        assert_eq!((0..4).map(|k| n.read_output(1 + k)).collect::<Vec<_>>(), vec![0.0, 0.0, 1.0, 0.0]);
+        assert_eq!((0..4).map(|k| n.read_output(k)).collect::<Vec<_>>(), vec![0.0, 0.0, 1.0, 0.0]);
         n.set_hand_control(2, 0.0);
         n.process();
-        assert_eq!(n.read_output(3), 0.0);
+        assert_eq!(n.read_output(2), 0.0);
         n.set_hand_control(9, 1.0);
     }
 }

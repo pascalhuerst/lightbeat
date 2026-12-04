@@ -214,6 +214,18 @@ pub(crate) const CATEGORIES: [&str; 14] = [
 
 /// Every node type, grouped in the order of `CATEGORIES`.
 /// What each node type declares as running state, collected once.
+/// A node that arrives with promoted params or mappings (paste, move into or
+/// out of a subgraph) has a fresh engine half that has not been told about
+/// them yet.
+pub(crate) fn resend_lists(s: &mut crate::engine::types::NodeSharedState) {
+    if !s.promoted.is_empty() {
+        s.pending_promoted = Some(s.promoted.clone());
+    }
+    if !s.mappings.is_empty() {
+        s.push_mappings();
+    }
+}
+
 pub(crate) fn running_state_keys(ctx: &NodeContext) -> std::collections::HashMap<String, &'static [&'static str]> {
     node_table()
         .iter()
@@ -850,19 +862,7 @@ impl LightBeatApp {
 
 
             if let Some(engine_node) = engine_node {
-                // A node that arrives with promoted params (paste, move into
-                // or out of a subgraph) has a fresh engine half that has not
-                // been told about them yet.
-                {
-                    let mut s = shared.lock();
-                    if !s.promoted.is_empty() {
-                        s.pending_promoted = Some(s.promoted.clone());
-                    }
-                    // The same goes for what drives it (a node moved between levels).
-                    if !s.mappings.is_empty() {
-                        s.pending_mappings = Some(s.mappings.clone());
-                    }
-                }
+                resend_lists(&mut shared.lock());
                 if subgraph_path.is_empty() {
                     // Root level — send directly.
                     self.engine.send(EngineCommand::AddNode {
@@ -1008,6 +1008,28 @@ mod tests {
         assert_eq!(map.get("Counter").copied(), Some(&["count"][..]));
         assert_eq!(map.get("Toggle Bank").copied(), Some(&["states"][..]));
         assert!(!map.contains_key("Fader"), "a fader's value is a setting");
+    }
+
+    /// What a mapping can drive besides settings: the controls. A new control
+    /// node says so here, with the names its mappings are saved under.
+    const HAND_CONTROLS: &[(&str, &[&str])] = &[
+        ("Fader", &["value"]),
+        ("Button", &["press"]),
+        ("Fader Group", &["fader 1", "fader 2", "fader 3", "fader 4"]),
+        ("Button Group", &["button 1", "button 2", "button 3", "button 4"]),
+        ("XY Pad", &["x", "y"]),
+        ("Color Picker", &["hue", "saturation", "value"]),
+    ];
+
+    #[test]
+    fn the_nodes_with_hand_controls_are_the_controls_and_name_them_stably() {
+        let ctx = context();
+        for desc in &node_table() {
+            let engine = (desc.engine)(NodeId(1), &ctx);
+            let names: Vec<String> = engine.hand_controls().into_iter().map(|h| h.name).collect();
+            let expected = HAND_CONTROLS.iter().find(|(n, _)| *n == desc.name).map_or(&[][..], |(_, names)| names);
+            assert_eq!(names, expected, "{}", desc.name);
+        }
     }
 
     #[test]

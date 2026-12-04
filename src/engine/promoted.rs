@@ -92,7 +92,7 @@ impl Spec {
     /// A position from 0 to 1 over the whole range, as a param value: a
     /// Float or Int spans its range, a Bool switches at one half, a Choice
     /// spreads over its options.
-    pub(crate) fn from_unit(self, x: f32) -> ParamValue {
+    pub(crate) fn value_at(self, x: f32) -> ParamValue {
         let x = x.clamp(0.0, 1.0);
         match self {
             Spec::Float { min, max } => self.convert(min + x * (max - min)),
@@ -340,20 +340,20 @@ mod tests {
     #[test]
     fn a_unit_position_lands_on_the_whole_range_and_reads_back() {
         let float = Spec::Float { min: 10.0, max: 20.0 };
-        assert!(matches!(float.from_unit(0.5), ParamValue::Float(v) if v == 15.0));
-        assert!(matches!(float.from_unit(7.0), ParamValue::Float(v) if v == 20.0));
+        assert!(matches!(float.value_at(0.5), ParamValue::Float(v) if v == 15.0));
+        assert!(matches!(float.value_at(7.0), ParamValue::Float(v) if v == 20.0));
         assert_eq!(float.to_unit(&ParamValue::Float(12.5)), 0.25);
         let int = Spec::Int { min: -6, max: 6 };
-        assert!(matches!(int.from_unit(1.0), ParamValue::Int(6)));
-        assert!(matches!(int.from_unit(0.5), ParamValue::Int(0)));
+        assert!(matches!(int.value_at(1.0), ParamValue::Int(6)));
+        assert!(matches!(int.value_at(0.5), ParamValue::Int(0)));
         assert_eq!(int.to_unit(&ParamValue::Int(0)), 0.5);
-        assert!(matches!(Spec::Bool.from_unit(0.49), ParamValue::Bool(false)));
-        assert!(matches!(Spec::Bool.from_unit(0.5), ParamValue::Bool(true)));
+        assert!(matches!(Spec::Bool.value_at(0.49), ParamValue::Bool(false)));
+        assert!(matches!(Spec::Bool.value_at(0.5), ParamValue::Bool(true)));
         let choice = Spec::Choice { options: 4 };
-        assert!(matches!(choice.from_unit(1.0), ParamValue::Choice(3)));
-        assert!(matches!(choice.from_unit(0.3), ParamValue::Choice(1)));
+        assert!(matches!(choice.value_at(1.0), ParamValue::Choice(3)));
+        assert!(matches!(choice.value_at(0.3), ParamValue::Choice(1)));
         let mid = choice.to_unit(&ParamValue::Choice(1));
-        assert!(matches!(choice.from_unit(mid), ParamValue::Choice(1)), "an option reads back as itself");
+        assert!(matches!(choice.value_at(mid), ParamValue::Choice(1)), "an option reads back as itself");
         assert!(matches!(choice.next_choice(&ParamValue::Choice(3)), Some(ParamValue::Choice(0))));
         assert!(float.next_choice(&ParamValue::Float(1.0)).is_none());
     }
