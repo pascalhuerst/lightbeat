@@ -150,7 +150,7 @@ LightBeat turns music and tempo into light. You build a patch of nodes on a canv
 - Drag from a port to another port to draw a wire. An output goes to an input of the same type. The colors of the ports tell you the type.
 
 ## From a clock to light
-- Open View, Setup. Add an interface for your lights in Interfaces, a fixture template that describes the channels, objects that put the template at a DMX address, and a group that holds the objects you want to treat as one.
+- Open View, Setup. Add an interface for your lights in Interfaces. Then, in Objects, use Add fixtures: pick a type (your templates or a built-in one like RGB or LED strip), a count, the output and the address, and a group to put them in. The start channel is proposed for you.
 - On the canvas add an Effect Stack and pick your group in its inspector.
 - Add an effect, for example Wave Loop, and pick the stack in the effect's inspector. It needs no wire.
 - Add a Link Clock or an Internal Clock and wire its phase output to the effect's phase input. The light now moves with the tempo.
@@ -463,8 +463,8 @@ Setup is where you describe your hardware: what lights you have, where they are 
 
 ## The tabs, in the order you need them
 - Interfaces: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
-- Fixture templates: what the channels of a kind of fixture are, including LED strips with their pixel layout.
-- Objects: the fixtures themselves, each made from a template with a DMX address and an interface.
+- Fixture templates: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
+- Objects: the fixtures themselves, each made from a template with a DMX address and an interface. Add fixtures makes a run of them at once, from a template or a built-in type, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose interface is missing is marked, because it sends nothing.
 - Groups: the objects that act as one picture, and where each strip sits on the 0..1 axis.
 - Color palettes, Palette groups, Gradient presets: colors you reuse.
 - Audio inputs, Input controllers, DMX inputs: the inputs that nodes read.
@@ -525,7 +525,7 @@ LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an
 In Setup, Interfaces, add an Art-Net or an sACN interface and set its address and universes. Each interface can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add interface, which makes an Art-Net interface that sends straight to that node. The list is only searched while the tab is open.
 
 ## Universes and addresses
-An object has a DMX address: a start channel, a universe and an interface. Its footprint is the number of channels it uses. A universe holds 512 channels.
+An object has a DMX address: a start channel, a universe and an interface. Its footprint is the number of channels it uses. A universe holds 512 channels. An object never spans two universes: Add fixtures puts one that does not fit at channel 1 of the next universe, and anything that takes more than 512 channels is cut off.
 
 ## LED layouts and whites
 A color is sent as the channels of its layout, for example RGB, GRB or GRBWW. A W is a white LED with a temperature in Kelvin. The White mode of a layout says what the white does: Blend takes the white part out of R, G and B, Add leaves R, G and B and adds white, Separate leaves R, G and B and gives the whites the level of the stack's White setting.
