@@ -359,6 +359,12 @@ Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does 
 
 - An Effect Stack on the Desk is mainly its picture, and it grows with the item. Drag the grip at the item's bottom edge up to show the layer list under it, double-click the grip to hide it again.
 
+## Selecting and moving several
+- On an unlocked Desk, click an item's title strip or its frame to select it; a control inside the item keeps working as a control. Ctrl or Shift and a click add an item to the selection or take it out. A click on empty space clears it.
+- Drag on empty space to draw a band: every item it touches is selected, and Ctrl or Shift keeps what was selected. Drag the title of a selected item to move all selected items together; they keep their arrangement and stop together at the top left edge of the page.
+- Ctrl+A selects every item of the page, Esc clears the selection, Delete takes the selected items off the Desk (the nodes stay in the patch) and the arrow keys move them one grid cell. In Map mode and while a mapping waits to be learned, Esc belongs to those first.
+- A selected item shows its node in the inspector, when the node is on the level that is open in the patch. The right-click menu of a selected item works on all selected items. Lock or change the page and the selection is gone.
+
 ## Pages
 The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.
 

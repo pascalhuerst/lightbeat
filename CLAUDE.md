@@ -935,6 +935,22 @@ declarations named below.
   `min_content_height`, no ports), never the canvas size; a saved size is
   kept, and the item's right-click "Fit to content" goes back to it
   (`fit_desk_item`). The content fills the cell it is given.
+  **Selection** (unlocked Desk only; UI state in `DeskUi`, never saved or
+  undone): a click on a title strip or an item's frame (an item-wide click
+  widget registered before the content, so a control inside wins) selects, Ctrl
+  or Shift toggles, a click on empty space clears; a drag on empty space is the
+  rubber band (a background widget registered before the items, touching
+  selects, Ctrl/Shift adds). Dragging a selected title moves the whole
+  selection by one snapped offset, clamped as a group at the top left
+  (`geometry::moved_group`), written in one frame so it is one undo step.
+  Esc (after Map mode, a waiting learn and an LED popover), Ctrl+A, Delete
+  (= "Remove from Desk" for all) and the arrows are in `desk_keys`;
+  `NodeGraph::desk_keys_blocked` is set by the app while the help sheet is
+  open. The selection is pruned to the page's items every frame, cleared by
+  the lock, and mirrored into the canvas selection (`selected_nodes`, active
+  level only) so the inspector shows the node. The pure rules (`touched`,
+  `click_select`, `press_select`, `lasso_selection`, `moved_group`) are in
+  `widgets/nodes/desk.rs`.
   A single setting of any node can be an item too: the second pin next to
   `in` in the inspector (`DeskItem::params`, drawn with
   `inspector::param_control` under a strip "<node>: <setting>"); like the

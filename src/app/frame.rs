@@ -893,7 +893,10 @@ impl LightBeatApp {
                 // not draw it a second time under the sheet.
                 View::Patch if self.help.is_some() => self.graph.help_backdrop(),
                 View::Patch => self.graph.show(ui, self.config.snap_to_grid),
-                View::Desk => to_patch = self.graph.show_desk(ui).to_patch,
+                View::Desk => {
+                    self.graph.desk_keys_blocked = self.help.is_some();
+                    to_patch = self.graph.show_desk(ui).to_patch;
+                }
             }
         });
         if to_patch {
