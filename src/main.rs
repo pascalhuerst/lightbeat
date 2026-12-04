@@ -565,6 +565,8 @@ impl eframe::App for LightBeatApp {
         // Setup (fixtures/interfaces/palettes/etc.) always persists on exit
         // — it's shared hardware config, not the user-authored project.
         self.save_setup();
+        self.identify.stop();
+        self.identify.update(&self.dmx_shared, &self.object_manager.objects, &self.group_manager.groups);
         // Clean exit: remove the crash-recovery autosave file. If we got
         // here after a Discard or Save the user already made an explicit
         // decision; if the user closed without prompting (clean no-op),

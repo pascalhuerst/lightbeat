@@ -108,7 +108,7 @@ src/
 │   │                             # buttons, item_header, status_badge,
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
-│   ├── identify.rs               # Identify (hold to light a fixture) through
+│   ├── identify.rs               # Identify (a toggle that lights fixtures) through
 │   │                             # the DMX overrides; encode_value lives here.
 │   ├── universe_map.rs           # The universe map of the Fixtures page.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
@@ -491,19 +491,29 @@ import; the project only when saved.
   blocks (`AddForm::preview`, set while the form is drawn, so it is a frame
   late; a repaint is requested when it changes). Geometry is pure functions at
   the top of the file, tested.
-- **Identify** (`widgets/identify.rs`, `setup_ui::identify_button`): while the
-  button is held, `Identify::hold(shared, objects, ids)` overrides the bytes of
-  those objects to full (colours white through `Channel::write_dmx` with the
-  white level at 1.0, dimmers 1.0, every strip pixel white; pan/tilt and raw
-  untouched) in `DmxSharedState::universes[..].overrides` on the UI thread; the
-  engine's DMX tick merges them as it does any override. It remembers per byte
-  what override was there before and restores that, so a monitor override
-  survives. `Identify::frame_end` runs every frame from `update_frame`, also
-  with the Setup window closed, and ends it in any frame where nothing called
-  `hold`. An object with no interface is not identified; Blackout and Bypass
-  still win (the hover text says so). The Groups page calls `hold` with a
-  group's member ids (button under the name) and with the member selected in
-  the Space picture (`group_space::IdentifyAsk`).
+- **Identify** (`widgets/identify.rs`, `setup_ui::identify_toggle`): a toggle.
+  One click turns it on and it stays on, a click on the same button turns it
+  off, a click on another switches to that. What is lit is a `Target` (Fixture,
+  Selection = the ticked ids sorted, Group, Member{group, object}); a button is
+  lit when `Identify::is_on(&target)`. `Identify::update(shared, objects,
+  groups)` runs every frame from `update_frame`, also with the Setup window
+  closed: it resolves the target (`resolve`; a group follows its members),
+  keeps the fixtures that are sent somewhere (`ids()`, also what rows, the
+  universe map and the Space picture mark) and overrides their bytes to full
+  (colours white through `Channel::write_dmx` with the white level at 1.0,
+  dimmers 1.0, every strip pixel white; pan/tilt and raw untouched) in
+  `DmxSharedState::universes[..].overrides` on the UI thread; the engine's DMX
+  tick merges them as it does any override. It remembers per byte what
+  override was there before and restores that, so a monitor override survives;
+  bytes no longer wanted (an address moved, a member removed) go back at once.
+  `stop()` only clears the target; the next `update` hands the bytes back.
+  It ends on Stop (the banner at the top of every Setup page, the lit
+  "Identify" button of the status bar, Esc while the Setup window is on top and
+  nothing else wants Esc), when what it names is deleted or none of it is sent
+  any more, on `apply_setup` (import, undo of the setup), on loading a project
+  and at exit. It does not end when the Setup window is closed or another page
+  is shown. An object with no interface is not identified (a group counts only
+  the rest); Blackout and Bypass still win, and the banner says so.
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one

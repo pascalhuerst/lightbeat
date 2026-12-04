@@ -33,26 +33,49 @@ pub fn release_button(ui: &mut Ui, hover: &str) -> bool {
     ui.small_button(icon::ARROW_COUNTER_CLOCKWISE).on_hover_text(hover).clicked()
 }
 
-/// The desk's highlight button: true for as long as the pointer is held on it.
-/// `hover` says what it does, or why it cannot while `enabled` is false.
-pub fn identify_button(ui: &mut Ui, enabled: bool, hover: &str) -> bool {
-    hold_button(ui, egui::Button::new(icon::LIGHTBULB).small(), enabled, hover)
+/// The desk's highlight switch: true when clicked. `on` draws it lit (the
+/// button of what is being identified). `hover` says what it does, or why it
+/// cannot while `enabled` is false.
+pub fn identify_toggle(ui: &mut Ui, on: bool, enabled: bool, hover: &str) -> bool {
+    toggle_button(ui, icon::LIGHTBULB.to_string(), true, on, enabled, hover)
 }
 
 /// The same with a caption, for a bar of bulk actions.
-pub fn identify_button_captioned(ui: &mut Ui, caption: &str, enabled: bool, hover: &str) -> bool {
-    hold_button(ui, egui::Button::new(format!("{} {}", icon::LIGHTBULB, caption)), enabled, hover)
+pub fn identify_toggle_captioned(ui: &mut Ui, caption: &str, on: bool, enabled: bool, hover: &str) -> bool {
+    toggle_button(ui, format!("{} {}", icon::LIGHTBULB, caption), false, on, enabled, hover)
 }
 
-fn hold_button(ui: &mut Ui, button: egui::Button, enabled: bool, hover: &str) -> bool {
+fn toggle_button(ui: &mut Ui, caption: String, small: bool, on: bool, enabled: bool, hover: &str) -> bool {
+    let text = if on {
+        RichText::new(caption).color(theme::IDENTIFY_ON).strong()
+    } else {
+        RichText::new(caption)
+    };
+    let mut button = egui::Button::new(text);
+    if on {
+        button = button.fill(theme::IDENTIFY);
+    }
+    if small {
+        button = button.small();
+    }
     let response = ui.add_enabled(enabled, button);
-    let held = enabled && response.is_pointer_button_down_on();
+    let clicked = response.clicked();
     if enabled {
         response.on_hover_text(hover);
     } else {
         response.on_disabled_hover_text(hover);
     }
-    held
+    clicked
+}
+
+/// Hover text of an Identify switch for `what` ("this fixture", "the group").
+pub fn identify_hover(what: &str, on: bool, blocked: Option<&str>) -> String {
+    let main = if on {
+        format!("Identify is on for {what}: click to turn it off")
+    } else {
+        format!("Identify: lights {what} until you click again")
+    };
+    blocked.map_or(main.clone(), |b| format!("{main}\n{b}"))
 }
 
 pub fn duplicate_button(ui: &mut Ui, hover: &str) -> bool {

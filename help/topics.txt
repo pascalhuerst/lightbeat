@@ -469,6 +469,7 @@ The picture under the group's name is where you arrange the group. It shows what
 - Click an item to select it. Its numbers appear under the picture: start, end, reverse and height for a strip, X and Y for a fixture.
 - Drag a strip by its body to move it left and right and up and down. Drag one end to change the start or the end. Drag an end past the other one and the strip is reversed.
 - Drag a fixture to place it.
+- Identify under the group's name, or beside the numbers of the selected item, lights the group or that item at full white and stays on until you click it again. The lit strips and dots are drawn in the lamp colour, and the group follows members you add or remove while it is on. A bar at the top of every Setup page says what is lit and has a Stop button.
 - Dragging snaps to 0, the middle, 1 and to the ends and heights of the other items. Hold Shift to drag freely.
 - Items you have not moved stand where the effects put them by themselves: strips in rows by their order and span, fixtures spread along the middle line. Moving one makes its place your own.
 - Spread evenly puts the fixtures along the axis in the order of the member list. Reset layout, which asks twice, goes back to the automatic places.
@@ -545,8 +546,8 @@ When all five are done the page says that light is set up. The list stays, so yo
 
 ## Rig
 - Fixture types: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
-- Fixtures: the lights themselves, each of a fixture type with a DMX address and an output. Add fixtures makes a run of them at once, from a fixture type or a built-in one, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose output is missing is marked, because it sends nothing. A Ch cell in red means the fixture overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per fixture: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Hold the light bulb button of a row, or Identify for the selection, to light those fixtures at full white while you hold it.
-- Groups: the fixtures that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis. Each group and each selected member has its own Identify button.
+- Fixtures: the lights themselves, each of a fixture type with a DMX address and an output. Add fixtures makes a run of them at once, from a fixture type or a built-in one, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose output is missing is marked, because it sends nothing. A Ch cell in red means the fixture overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per fixture: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Click the light bulb button of a row, or Identify for the selection, to light those fixtures at full white. It stays on, the button and the fixtures are marked, and a bar at the top of every Setup page and a light in the status bar say so; click again, or press Stop, to turn it off.
+- Groups: the fixtures that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis. Each group and each selected member has its own Identify switch, which stays on until you click it again.
 
 ## Library
 - Palettes: sets of four colors. Under them, on the same page, the palette groups that Palette Select picks from.
@@ -626,7 +627,7 @@ Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, wi
 - Nothing arrives: the output is disabled, or the fixture points at another output.
 - The colors are wrong: the layout letters do not match the strip.
 - Two fixtures overlap on the same channels: the Fixtures page shows them in red and in the universe map. In the DMX monitor, tick Fixtures in the Channels view to see a frame around the channels of each fixture.
-- You do not know which fixture a row is: hold its light bulb button in Setup, Fixtures. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win.
+- You do not know which fixture a row is: click its light bulb button in Setup, Fixtures. It lights the fixture and stays on, with a bar at the top of the Setup page and an Identify light in the status bar, until you click again, press Stop or Esc in the Setup window, delete what it lights, or load a project or setup. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win, and the bar says so.
 
 ## See
 - setup

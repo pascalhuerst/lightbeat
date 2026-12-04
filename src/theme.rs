@@ -175,6 +175,14 @@ pub const ACCENT_MACRO: Color32 = Color32::from_rgb(140, 110, 220);
 pub const MAPPING: Color32 = Color32::from_rgb(190, 230, 60);
 /// The text on a `MAPPING` tag.
 pub const MAPPING_ON: Color32 = Color32::from_rgb(30, 40, 10);
+/// Identify: the lit button, the banner, the status-bar light and the outline
+/// of what is lit. A pale lamp yellow, apart from the warning amber, the
+/// mapping lime and the danger red.
+pub const IDENTIFY: Color32 = Color32::from_rgb(255, 232, 130);
+/// Text on a lit `IDENTIFY` button.
+pub const IDENTIFY_ON: Color32 = Color32::from_rgb(50, 38, 0);
+/// Tint of a table row whose fixture is lit.
+pub const IDENTIFY_FILL: Color32 = Color32::from_rgba_premultiplied(40, 36, 20, 40);
 /// The "xN" badge of a linked subgraph and the banner inside its definition.
 pub const LINK_BADGE: Color32 = Color32::from_rgb(120, 200, 220);
 /// The "x16" on a node that runs once per lane of a bus.

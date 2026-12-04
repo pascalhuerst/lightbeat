@@ -1,17 +1,28 @@
-//! "Which one is this?": a lighting desk's highlight. While a button is held,
-//! the objects asked for go to full white and full dimmer through the same
-//! per-byte overrides the DMX monitor uses, and when it is let go every byte
-//! goes back to what it was before, which may be an override the user made in
-//! the monitor.
+//! "Which one is this?": a lighting desk's highlight. A button turns it on and
+//! the same button turns it off: the objects asked for go to full white and
+//! full dimmer through the same per-byte overrides the DMX monitor uses, and
+//! when it ends every byte goes back to what it was before, which may be an
+//! override the user made in the monitor.
 //!
 //! All of it runs on the UI thread; the overrides are read by the engine's
 //! DMX tick from the shared state, so nothing here waits for the engine.
 
 use std::collections::{HashMap, HashSet};
 
+use egui::Ui;
+use egui_phosphor::regular as icon;
+
 use crate::dmx_io::{DmxSharedState, SharedDmxState, UniverseKey};
 use crate::objects::channel::{Channel, ChannelKind};
+use crate::objects::group::Group;
 use crate::objects::object::Object;
+use crate::theme;
+
+/// 0..1, a slow swell. Asks for repaints, so call it only while something shows it.
+fn pulse(ctx: &egui::Context) -> f32 {
+    ctx.request_repaint_after(std::time::Duration::from_millis(40));
+    0.5 + 0.5 * (ctx.input(|i| i.time) as f32 * std::f32::consts::TAU * 0.7).sin()
+}
 
 /// The bytes a channel would send for `values` (its own meaning: RGB for a
 /// colour or one strip pixel, a level for a dimmer, pan and tilt), made by the
@@ -68,44 +79,138 @@ pub fn wanted_bytes(objects: &[Object], ids: &[u32]) -> Vec<(UniverseKey, usize,
         .collect()
 }
 
-/// The identify state of the app: what is overridden for it and what each of
-/// those bytes was before.
+/// What identify is lit for. Equality is what tells a button whether it is the
+/// lit one, so each button builds the same value every frame.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Target {
+    Fixture(u32),
+    /// The ticked rows, sorted: a snapshot, so ticking another row later does
+    /// not change what is lit under the user's hands.
+    Selection(Vec<u32>),
+    /// Follows the group's members as they change.
+    Group(u32),
+    /// One member of a group, as picked in its Space picture.
+    Member { group: u32, object: u32 },
+}
+
+impl Target {
+    pub fn selection(ids: &[u32]) -> Self {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        Target::Selection(ids)
+    }
+}
+
+/// The objects a target stands for right now, or None when what it names is
+/// gone (deleted fixture or group, a member that left its group).
+pub fn resolve(target: &Target, objects: &[Object], groups: &[Group]) -> Option<Vec<u32>> {
+    let exists = |id: &u32| objects.iter().any(|o| o.id == *id);
+    match target {
+        Target::Fixture(id) => exists(id).then(|| vec![*id]),
+        Target::Selection(ids) => {
+            let alive: Vec<u32> = ids.iter().copied().filter(exists).collect();
+            (!alive.is_empty()).then_some(alive)
+        }
+        Target::Group(gid) => groups
+            .iter()
+            .find(|g| g.id == *gid)
+            .map(|g| g.object_ids.iter().copied().filter(exists).collect()),
+        Target::Member { group, object } => groups
+            .iter()
+            .find(|g| g.id == *group && g.object_ids.contains(object))
+            .and_then(|_| exists(object).then(|| vec![*object])),
+    }
+}
+
+/// The ones of `ids` that are sent somewhere, which is all identify can light.
+fn sendable(ids: &[u32], objects: &[Object]) -> Vec<u32> {
+    objects.iter().filter(|o| o.interface_id != 0 && ids.contains(&o.id)).map(|o| o.id).collect()
+}
+
+/// The banner's sentence. `lit` is how many fixtures are actually lit.
+pub fn banner_text(target: &Target, objects: &[Object], groups: &[Group], lit: usize) -> String {
+    let name_of = |id: u32| objects.iter().find(|o| o.id == id).map_or(String::new(), |o| o.name.clone());
+    let count = if lit == 1 { "1 fixture".to_string() } else { format!("{lit} fixtures") };
+    match target {
+        Target::Fixture(id) => format!("Identifying: {}", name_of(*id)),
+        Target::Member { object, .. } => format!("Identifying: {}", name_of(*object)),
+        Target::Selection(_) => {
+            let word = if lit == 1 { "fixture" } else { "fixtures" };
+            format!("Identifying: {lit} selected {word}")
+        }
+        Target::Group(gid) => {
+            let name = groups.iter().find(|g| g.id == *gid).map_or("", |g| g.name.as_str());
+            let name = if name.is_empty() { "(unnamed)" } else { name };
+            format!("Identifying: {name} ({count})")
+        }
+    }
+}
+
+/// The identify state of the app: which target is on, and what is overridden
+/// for it and what each of those bytes was before.
 #[derive(Default)]
 pub struct Identify {
-    held: bool,
+    target: Option<Target>,
+    /// What `target` resolved to at the last `update`: only fixtures that are sent.
+    ids: Vec<u32>,
+    text: String,
     /// Per byte: the override that was there before (None: there was none).
     saved: HashMap<(UniverseKey, usize), Option<u8>>,
 }
 
 impl Identify {
-    /// Called every frame the identify button of `ids` is held.
-    pub fn hold(&mut self, shared: &SharedDmxState, objects: &[Object], ids: &[u32]) {
-        self.held = true;
-        let wanted = wanted_bytes(objects, ids);
-        self.apply(&mut shared.lock(), &wanted);
+    pub fn is_on(&self, target: &Target) -> bool {
+        self.target.as_ref() == Some(target)
     }
 
-    /// Hands everything back. Safe to call when nothing is active.
-    pub fn end(&mut self, shared: &SharedDmxState) {
-        if self.saved.is_empty() {
+    pub fn active(&self) -> bool {
+        self.target.is_some()
+    }
+
+    /// The fixtures lit right now, for marking them where they are drawn.
+    pub fn ids(&self) -> &[u32] {
+        &self.ids
+    }
+
+    /// A click on an Identify button: turns it on, moves it from another
+    /// target, or turns it off when it was this one.
+    pub fn toggle(&mut self, target: Target) {
+        self.target = if self.is_on(&target) { None } else { Some(target) };
+    }
+
+    /// Ends it. The bytes are handed back by the next `update`, which the app
+    /// runs every frame.
+    pub fn stop(&mut self) {
+        self.target = None;
+    }
+
+    /// Once per frame, whether or not the Setup window is open: follows
+    /// addresses, outputs and group members as they change, ends it when what
+    /// it names is gone, and gives bytes back that are no longer wanted.
+    pub fn update(&mut self, shared: &SharedDmxState, objects: &[Object], groups: &[Group]) {
+        let lit = self.target.as_ref().and_then(|t| {
+            let ids = sendable(&resolve(t, objects, groups)?, objects);
+            (!ids.is_empty()).then_some(ids)
+        });
+        match (&self.target, lit) {
+            (Some(target), Some(ids)) => {
+                self.text = banner_text(target, objects, groups, ids.len());
+                self.ids = ids;
+            }
+            _ => {
+                // Gone, or nothing of it is sent anywhere any more: there is
+                // nothing left to show, so it ends rather than lingering.
+                self.target = None;
+                self.ids.clear();
+                self.text.clear();
+            }
+        }
+        if self.target.is_none() && self.saved.is_empty() {
             return;
         }
-        self.restore_all(&mut shared.lock());
-    }
-
-    /// Called once per frame by the app, whether or not the Setup window is
-    /// open: a frame in which no button was held ends it, so closing the
-    /// window or switching tabs cannot leave a light on.
-    pub fn frame_end(&mut self, shared: &SharedDmxState) {
-        if !self.held {
-            self.end(shared);
-        }
-        self.held = false;
-    }
-
-    #[cfg(test)]
-    pub fn is_active(&self) -> bool {
-        !self.saved.is_empty()
+        let wanted = wanted_bytes(objects, &self.ids);
+        self.apply(&mut shared.lock(), &wanted);
     }
 
     /// Why identify would show nothing, if a global switch says so.
@@ -118,6 +223,60 @@ impl Identify {
         } else {
             None
         }
+    }
+
+    /// The same as a banner line.
+    pub fn blocked_notice(shared: &SharedDmxState) -> Option<&'static str> {
+        let state = shared.lock();
+        if state.blackout {
+            Some("Blackout is on: nothing lights")
+        } else if state.bypass {
+            Some("Bypass is on: nothing is sent")
+        } else {
+            None
+        }
+    }
+
+    /// The slim bar at the top of every Setup page while it is on. True when
+    /// Stop was clicked.
+    pub fn show_banner(&self, ui: &mut Ui, notice: Option<&str>) -> bool {
+        if !self.active() {
+            return false;
+        }
+        let fill = theme::mix_color(theme::BG_DEEP, theme::IDENTIFY, 0.12 + 0.2 * pulse(ui.ctx()));
+        let mut stop = false;
+        egui::Frame::new()
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.0_f32, theme::IDENTIFY))
+            .corner_radius(3.0)
+            .inner_margin(6.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(icon::LIGHTBULB).color(theme::IDENTIFY).strong());
+                    ui.label(egui::RichText::new(&self.text).color(theme::TEXT_BRIGHT).strong());
+                    if let Some(notice) = notice {
+                        ui.colored_label(theme::SEM_WARNING_BRIGHT, notice);
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        stop = ui.button("Stop").on_hover_text("Turn identify off (Esc in the Setup window does the same)").clicked();
+                    });
+                });
+            });
+        ui.add_space(4.0);
+        stop
+    }
+
+    /// The lit "Identify" button of the status bar. True when clicked.
+    pub fn show_status(&self, ui: &mut Ui) -> bool {
+        if !self.active() {
+            return false;
+        }
+        let lit = theme::mix_color(theme::IDENTIFY, theme::BG_DEEP, 0.35 * (1.0 - pulse(ui.ctx())));
+        let text = egui::RichText::new(format!("{} Identify", icon::LIGHTBULB)).color(theme::IDENTIFY_ON).strong();
+        ui.add(egui::Button::new(text).fill(lit))
+            .on_hover_text(format!("{}\nClick to stop", self.text))
+            .clicked()
     }
 
     fn apply(&mut self, state: &mut DmxSharedState, wanted: &[(UniverseKey, usize, u8)]) {
@@ -133,12 +292,6 @@ impl Identify {
             // Only the first time: a later frame must not take its own value for the user's.
             self.saved.entry((*key, *ch)).or_insert_with(|| uni.overrides.active[*ch].then_some(uni.overrides.values[*ch]));
             uni.overrides.set(*ch, *byte);
-        }
-    }
-
-    fn restore_all(&mut self, state: &mut DmxSharedState) {
-        for (at, before) in self.saved.drain() {
-            restore_byte(state, at, before);
         }
     }
 }
@@ -172,6 +325,20 @@ mod tests {
         let mut s = DmxSharedState::new();
         s.universes.insert(key, UniverseOutput::new());
         s
+    }
+
+    /// Whether a byte of the object's universe is overridden. Copies the answer
+    /// out: a guard kept in a test would deadlock the next `update`.
+    fn lit_at(shared: &SharedDmxState, o: &Object, ch: usize) -> bool {
+        shared.lock().universes[&UniverseKey::of(o)].overrides.active[ch]
+    }
+
+    fn shared_with(objects: &[Object]) -> SharedDmxState {
+        let shared: SharedDmxState = std::sync::Arc::new(parking_lot::Mutex::new(DmxSharedState::new()));
+        for o in objects {
+            shared.lock().universes.insert(UniverseKey::of(o), UniverseOutput::new());
+        }
+        shared
     }
 
     #[test]
@@ -235,11 +402,11 @@ mod tests {
         id.apply(&mut state, &wanted);
         let ov = &state.universes[&key].overrides;
         assert_eq!((ov.active[0], ov.values[1], ov.values[2]), (true, 255, 255));
-        id.restore_all(&mut state);
+        id.apply(&mut state, &[]);
         let ov = &state.universes[&key].overrides;
         assert!(!ov.active[0] && !ov.active[2]);
         assert!(ov.active[1] && ov.values[1] == 77);
-        assert!(!id.is_active());
+        assert!(id.saved.is_empty());
     }
 
     #[test]
@@ -257,20 +424,130 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_without_a_hold_ends_it() {
-        let shared: SharedDmxState = std::sync::Arc::new(parking_lot::Mutex::new(DmxSharedState::new()));
+    fn a_click_turns_it_on_stays_on_and_the_same_click_turns_it_off() {
+        let shared = shared_with(&[object(vec![Channel::dimmer("D")], 1)]);
         let o = object(vec![Channel::dimmer("D")], 1);
-        shared.lock().universes.insert(UniverseKey::of(&o), UniverseOutput::new());
         let mut id = Identify::default();
-        id.hold(&shared, std::slice::from_ref(&o), &[1]);
-        id.frame_end(&shared);
-        assert!(id.is_active());
-        id.hold(&shared, std::slice::from_ref(&o), &[1]);
-        id.frame_end(&shared);
-        assert!(id.is_active());
-        id.frame_end(&shared);
-        assert!(!id.is_active());
+        id.toggle(Target::Fixture(1));
+        for _ in 0..3 {
+            id.update(&shared, std::slice::from_ref(&o), &[]);
+            assert!(id.is_on(&Target::Fixture(1)));
+            assert!(shared.lock().universes[&UniverseKey::of(&o)].overrides.active[0]);
+        }
+        id.toggle(Target::Fixture(1));
+        assert!(!id.is_on(&Target::Fixture(1)));
+        id.update(&shared, std::slice::from_ref(&o), &[]);
         assert!(!shared.lock().universes[&UniverseKey::of(&o)].overrides.active[0]);
+        assert!(id.saved.is_empty());
+    }
+
+    #[test]
+    fn another_target_replaces_it_and_hands_the_first_back() {
+        let a = object(vec![Channel::dimmer("D")], 1);
+        let mut b = object(vec![Channel::dimmer("D")], 5);
+        b.id = 2;
+        let objects = [a.clone(), b];
+        let shared = shared_with(&objects);
+        let mut id = Identify::default();
+        id.toggle(Target::Fixture(1));
+        id.update(&shared, &objects, &[]);
+        id.toggle(Target::Fixture(2));
+        id.update(&shared, &objects, &[]);
+        assert_eq!((lit_at(&shared, &a, 0), lit_at(&shared, &a, 4)), (false, true));
+        assert!(!id.is_on(&Target::Fixture(1)) && id.is_on(&Target::Fixture(2)));
+    }
+
+    #[test]
+    fn it_ends_when_what_it_names_is_gone() {
+        let o = object(vec![Channel::dimmer("D")], 1);
+        let shared = shared_with(std::slice::from_ref(&o));
+        let mut id = Identify::default();
+        id.toggle(Target::Fixture(1));
+        id.update(&shared, std::slice::from_ref(&o), &[]);
+        id.update(&shared, &[], &[]);
+        assert!(!id.active());
+        assert!(!shared.lock().universes[&UniverseKey::of(&o)].overrides.active[0]);
+    }
+
+    #[test]
+    fn it_ends_when_nothing_of_it_is_sent_any_more() {
+        let mut o = object(vec![Channel::dimmer("D")], 1);
+        let shared = shared_with(std::slice::from_ref(&o));
+        let mut id = Identify::default();
+        id.toggle(Target::Fixture(1));
+        id.update(&shared, std::slice::from_ref(&o), &[]);
+        o.interface_id = 0;
+        id.update(&shared, std::slice::from_ref(&o), &[]);
+        assert!(!id.active() && id.saved.is_empty());
+    }
+
+    #[test]
+    fn a_group_follows_its_members() {
+        let a = object(vec![Channel::dimmer("D")], 1);
+        let mut b = object(vec![Channel::dimmer("D")], 5);
+        b.id = 2;
+        let objects = [a.clone(), b];
+        let shared = shared_with(&objects);
+        let mut group = Group::new(7, "Shelf".to_string());
+        group.object_ids = vec![1];
+        let mut id = Identify::default();
+        id.toggle(Target::Group(7));
+        id.update(&shared, &objects, std::slice::from_ref(&group));
+        assert_eq!(id.ids(), [1]);
+        group.object_ids = vec![2];
+        id.update(&shared, &objects, std::slice::from_ref(&group));
+        assert_eq!(id.ids(), [2]);
+        assert_eq!((lit_at(&shared, &a, 0), lit_at(&shared, &a, 4)), (false, true));
+        id.update(&shared, &objects, &[]);
+        assert!(!id.active() && !lit_at(&shared, &a, 4));
+    }
+
+    #[test]
+    fn the_users_override_survives_a_toggle_cycle() {
+        let o = object(vec![Channel::dimmer("D")], 1);
+        let shared = shared_with(std::slice::from_ref(&o));
+        if let Some(u) = shared.lock().universes.get_mut(&UniverseKey::of(&o)) {
+            u.overrides.set(0, 33);
+        }
+        let mut id = Identify::default();
+        id.toggle(Target::Fixture(1));
+        id.update(&shared, std::slice::from_ref(&o), &[]);
+        id.stop();
+        id.update(&shared, std::slice::from_ref(&o), &[]);
+        let ov = &shared.lock().universes[&UniverseKey::of(&o)].overrides;
+        assert!(ov.active[0] && ov.values[0] == 33);
+    }
+
+    #[test]
+    fn targets_resolve_against_objects_and_groups() {
+        let a = object(vec![Channel::dimmer("D")], 1);
+        let mut b = object(vec![Channel::dimmer("D")], 5);
+        b.id = 2;
+        let objects = [a, b];
+        let mut g = Group::new(3, "G".to_string());
+        g.object_ids = vec![2, 9];
+        let groups = [g];
+        assert_eq!(resolve(&Target::Fixture(2), &objects, &groups), Some(vec![2]));
+        assert_eq!(resolve(&Target::Fixture(9), &objects, &groups), None);
+        assert_eq!(resolve(&Target::Group(3), &objects, &groups), Some(vec![2]));
+        assert_eq!(resolve(&Target::Group(4), &objects, &groups), None);
+        assert_eq!(resolve(&Target::Member { group: 3, object: 2 }, &objects, &groups), Some(vec![2]));
+        assert_eq!(resolve(&Target::Member { group: 3, object: 1 }, &objects, &groups), None);
+        assert_eq!(resolve(&Target::selection(&[2, 1, 2, 8]), &objects, &groups), Some(vec![1, 2]));
+        assert_eq!(Target::selection(&[2, 1]), Target::selection(&[1, 2]));
+    }
+
+    #[test]
+    fn the_banner_counts_only_what_is_lit() {
+        let objects = [object(vec![Channel::dimmer("D")], 1)];
+        let mut g = Group::new(3, "Shelf".to_string());
+        g.object_ids = vec![1];
+        let groups = [g];
+        assert_eq!(banner_text(&Target::Group(3), &objects, &groups, 6), "Identifying: Shelf (6 fixtures)");
+        assert_eq!(banner_text(&Target::Group(3), &objects, &groups, 1), "Identifying: Shelf (1 fixture)");
+        assert_eq!(banner_text(&Target::Fixture(1), &objects, &groups, 1), "Identifying: o");
+        assert_eq!(banner_text(&Target::selection(&[1]), &objects, &groups, 3), "Identifying: 3 selected fixtures");
+        assert_eq!(banner_text(&Target::selection(&[1]), &objects, &groups, 1), "Identifying: 1 selected fixture");
     }
 
     #[test]
@@ -279,6 +556,6 @@ mod tests {
         let mut state = DmxSharedState::new();
         let mut id = Identify::default();
         id.apply(&mut state, &wanted_bytes(&[o], &[1]));
-        assert!(!id.is_active());
+        assert!(id.saved.is_empty());
     }
 }

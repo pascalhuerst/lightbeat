@@ -356,6 +356,13 @@ impl LightBeatApp {
     fn show_setup_page(&mut self, ui: &mut egui::Ui) {
         let tab = self.setup_active_tab;
         let page = page_of(tab);
+        // Above every page, so that someone who went to another page still sees it.
+        if self.identify.active() {
+            let notice = widgets::identify::Identify::blocked_notice(&self.dmx_shared);
+            if self.identify.show_banner(ui, notice) {
+                self.identify.stop();
+            }
+        }
         ui.label(egui::RichText::new(page.title).strong().size(16.0));
         ui.colored_label(theme::TEXT_DIM, page.about);
         ui.separator();
