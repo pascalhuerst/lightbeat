@@ -316,6 +316,19 @@ impl NodeMappings {
         }
     }
 
+    /// Back to "never looked at the sources": the next reading is only
+    /// remembered. For a graph that did not run for a while (a disabled
+    /// subgraph), because key counters and controller values moved meanwhile
+    /// and would otherwise all fire at once on its first tick back.
+    pub fn forget(&mut self) {
+        for e in &mut self.entries {
+            e.prev = Prev::Nothing;
+            e.seen = None;
+            e.deferred_release = false;
+            e.picked = false;
+        }
+    }
+
     /// Once per tick, before the nodes are processed.
     pub fn step(&mut self, node: &mut dyn ProcessNode, copies: &mut [Lane]) {
         for e in &mut self.entries {
