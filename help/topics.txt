@@ -46,6 +46,7 @@ A phase that goes past 1 comes back in at 0, and one that goes below 0 comes bac
 
 ## See
 - port-types
+- time-and-tempo
 - Time to Phase
 - Phase Scaler
 - LFO
@@ -91,11 +92,20 @@ Select the node and tick the box labelled "in" next to the setting in the inspec
 While a wire is connected, it sets the value and the control in the inspector is locked. A number is taken as it comes, held to the setting's range. A switch is on at 0.5 and above. A dropdown reads a 0 to 1 signal spread over its options, so a phase or a fader can choose among them.
 
 ## Which settings
-Settings that reshape the node cannot be inputs: modes, types and the number of slots. Their box is not there. Some nodes start with a few settings already exposed, for example Range to Unit and Counter.
+Settings that reshape the node cannot be inputs: modes, types and the number of slots. Their box is not there. Some nodes start with a few settings already exposed when you add them by hand, for example Range to Unit, Scale Offset, Counter and Trigger Hold. Loading a project never changes which settings are exposed.
+
+## Effects and others
+Every effect setting can be promoted, so a Bar can follow an LFO with its Position and a Ripple Burst can change its Speed with a fader. A promoted setting is still part of snapshots and of the Desk pins of that node, by its name.
+
+## What commonly goes wrong
+- A setting you cannot move in the inspector is probably wired. Remove the wire or untick in to get the control back.
+- Double-click the name of a setting or its slider to put it back to what the node was made with.
 
 ## See
 - port-types
 - phase
+- snapshots
+- desk
 
 # Topic: effect-stacks | Effects and stacks
 An effect is a small node that draws a picture of light: a fill, a bar, a wave, a ripple. It has controls as inputs and no outputs. It does not write to any fixture. It hands its picture to an Effect Stack, and the stack decides what is seen.
@@ -111,9 +121,481 @@ A stack can be sent to another stack with "Send to" in its inspector. It then ap
 ## Layers and scenes
 A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
 
+## Colors
+Every effect takes a gradient on its gradient input and reads it in its own way: along the group, along the bar, along a tail, or by age. The help of each effect says which. Nothing wired means white. A stack also needs a group: only a root stack that has groups picked writes to lights, so a stack with no group stays dark.
+
 ## Why effects do not write directly
 Because only stacks write to fixtures, two effects can never fight over a fixture. You see the result of the blend, and you can mute or solo a layer to find out what is doing what.
 
 ## See
+- groups-and-space
+- palettes-and-gradients
+- getting-started
 - Effect Stack
 - phase
+- Wave Loop
+
+# Topic: getting-started | First steps
+LightBeat turns music and tempo into light. You build a patch of nodes on a canvas, wire them together, and the patch drives your fixtures over Art-Net or sACN. Nothing in it needs to be programmed. Everything is a node, a wire or a setting.
+
+## The window
+- The menu bar has File, Edit, View and Help. Undo and Redo act on whichever of the project and the setup changed last.
+- The left panel has two tabs. Add nodes lists every node type by category, with a search field, and your macros. Outline lists the levels of the project.
+- The canvas in the middle holds your nodes. The inspector on the right shows the settings of the selected node. View, Inspector chooses whether it is always shown, shown only when something is selected, or hidden.
+- The status bar at the bottom has Blackout, Bypass, the Latency setting, and Rescan when some hardware is missing.
+
+## Adding nodes and wires
+- Right-click empty canvas and type a name. Enter adds the best match where you clicked.
+- Or click an entry in the Add nodes panel, which adds it in the middle of the view, or drag it onto the canvas.
+- Drag from a port to another port to draw a wire. An output goes to an input of the same type. The colors of the ports tell you the type.
+
+## From a clock to light
+- Open View, Setup. Add an interface for your lights in Interfaces, a fixture template that describes the channels, objects that put the template at a DMX address, and a group that holds the objects you want to treat as one.
+- On the canvas add an Effect Stack and pick your group in its inspector.
+- Add an effect, for example Wave Loop, and pick the stack in the effect's inspector. It needs no wire.
+- Add a Link Clock or an Internal Clock and wire its phase output to the effect's phase input. The light now moves with the tempo.
+
+## Getting help
+Select a node and press F1 to see what it is for, with every port and setting explained. With nothing selected, F1 opens the list of topics. Press F1 or Esc to close. Help, Keyboard shortcuts lists the keys.
+
+## See
+- setup
+- dmx-output
+- groups-and-space
+- effect-stacks
+- time-and-tempo
+- navigation
+- Effect Stack
+- Link Clock
+- Wave Loop
+
+# Topic: triggers-and-gates | Triggers and gates
+A trigger says that something happened, once. A gate says that something is on, for as long as it lasts. Both are Logic signals, the yellow ports: low below 0.5, high at 0.5 and above. Most things in a show start with one: a kick drum, a button, a beat of the clock.
+
+## Edges and levels
+A node that has a trigger input acts on the rising edge, the moment the signal goes from low to high. How long it then stays high does not matter, and a pulse that is only 1 ms long is not lost. A node that has a gate input looks at the level, and often at both edges: it does one thing when the gate goes high and another when it goes low.
+
+## Where they come from
+- Button gives a pulse or a held level, depending on its mode.
+- Audio Input has trigger outputs for the kick, the snare and the hat. The Beat Clock gives a beat trigger.
+- Link Clock and Internal Clock give a beat trigger on every beat.
+- Clock Gen makes N evenly spaced triggers per cycle of a phase.
+- Input Controller, MIDI Input and the pad controllers give triggers from keys and pads.
+
+## Shaping them
+- Clock Divider passes every Nth trigger. Counter counts them.
+- Trigger Hold stretches a short pulse into a level for a time you set. Trigger Delay delays a trigger by a fraction of a beat. Tick Delay delays any signal by one tick.
+- Change Detect fires a pulse when its input changes. Schmitt Trigger turns a number into a gate, with two thresholds so that it does not flutter.
+- Compare nodes and AND, OR, XOR and NOT combine levels. SR Flip-Flop and JK Flip-Flop remember a state.
+
+## What commonly goes wrong
+- A level wired into a trigger input fires once when it goes high and then nothing. That is correct. Use a gate-style node if you want the level.
+- A trigger that is shorter than you expect still works. A trigger that never goes low again cannot fire a second time.
+
+## See
+- port-types
+- time-and-tempo
+- Button
+- Clock Divider
+- Trigger Hold
+- Schmitt Trigger
+- Counter
+
+# Topic: time-and-tempo | Time and tempo
+Everything that moves in LightBeat follows a tempo. The tempo comes from a clock node, which turns it into beat triggers and a phase. Pick one clock for your show and wire everything else from it.
+
+## The clocks
+- Link Clock follows Ableton Link. Any Link app on the network, or on the same computer, shares its tempo and its beat grid with it. Its outputs are beat, play, phase, bpm and peers. Its phase runs once per bar of four beats.
+- Internal Clock makes its own tempo. You set the BPM by hand or wire it, and it has play and stop and a reset input. Use it when no one else provides a tempo.
+- The Beat Clock of an Audio Input listens to the music and finds the tempo, the beat and the start of the bar. It has outputs for the beat phase, the bar phase and the sixteenth phase. It needs a few bars to lock, and the confidence output tells you how sure it is.
+
+## Phases from clocks
+A clock gives you a phase that is as long as a bar or a beat. Phase Scaler makes it faster or slower by a power of two, so a bar phase becomes a two-bar phase or a half-beat phase. Clock Divider and Clock Gen turn between triggers and phases. Time to Phase makes a phase from a time in seconds, for a fade that must last a set time whatever the tempo.
+
+## Latency
+The status bar has a Latency field in milliseconds. It runs every clock that far ahead of the music, to make up for the delay between the program and the light that you see. Set it once for the room by comparing the lights with the music. The Audio Input also has a small nudge of its own that adds to it.
+
+## What commonly goes wrong
+- Lights that are late on the beat: raise Latency. Lights that are early: lower it. It can be negative.
+- The audio clock halves or doubles the tempo: set its minimum and maximum BPM so that only one of the two fits.
+- No peers on the Link Clock: check that Link is on in the other app and that you are on the same network.
+
+## See
+- phase
+- triggers-and-gates
+- hardware
+- Link Clock
+- Internal Clock
+- Time to Phase
+- Phase Scaler
+- Audio Input
+
+# Topic: snapshots | Snapshots
+A snapshot is a stored copy of the settings of one node. You use it to jump between looks, or to fade from one look to another. Every node has a snapshot list at the bottom of its inspector, and the list belongs to that node alone.
+
+## Storing and recalling
+- Add snapshot stores all the current settings under a name. Click a snapshot to recall it. The save button next to it stores the current settings into it, and the pencil renames it.
+- A snapshot holds the settings you see in the inspector, by name. Settings that reshape a node, such as modes and types, are left out. The list shows "modified" when the settings differ from the snapshot last recalled.
+
+## Fades
+- By time: Fade time is how long a recall takes. Numbers blend. Dropdowns and checkboxes switch at the halfway point.
+- By phase: Fade by phase input adds an input. While it is on, the phase is the position of the fade and the time is not used. When the phase reaches 1 the new snapshot stands. If it goes back to 0 the old one stands again. Put a Time to Phase through a Transition in front of it for an eased fade of exactly the length you want.
+
+## Picking by wire
+Select input adds an input that picks the snapshot, by its place in the list counted from 0. With Spread 0..1 over the list, a value between 0 and 1 is spread over all snapshots, so a fader can step through them. The pick is recalled when it changes.
+
+## On the Desk
+Show on Desk puts the snapshots there as a row of buttons, one click to recall each.
+
+## What commonly goes wrong
+Snapshots store settings only. State that a node keeps in its own data, such as the steps of a Step Sequencer, is not stored. A setting that is driven by a wire is set by the wire again on the next tick.
+
+## See
+- desk
+- promoted-params
+- phase
+- Time to Phase
+- Transition
+
+# Topic: subgraphs | Subgraphs
+A Subgraph is a node that contains a patch of its own. You use it to tidy a large patch into modules, to hide detail, and to reuse a building block. From outside it looks like any node, with the inputs and outputs you gave it.
+
+## Making one
+- Add a Subgraph node and open it, or select nodes and choose Move to Subgraph in their right-click menu. The wires that leave the selection become inputs and outputs of the new Subgraph, and the settings of the nodes are kept.
+- Inside, two bridge nodes stand for the outside: Graph Input gives you the Subgraph's inputs, Graph Output takes its outputs. In the Subgraph's inspector, Add input and Add output create ports, and each can be named and typed.
+- Unpack in the right-click menu does the opposite and puts the inner nodes back on the level above.
+
+## Moving around
+Double-click a Subgraph to open it. Double-click empty canvas to go back out. Back and forward, Find and the Outline also take you into levels. The project is always saved from the top level, wherever you are.
+
+## Macros
+Save as macro in the right-click menu of a Subgraph stores it as a file in the macro library. Macros are listed in the Add nodes panel and are placed as a locked Subgraph. Embed unlocks one so you can edit it. A placed macro stays linked to the library, and Update from library takes in a newer version.
+
+## What commonly goes wrong
+A Subgraph is not a bus. Wires of many lanes pass through its ports, but the Subgraph itself runs once. Nodes inside a Subgraph that you want to use without opening it can be shown on its front panel.
+
+## See
+- linked-subgraphs
+- front-panels
+- bus
+- portals
+- Subgraph
+
+# Topic: linked-subgraphs | Linked subgraphs
+Subgraph nodes that share a definition are instances of one thing. Change the inside of one and every instance changes. You use this when you build the same module several times, for example one strip control for each shelf.
+
+## Making instances
+- Ctrl+D duplicates the selected nodes. A Subgraph becomes another instance of the same definition.
+- Ctrl+Shift+D duplicates with Subgraphs as unique copies, with no link.
+- Edit, Link identical subgraphs turns Subgraphs whose insides are the same into instances.
+- A placed macro is an instance too.
+
+## What is shared
+The inside: its nodes, wires, ports and settings. Edit the inside of any instance and the others follow when you finish the edit, in the same undo step.
+
+## What is per instance
+- The Subgraph node's own place on the canvas and its wires.
+- The values of what is on its front panel or on the Desk, so each instance can be set differently.
+- The Desk placements.
+- Running state, such as what a button is doing right now.
+- The width of buses on its ports.
+Every instance runs its own copy, so the inside of two instances never interferes.
+
+## Leaving the link
+Make unique, in the right-click menu or the inspector, lets one instance leave the definition and keep its own copy. A placed macro has Update from library, which replaces the definition in all its instances.
+
+## What commonly goes wrong
+Changing the wiring or the number of nodes inside one instance rebuilds the other instances. Their settings and running state are kept, but state that is not saved, such as the phase of an LFO or a delay line, starts again.
+
+## See
+- subgraphs
+- front-panels
+- desk
+- Subgraph
+
+# Topic: front-panels | Front panels
+A front panel shows the controls and displays that are inside a Subgraph on the Subgraph's own node, live, so you can use them without opening it. It is what makes a Subgraph look like a small device with knobs.
+
+## Putting something on the panel
+- Open the Subgraph. Select a control or a display, for example a Fader, a Button or a Value Display, and tick Show on parent in its inspector, or choose it from the right-click menu.
+- A single setting of any node can go on the panel too: the pin next to a setting in the inspector puts that setting there.
+- Take an item off with the same box, or with the button in the list of the Subgraph's inspector.
+
+## What it looks like
+The Subgraph node draws each item as a cell in its body, with the control working. Anything you set there is set inside. A panel replaces the automatic list of displays that a Subgraph otherwise shows. Panels nest: a Subgraph inside a Subgraph can show its own panel on the outer one.
+
+## Sizes
+A new item gets the size of what it shows. Resize the Subgraph node to give the cells room. Fit to content on the Desk sets an item back to its natural size.
+
+## With linked subgraphs
+Each instance has its own values for what is on the panel, so two instances of one module can be set differently.
+
+## What commonly goes wrong
+Only controls and displays are offered whole. For other nodes, pin single settings instead. A whole-node flag on a node that is not offered is ignored.
+
+## See
+- subgraphs
+- linked-subgraphs
+- desk
+- Subgraph
+- Fader
+- Button
+
+# Topic: desk | The Desk
+The Desk is the surface for playing a show. It shows the controls you picked, large and without wires, so that nothing can be wired or moved by mistake. The Patch is where you build, the Desk is where you play.
+
+## Switching
+Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does nothing while you are typing in a field.
+
+## Putting things on it
+- Right-click a node and choose Show on Desk, or tick Show on Desk in its inspector. Controls and displays can go on whole. Nodes from any level of the project can be placed.
+- The pin next to a setting in the inspector puts that single setting on the Desk as a control.
+- The snapshots of a node can be shown as a row of buttons.
+- Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk.
+
+## Pages
+The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.
+
+## Playing
+- Lock stops all moving, resizing and editing and takes the side panels away. Only the controls work. Lock before you play.
+- F11 or the button at the right of the top bar makes it full screen.
+
+## What commonly goes wrong
+Placement is not copied when you duplicate or paste, and it is per instance of a linked subgraph. A node that is not a control or a display can only go on the Desk as single settings.
+
+## See
+- front-panels
+- snapshots
+- navigation
+- Fader
+- Button
+- XY Pad
+
+# Topic: portals | Portals
+A portal is a wireless connection. A Portal Send takes inputs, a Portal Receive gives the same signals back as outputs, and the two find each other by name. You use it to avoid a long wire across a big patch, or to carry a signal between levels.
+
+## How they work
+- A Portal Send has a name. It has the ports you give it, and the signals that you wire into it are what is sent.
+- A Portal Receive picks the name of a Send and has the same ports as outputs. You can have as many Receives of one name as you like, and every one gets the same signal.
+- A name can have only one Send. A second Send with a taken name is refused and flagged on the node.
+
+## Adding them
+When you add either one from a menu, quick add or the panel, you are asked for the name first. A Send needs a name that is not used. A Receive picks from the existing Sends, because a portal without a name does nothing. Duplicating a Send numbers its name, and a Receive keeps its binding.
+
+## Moving around
+Double-click a Portal Receive to jump to its Send. The inspector of a portal lists the nodes that share its name, with a button to go to each one.
+
+## Buses
+A bus passes through a portal unchanged. Its width is taken from the wire into the Send.
+
+## What commonly goes wrong
+- A Receive needs a Send of the same name. Without one it has nothing to give. Check that the Send exists, and that no other Send took the name first.
+- Two Sends cannot share a name, so give each signal bundle its own.
+
+## See
+- subgraphs
+- bus
+- navigation
+- Portal Send
+- Portal Receive
+
+# Topic: groups-and-space | Groups and space
+A group is a set of objects, the strips and the fixtures, that effects treat as one picture. Every effect draws on the group's axis from 0 to 1. This is how one Wave Loop can run across six LED strips as if they were one long strip.
+
+## Making a group
+In Setup, Groups, add a group and put objects in it. For fixtures that are not strips, the order in the list decides where each one sits on the axis, spread evenly from first to last. Use the arrows to reorder them.
+
+## Strips on the axis
+A strip has a logical start and end, both on the 0 to 1 axis. The first LED goes to the start and the last to the end. If the end is lower than the start, the strip is reversed. That is how strips that have their first LED in the middle of a shelf, going outward on both sides, line up into one picture.
+
+## The Space picture
+Below the strips in the group editor is the Space picture. Drag a strip or a fixture to place it, left and right along the axis, up and down for height. Tick height on a strip to place it at a height by hand. Without one, strips fall into rows by their order and spans. Heights matter to the effects that move Down and Up and to Ripple Burst and Spark Burst, which measure distance across the picture. It is 2D only.
+
+## How effects use it
+- Fill, Wave Loop, Chase Loop and Flash Burst paint by the place on the axis.
+- Bar and Ripple Burst place things at a position on it.
+- Wave Loop, Chase Loop and Comet Burst can run along it, outward from the middle, inward, or down and up by height.
+
+## What commonly goes wrong
+A group that is not picked by any root stack stays dark. A fixture or strip that is not in the group is not touched.
+
+## See
+- palettes-and-gradients
+- effect-stacks
+- setup
+- Effect Stack
+- Wave Loop
+- Bar
+
+# Topic: palettes-and-gradients | Palettes and gradients
+A palette is a set of four colors. A gradient is a row of up to eight colors with positions between them. Palettes are for choosing the colors of a look, gradients are what effects paint with. Both travel on one wire.
+
+## Where they come from
+- Color palettes, in Setup, are sets of four colors, grouped into Palette groups. Palette Select picks one palette of a group by index and outputs it.
+- Gradient presets, in Setup, are saved gradients. Gradient Source can load one and outputs it. A preset is copied into the node, not linked.
+- Palette to Gradient makes a gradient from a palette.
+- A plain Color can go into a gradient input too. It is read as a gradient of one color.
+
+## Taking them apart
+Palette to Colors and Colors to Palette split and build a palette. Gradient to Colors and Colors to Gradient do it for two to eight stops, with a position and an opacity for each. Colors to Gradient spreads stops with no wire evenly. Color to Components and Components to Color work on one color in RGB, HSV, RGBW or CMY.
+
+## How effects read a gradient
+Every effect has a gradient input. It is white when nothing is wired. They read it in different ways, and each effect's help says how.
+- Fill, Wave Loop, Chase Loop and Flash Burst read it along the group, from its start to its end.
+- Bar reads it along the bar.
+- Comet Burst reads it along the tail, from head to end.
+- Ripple Burst and Spark Burst read it by age, from birth to death.
+A stop's opacity makes that part see-through, so a gradient can also fade a layer out.
+
+## What commonly goes wrong
+A gradient with one stop is a solid color. If a wave does not show the colors you expect, check which way the effect reads them.
+
+## See
+- groups-and-space
+- effect-stacks
+- port-types
+- Gradient Source
+- Palette Select
+- Palette to Gradient
+
+# Topic: setup | The Setup window
+Setup is where you describe your hardware: what lights you have, where they are in DMX, how to reach them, and which controllers and audio you use. Open it with View, Setup. It is separate from the project, so one setup serves many shows.
+
+## The tabs, in the order you need them
+- Interfaces: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
+- Fixture templates: what the channels of a kind of fixture are, including LED strips with their pixel layout.
+- Objects: the fixtures themselves, each made from a template with a DMX address and an interface.
+- Groups: the objects that act as one picture, and where each strip sits on the 0..1 axis.
+- Color palettes, Palette groups, Gradient presets: colors you reuse.
+- Audio inputs, Input controllers, DMX inputs: the inputs that nodes read.
+
+## Setup and project
+The setup is saved in setup.json and it is not part of the project. It is written a couple of seconds after a change and when you quit. Nodes in a project refer to setup things by number or name, so a project needs a setup that has them. File, Export setup writes the setup to a file you can carry, and Import setup replaces the setup with one from a file.
+
+## Moving to another computer
+Import checks what the file asks for against this machine: audio devices, MIDI ports and network addresses. What does not match is listed in a window. Audio inputs that are missing fall back to the system default input. Edit, Undo brings the old setup back.
+
+## What commonly goes wrong
+The delete button of a template, an interface or an object tells you how many things use it. A project made with another setup shows missing hardware as Waiting until you add it.
+
+## See
+- getting-started
+- hardware
+- dmx-output
+- groups-and-space
+- palettes-and-gradients
+- files
+
+# Topic: hardware | Hardware
+LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks, and writes DMX and MIDI. The nodes that talk to a device are in the Input and Output categories. The devices themselves are set up in Setup.
+
+## The kinds of input
+- Input Controller nodes read a virtual controller from Setup, Input controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
+- MIDI Input and MIDI Output are self-contained. The device and the list of controls belong to the node and are saved in the project. Press Learn and move a control to add it.
+- Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key.
+- DMX Input receives Art-Net from another lighting desk. List the universes in Setup, DMX inputs, then build the outputs of the node: values, colors, positions, gates, triggers and selectors.
+
+## The connected output
+Every hardware node has a connected output as its first port. It is high while the device is present and answering. A missing device only makes the other outputs read 0, so wire connected where you need to know.
+
+## Missing devices and Rescan
+Hardware that is not found shows as Waiting, and the status bar lists it with a Rescan button. LightBeat looks for devices when the setup loads, when you edit it and when you press Rescan, not on a timer, because scanning USB and audio is slow. Plug in, then press Rescan.
+
+## What commonly goes wrong
+- The X1 is a USB device, not MIDI. On Linux it needs the udev rule from the contrib folder.
+- A MIDI controller that shows up under another name on another system is found again by its key when you import a setup.
+
+## See
+- setup
+- time-and-tempo
+- triggers-and-gates
+- Input Controller
+- MIDI Input
+- MIDI Output
+- Audio Input
+- DMX Input
+- X1
+- Launchpad S
+- Push 1
+
+# Topic: dmx-output | DMX output
+LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the objects of its group, each object turns them into the channels of its template, and its interface sends the universe.
+
+## Interfaces
+In Setup, Interfaces, add an Art-Net or an sACN interface and set its address and universes. Each interface can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add interface, which makes an Art-Net interface that sends straight to that node. The list is only searched while the tab is open.
+
+## Universes and addresses
+An object has a DMX address: a start channel, a universe and an interface. Its footprint is the number of channels it uses. A universe holds 512 channels.
+
+## LED layouts and whites
+A color is sent as the channels of its layout, for example RGB, GRB or GRBWW. A W is a white LED with a temperature in Kelvin. The White mode of a layout says what the white does: Blend takes the white part out of R, G and B, Add leaves R, G and B and adds white, Separate leaves R, G and B and gives the whites the level of the stack's White setting.
+
+## The DMX monitor
+Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, with an interface and a universe to pick. Fixtures lists every object with a cell for each byte it sends, and what the bytes add up to, which is how a wrong white is found. Ctrl+drag a cell to override it, Ctrl+double-click to clear, and Shift for fine steps. Clear overrides drops them all. Overrides win over the show, and the monitor can also check a universe that has no objects.
+
+## What commonly goes wrong
+- Nothing arrives: the interface is disabled, or the object points at another interface.
+- The colors are wrong: the layout letters do not match the strip.
+- Two objects overlap on the same channels: tick Objects in the Channels view to see a frame around the channels of each object.
+
+## See
+- setup
+- hardware
+- groups-and-space
+- effect-stacks
+- Effect Stack
+
+# Topic: navigation | Finding your way
+A large patch needs ways to get around it. LightBeat has a canvas you can pan and zoom, a way to fit what you have, search across all levels, a history of where you have been, bookmarks, and an outline.
+
+## The canvas
+- The mouse wheel zooms at the pointer. A trackpad scrolls to pan, and Ctrl+scroll or a pinch zooms.
+- Middle drag, Shift+drag or Space+drag on empty canvas pans.
+- F or Home fits the view to the selection, or to everything when nothing is selected. M shows or hides the minimap, and a click or drag in it moves the view.
+
+## Finding things
+- Ctrl+F searches nodes, frames, portals and stacks on every level of the project and jumps to the one you pick.
+- The Outline tab of the left panel shows every level as a tree, with its frames and the nodes you gave a name. A click goes there.
+- Alt+Left and Alt+Right, or the mouse back and forward buttons, move back and forward through the places you have been, levels and views included.
+- Bookmarks: Ctrl+Shift+1 to 9 stores the current level and view, Ctrl+1 to 9 goes there. View, Bookmarks lists them and renames them. They are saved with the project.
+
+## Reading a crowded patch
+- Wires of selected nodes stay bright and the rest dims. Hover a wire to light it up from its source to everything it feeds.
+- Several wires between the same two nodes are drawn as one cable with a count, and open when you point at it or select either node. View, Collapse parallel wires turns this off.
+- H hides the ports that have no wire on the selected nodes, and shows them again.
+- Frames group nodes visually and can be given a color.
+
+## What commonly goes wrong
+Keys such as F, M and H do nothing while you are typing in a text field. A bookmark whose level has been deleted cannot be used.
+
+## See
+- subgraphs
+- portals
+- getting-started
+- desk
+
+# Topic: files | Projects and files
+LightBeat keeps two kinds of files. The project is the patch and what is on the Desk. The setup is the description of your hardware. Settings such as preferences and recent files are a third small file.
+
+## Project and setup
+File, Save writes the project and, with it, the setup. Save as and Open work on projects. The setup is also written a couple of seconds after any change and when you quit, so a crash does not lose your hardware. Export setup and Import setup move the setup alone between computers.
+
+## Where the files are
+Run from a checkout, the files in the working directory are used. Otherwise they live in the folder for the program's data: .config/lightbeat on Linux, and Library, Application Support, LightBeat on a Mac. The macro library is in .local/share/lightbeat/macros on both.
+
+## Autosave and recovery
+While a project has unsaved changes, it is written every 30 seconds to a hidden file next to it that ends in autosave.json. It never overwrites your project. Quitting normally removes it. If the program starts and finds an autosave that is newer than the project, it asks you to Recover or Discard. A recovered project counts as unsaved, so save it to keep it. You can switch autosave off in Preferences.
+
+## Older files
+A project or setup from an older version is upgraded when you open it. The original is first copied next to it as name.v and the old version number, then the file is rewritten, and a notice tells you so. A file from a newer version is refused, with a message. Macros and imported setups are upgraded in memory only.
+
+## Macros
+A macro is a Subgraph stored as a file in the library, in groups you name with slashes. It can be placed in any project.
+
+## What commonly goes wrong
+Opening a project before the setup it needs shows missing objects. Keep the backup that an upgrade makes until you have checked the result.
+
+## See
+- setup
+- subgraphs
+- getting-started
