@@ -112,18 +112,22 @@ pub struct InterfaceReport {
 
 impl InterfaceStats {
     /// One send pass: how many universes went out and the first error, if any.
-    fn record_pass(&self, sent: u32, error: Option<&str>) {
+    /// True when the error is news: it is the first of a run or its text
+    /// differs from the last one, so the caller can log it once instead of
+    /// at every pass (about 44 times a second per universe).
+    fn record_pass(&self, sent: u32, error: Option<&str>) -> bool {
         if sent > 0 {
             self.frames.fetch_add(1, Ordering::Relaxed);
         }
         self.universes.store(sent, Ordering::Relaxed);
-        self.failing.store(error.is_some(), Ordering::Relaxed);
-        if let Some(e) = error {
-            let mut last = self.last_error.lock();
-            if last.as_deref() != Some(e) {
-                *last = Some(e.to_string());
-            }
+        let was_failing = self.failing.swap(error.is_some(), Ordering::Relaxed);
+        let Some(e) = error else { return false };
+        let mut last = self.last_error.lock();
+        let news = !was_failing || last.as_deref() != Some(e);
+        if news {
+            *last = Some(e.to_string());
         }
+        news
     }
 
     pub fn report(&self) -> InterfaceReport {
@@ -381,12 +385,15 @@ impl DmxOutputManager {
                     match iface.output.send_universe(&send_uni) {
                         Ok(()) => sent += 1,
                         Err(e) => {
-                            eprintln!("DMX send error: {}", e);
                             error.get_or_insert(e);
                         }
                     }
                 }
-                iface.stats.record_pass(sent, error.as_deref());
+                if iface.stats.record_pass(sent, error.as_deref())
+                    && let Some(e) = &error
+                {
+                    eprintln!("DMX send error on output {}: {}", iface.id, e);
+                }
             }
         }
 
@@ -423,5 +430,15 @@ mod tests {
         assert_eq!(s.report().error, None);
         s.record_pass(5, Some("refused"));
         assert_eq!(s.report().error.as_deref(), Some("refused"));
+    }
+
+    #[test]
+    fn an_error_is_news_once_per_text_and_again_after_a_good_pass() {
+        let s = InterfaceStats::default();
+        assert!(s.record_pass(5, Some("unreachable")));
+        assert!(!s.record_pass(5, Some("unreachable")));
+        assert!(s.record_pass(5, Some("refused")));
+        assert!(!s.record_pass(6, None));
+        assert!(s.record_pass(5, Some("refused")), "a failure after a good pass is a new run");
     }
 }
