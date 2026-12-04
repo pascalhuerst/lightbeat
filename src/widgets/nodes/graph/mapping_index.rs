@@ -14,6 +14,9 @@ pub struct MappingIndex {
     /// The keys some mapping has as its source, with Shift or without: the
     /// keys the app's own shortcuts must leave alone.
     pub keys: HashSet<(String, bool)>,
+    /// The nodes that have a mapping, by the address of their shared state, so
+    /// that drawing a node without one costs a lookup and not a lock.
+    pub mapped: std::sync::Arc<HashSet<usize>>,
 }
 
 impl NodeGraph {
@@ -47,6 +50,7 @@ impl NodeGraph {
 
     fn build_mapping_index(&self) -> MappingIndex {
         let mut index = MappingIndex::default();
+        let mut mapped = HashSet::new();
         for (li, level) in self.levels.iter().enumerate() {
             let Some(titles) = self.level_titles(li) else { continue };
             let place = std::iter::once("Root".to_string()).chain(titles).collect::<Vec<_>>().join(" / ");
@@ -56,6 +60,9 @@ impl NodeGraph {
                     continue;
                 }
                 let list = node.shared_state().lock().mappings.clone();
+                if !list.is_empty() {
+                    mapped.insert(std::sync::Arc::as_ptr(node.shared_state()) as usize);
+                }
                 for mapping in list {
                     if let crate::engine::mappings::Source::Key { key, shift } = &mapping.source {
                         index.keys.insert((key.clone(), *shift));
@@ -71,6 +78,7 @@ impl NodeGraph {
                 }
             }
         }
+        index.mapped = std::sync::Arc::new(mapped);
         index
     }
 

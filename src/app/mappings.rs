@@ -14,6 +14,7 @@ use eframe::egui;
 
 use crate::LightBeatApp;
 use crate::app::shortcuts;
+use crate::app::view::View;
 use crate::engine::mappings::labels::{SetupNames, source_label};
 use crate::engine::mappings::learn::{KeyPress, Learn};
 use crate::engine::mappings::sources::KeyboardState;
@@ -21,6 +22,7 @@ use crate::engine::mappings::{Source, Target};
 use crate::engine::types::SharedState;
 use crate::theme;
 use crate::widgets::mapping_ui::{self, LearnRequest, Learning};
+use crate::widgets::mapping_led;
 
 /// How long the banner stays on what was just mapped.
 const NOTE_SECS: f64 = 2.5;
@@ -157,9 +159,17 @@ pub(crate) fn rejection(events: &[egui::Event]) -> Option<String> {
     })
 }
 
+/// What the banner says in Map mode while nothing waits.
+const MAP_MODE_TEXT: &str = "Map mode. Click a ring on a control or a setting, then press a key or move a controller or a DMX channel. Esc leaves.";
+
+/// Said next to the banner on a locked Desk, where the rings do nothing.
+const UNLOCK_TEXT: &str = "Unlock the Desk to map.";
+
 /// "Learning Master: value. Press a key, move a controller or a DMX channel. Esc cancels."
-pub(crate) fn banner_text(title: &str, target: &Target) -> String {
-    format!("Learning {title}: {}. Press a key, move a controller or a DMX channel. Esc cancels.", target.name())
+/// In Map mode it starts with "Map mode." and the next control can be clicked after.
+pub(crate) fn banner_text(title: &str, target: &Target, map_mode: bool) -> String {
+    let lead = if map_mode { "Map mode. " } else { "" };
+    format!("{lead}Learning {title}: {}. Press a key, move a controller or a DMX channel. Esc cancels.", target.name())
 }
 
 /// What the banner says when a mapping was made. `also` are the other
@@ -182,18 +192,38 @@ impl LightBeatApp {
     pub(crate) fn update_mappings(&mut self, ctx: &egui::Context) {
         mapping_ui::publish_learning(
             ctx,
-            self.mapping_learn.as_ref().map(|s| Learning { node: s.node.clone(), target: s.target.clone() }),
+            self.mapping_learn.as_ref().map(|s| Learning { node: s.node.clone(), target: s.target.clone(), replace: s.replace }),
         );
         if let Some(request) = mapping_ui::take_learn_request(ctx) {
             self.start_learn(request);
         }
+        // Esc leaves Map mode when it is not already doing something else: a
+        // learn that waits takes it, and so does an LED's popover.
+        if self.map_mode
+            && self.mapping_learn.is_none()
+            && !mapping_led::popover_open(ctx)
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.map_mode = false;
+        }
         let mut presses = publish_keys(&self.sources.keyboard, ctx);
         let typing = ctx.wants_keyboard_input();
         let learning = self.mapping_learn.is_some() && !typing;
-        // The keys some mapping owns are kept from the shortcuts. The set is
-        // cached in the graph against a fingerprint, so this frame only pays
-        // for the fingerprint.
-        let mapped = if typing { HashSet::new() } else { self.graph.mapping_index().keys.clone() };
+        // The keys some mapping owns are kept from the shortcuts, and the LEDs
+        // learn which nodes have mappings at all. The index is cached in the
+        // graph against a fingerprint, so this frame only pays for the fingerprint.
+        let index = self.graph.mapping_index();
+        let mapped = if typing { HashSet::new() } else { index.keys.clone() };
+        mapping_led::publish(
+            ctx,
+            mapping_led::Global {
+                show: self.config.show_mapping_tags,
+                map_mode: self.map_mode,
+                mapped: Some(index.mapped.clone()),
+                learning: self.mapping_learn.as_ref().map(|s| std::sync::Arc::as_ptr(&s.node) as usize),
+            },
+        );
         let problem = learning.then(|| ctx.input(|i| rejection(&i.events))).flatten();
         hold_back_keys(ctx, learning, &mapped);
 
@@ -271,11 +301,14 @@ impl LightBeatApp {
         if self.mapping_note.as_ref().is_some_and(|n| n.until <= now) {
             self.mapping_note = None;
         }
-        let waiting = self.mapping_learn.as_ref().map(|s| (banner_text(&s.title, &s.target), s.rejected.clone()));
+        let map_mode = self.map_mode;
+        let waiting = self.mapping_learn.as_ref().map(|s| (banner_text(&s.title, &s.target, map_mode), s.rejected.clone()));
         let note = self.mapping_note.as_ref().map(|n| (n.text.clone(), n.until));
-        if waiting.is_none() && note.is_none() {
+        if waiting.is_none() && note.is_none() && !map_mode {
             return;
         }
+        let locked = map_mode && self.view == View::Desk && self.graph.desk().locked;
+        let mut leave_map_mode = false;
         let mut cancel = false;
         egui::Area::new(egui::Id::new("mapping_banner"))
             .order(egui::Order::Foreground)
@@ -306,12 +339,39 @@ impl LightBeatApp {
                                 ui.label(text);
                             });
                             ctx.request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.0)));
+                        } else {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.colored_label(theme::MAPPING, egui_phosphor::regular::PLUGS_CONNECTED);
+                                ui.label(MAP_MODE_TEXT);
+                            });
+                        }
+                        if map_mode {
+                            ui.horizontal(|ui| {
+                                if locked {
+                                    ui.colored_label(theme::SEM_WARNING, UNLOCK_TEXT);
+                                }
+                                if ui.button("Leave Map mode").clicked() {
+                                    leave_map_mode = true;
+                                }
+                            });
                         }
                     });
             });
         if cancel {
             self.cancel_learn();
         }
+        if leave_map_mode {
+            self.map_mode = false;
+        }
+    }
+
+    /// Map mode on or off. Switching it on opens the Mappings window, so that
+    /// what is being made can be seen; switching it off leaves it open.
+    pub(crate) fn set_map_mode(&mut self, on: bool) {
+        if on && !self.map_mode {
+            self.mappings_window.open = true;
+        }
+        self.map_mode = on;
     }
 }
 
@@ -444,8 +504,12 @@ mod tests {
     fn the_banner_and_the_note_say_what_happened() {
         let target = Target::Hand { name: "value".into() };
         assert_eq!(
-            banner_text("Fader 1", &target),
+            banner_text("Fader 1", &target, false),
             "Learning Fader 1: value. Press a key, move a controller or a DMX channel. Esc cancels."
+        );
+        assert_eq!(
+            banner_text("Fader 1", &target, true),
+            "Map mode. Learning Fader 1: value. Press a key, move a controller or a DMX channel. Esc cancels."
         );
         assert_eq!(learned_text("Fader 1", &target, "Key Q", &[], None), "Mapped Key Q to Fader 1: value.");
         assert_eq!(

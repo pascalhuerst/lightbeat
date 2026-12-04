@@ -399,7 +399,10 @@ impl NodeGraph {
         // rect from being started when the user is resizing a window whose
         // resize handle sits over the canvas.
         let pointer_over_area = ui.ctx().is_pointer_over_area();
-        let canvas_has_pointer = response.contains_pointer() && !pointer_over_area;
+        // A mapping LED takes its click itself: it is not the canvas's, so no
+        // node is selected or dragged and no selection rectangle starts under it.
+        let over_led = crate::widgets::mapping_led::over_led(ui.ctx(), pointer_pos);
+        let canvas_has_pointer = response.contains_pointer() && !pointer_over_area && !over_led;
         let primary_pressed = canvas_has_pointer
             && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary));
         let double_clicked = canvas_has_pointer

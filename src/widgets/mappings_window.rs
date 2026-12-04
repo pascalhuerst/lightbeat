@@ -15,7 +15,8 @@ use crate::engine::mappings::model::TargetKind;
 use crate::engine::mappings::{BinaryMode, Mapping, Takeover};
 use crate::engine::types::{NodeId, SharedState};
 use crate::theme;
-use crate::widgets::setup_ui;
+use crate::widgets::mapping_ui::Scope;
+use crate::widgets::{mapping_led, setup_ui};
 
 /// One mapping of the project and where it lives.
 #[derive(Clone)]
@@ -202,18 +203,12 @@ impl MappingsWindow {
                 body.rows(22.0, shown.len(), |mut row| {
                     let r = &rows[shown[row.index()]];
                     // One lock for everything the row needs from the node.
-                    let (live, offered) = {
-                        let s = r.shared.lock();
-                        (s.mapping_live.iter().find(|l| l.id == r.mapping.id).copied(), targets_of(&s))
-                    };
+                    let offered = targets_of(&r.shared.lock());
                     let kind = offered.iter().find(|t| t.target == r.mapping.target).map(|t| t.kind);
                     let source = source_label(&r.mapping.source, names);
                     row.col(|ui| {
-                        let (color, hover) = match live {
-                            Some(l) if l.source_exists => (theme::SEM_SUCCESS, format!("{:.2}", l.value.unwrap_or(0.0))),
-                            _ => (theme::TEXT_DIM, "The source is not there".to_string()),
-                        };
-                        ui.colored_label(color, icon::CIRCLE).on_hover_text(hover);
+                        let spot = mapping_led::Spot { node: &r.shared, title: &r.node_title, scope: Scope::One(r.mapping.id), salt: "window" };
+                        mapping_led::inline(ui, &spot);
                     });
                     row.col(|ui| {
                         let text = RichText::new(&source.text).color(if source.missing { theme::SEM_WARNING } else { theme::TEXT });

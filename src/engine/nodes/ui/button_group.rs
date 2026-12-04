@@ -168,7 +168,7 @@ impl ProcessNode for ButtonGroupProcessNode {
     }
 
     fn hand_controls(&self) -> Vec<HandControl> {
-        (1..=self.cell_count()).map(|n| HandControl::press(format!("button {n}"))).collect()
+        (1..=self.cell_count()).map(|n| HandControl::press(format!("button {n}")).in_cell()).collect()
     }
 
     /// A click on cell `index` on the way down, if the mouse could click it:

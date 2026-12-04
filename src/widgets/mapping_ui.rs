@@ -1,7 +1,7 @@
 //! The parts of "Learn mapping" that many places on screen share: the request
 //! a menu leaves for the app, what is being learned (for the pulsing frame),
-//! the entries every context menu offers, the tag on a mapped control and the
-//! setup names the labels are made from.
+//! the entries every context menu and every LED popover offers, and the setup
+//! names the labels are made from. The LED itself is `mapping_led`.
 //!
 //! The graph, the Desk and the inspector cannot reach the app, so they talk to
 //! it through egui's memory, the way `help::request` does: a menu entry
@@ -10,12 +10,13 @@
 
 use std::sync::Arc;
 
-use egui::{Context, Id, Painter, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Context, Id, Painter, Rect, Stroke, StrokeKind, Ui};
 use egui_phosphor::regular as icon;
 
 use crate::engine::mappings::labels::{SetupNames, source_label, targets_of};
+use crate::engine::mappings::model::TargetInfo;
 use crate::engine::mappings::sources::SourceHub;
-use crate::engine::mappings::{Mapping, Source, Target};
+use crate::engine::mappings::{HandControl, Mapping, Target};
 use crate::engine::types::SharedState;
 use crate::theme;
 use crate::widgets::setup_ui;
@@ -65,6 +66,8 @@ pub fn take_learn_request(ctx: &Context) -> Option<LearnRequest> {
 pub struct Learning {
     pub node: SharedState,
     pub target: Target,
+    /// The mapping whose source is being replaced, when it is a re-learn.
+    pub replace: Option<u32>,
 }
 
 impl Learning {
@@ -135,24 +138,68 @@ pub enum LearnEntries {
     Choose { hands: Vec<Target>, settings: Vec<Target> },
 }
 
-/// What a menu is about: the whole node, or one setting of it (its row in the
-/// inspector, a setting pinned on the Desk).
-#[derive(Debug, Clone, Copy)]
+/// What a menu or an LED is about: the whole node, what its corner stands for,
+/// one setting (its row in the inspector, a setting pinned on the Desk), one
+/// hand control (a cell of a group) or one mapping (a row of a list).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scope<'a> {
+    /// Everything the node offers: the context menus.
     Node,
+    /// Its settings and the hand controls whose cell has no LED of its own.
+    Corner,
     Setting(&'a str),
+    Hand(&'a str),
+    One(u32),
+}
+
+/// A hand control that is drawn as a cell with an LED of its own.
+fn is_cell(target: &Target, hands: &[HandControl]) -> bool {
+    matches!(target, Target::Hand { name } if hands.iter().any(|h| h.cell && h.name == *name))
+}
+
+impl Scope<'_> {
+    /// Whether a target belongs to what the scope is about (`One` goes by the
+    /// mapping's id instead, see `covers`).
+    pub fn covers_target(&self, target: &Target, hands: &[HandControl]) -> bool {
+        match self {
+            Scope::Node => true,
+            Scope::Corner => !is_cell(target, hands),
+            Scope::Setting(name) => matches!(target, Target::Setting { name: n } if n == name),
+            Scope::Hand(name) => matches!(target, Target::Hand { name: n } if n == name),
+            Scope::One(_) => false,
+        }
+    }
+
+    pub fn covers(&self, m: &Mapping, hands: &[HandControl]) -> bool {
+        match self {
+            Scope::One(id) => m.id == *id,
+            _ => self.covers_target(&m.target, hands),
+        }
+    }
+}
+
+/// What a node offers that a scope is about.
+pub fn offered_for(shared: &crate::engine::types::NodeSharedState, scope: Scope) -> Vec<TargetInfo> {
+    let mut offered = targets_of(shared);
+    offered.retain(|t| !matches!(scope, Scope::Corner) || !is_cell(&t.target, &shared.hand_controls));
+    offered
 }
 
 /// Which entries a node gets. A node with exactly one control (a Fader, a
-/// Button) has an obvious target; a setting's own menu has only that setting.
-/// The cells of a group are not told apart (the widget does not say which one
-/// was under the pointer), so a group offers its controls to choose from.
-pub fn plan(offered: &[crate::engine::mappings::model::TargetInfo], scope: Scope) -> LearnEntries {
-    if let Scope::Setting(name) = scope {
-        return match offered.iter().find(|t| matches!(&t.target, Target::Setting { name: n } if n == name)) {
+/// Button) has an obvious target; a setting's or a cell's own menu has only
+/// that. A menu of the whole node cannot tell which cell of a group was under
+/// the pointer, so there a group offers its controls to choose from; a cell's
+/// LED knows which one it is.
+pub fn plan(offered: &[TargetInfo], scope: Scope) -> LearnEntries {
+    if let Scope::Setting(_) | Scope::Hand(_) = scope {
+        return match offered.iter().find(|t| scope.covers_target(&t.target, &[])) {
             Some(t) => LearnEntries::Direct { target: t.target.clone(), others: Vec::new() },
             None => LearnEntries::Nothing,
         };
+    }
+    // A mapping's scope is turned into its target's by `entries` first.
+    if let Scope::One(_) = scope {
+        return LearnEntries::Nothing;
     }
     let (hands, settings): (Vec<Target>, Vec<Target>) =
         offered.iter().map(|t| t.target.clone()).partition(|t| matches!(t, Target::Hand { .. }));
@@ -167,10 +214,10 @@ fn learn_hover(target: &Target) -> String {
     format!("Press a key, move a controller or a DMX channel to drive {}. Esc cancels.", target.name())
 }
 
-/// The mappings of a node as menu rows: the source, optionally the target,
-/// and a small X. Returns true when one was removed.
-fn existing_rows(ui: &mut Ui, node: &SharedState, rows: &[&Mapping], names: &SetupNames, with_target: bool) -> bool {
-    let mut removed = false;
+/// The mappings of a node as menu rows: the source, optionally the target, a
+/// "learn again" and a small X. Returns true when one was acted on.
+fn existing_rows(ui: &mut Ui, node: &SharedState, title: &str, rows: &[&Mapping], names: &SetupNames, with_target: bool) -> bool {
+    let mut done = false;
     for m in rows {
         ui.horizontal(|ui| {
             ui.colored_label(theme::MAPPING, icon::PLUGS_CONNECTED);
@@ -178,32 +225,67 @@ fn existing_rows(ui: &mut Ui, node: &SharedState, rows: &[&Mapping], names: &Set
             let color = if label.missing { theme::SEM_WARNING } else { theme::TEXT };
             let text = if with_target { format!("{}  {}  {}", label.text, icon::ARROW_RIGHT, m.target.name()) } else { label.text };
             ui.colored_label(color, text);
+            if ui.small_button(icon::ARROWS_CLOCKWISE).on_hover_text("Learn another source for this mapping; the range and options stay").clicked() {
+                request_relearn(ui.ctx(), node, title, m.id, m.target.clone());
+                done = true;
+            }
             if setup_ui::delete_button(ui, "Remove this mapping") {
                 node.lock().remove_mapping(m.id);
-                removed = true;
+                done = true;
             }
         });
     }
-    removed
+    done
 }
 
 /// The "Learn mapping" entries for one node, to be put into any menu. A
 /// choice is carried out here (a request for the app, or a removal); the
 /// result is true when the menu should close.
 pub fn learn_entries(ui: &mut Ui, node: &SharedState, title: &str, scope: Scope) -> bool {
-    let (offered, mappings) = {
+    entries(ui, node, title, scope, false)
+}
+
+/// The same entries for an LED's popover, which lists every mapping the LED
+/// stands for (a context menu lists only those of the target it offers).
+pub fn popover_entries(ui: &mut Ui, node: &SharedState, title: &str, scope: Scope) -> bool {
+    entries(ui, node, title, scope, true)
+}
+
+fn entries(ui: &mut Ui, node: &SharedState, title: &str, scope: Scope, all_rows: bool) -> bool {
+    let (offered, mappings, hands) = {
         let shared = node.lock();
-        (targets_of(&shared), shared.mappings.clone())
+        (offered_for(&shared, scope), shared.mappings.clone(), shared.hand_controls.clone())
+    };
+    // A row's own scope is about its mapping, and offers its target again.
+    let only = if let Scope::One(id) = scope { Some(id) } else { None };
+    let own_target = only.and_then(|id| mappings.iter().find(|m| m.id == id)).map(|m| m.target.clone());
+    let scope = match &own_target {
+        Some(Target::Setting { name }) => Scope::Setting(name),
+        Some(Target::Hand { name }) => Scope::Hand(name),
+        None => scope,
+    };
+    let plan = plan(&offered, scope);
+    let rows: Vec<&Mapping> = mappings
+        .iter()
+        .filter(|m| match (only, all_rows, &plan) {
+            (Some(id), _, _) => m.id == id,
+            (None, true, _) => scope.covers(m, &hands),
+            (None, false, LearnEntries::Direct { target, .. }) => m.target == *target,
+            (None, false, LearnEntries::Choose { .. }) => true,
+            (None, false, LearnEntries::Nothing) => false,
+        })
+        .collect();
+    let with_target = match scope {
+        Scope::Setting(_) | Scope::Hand(_) | Scope::One(_) => false,
+        Scope::Node | Scope::Corner => all_rows || !matches!(plan, LearnEntries::Direct { .. }),
     };
     let names = names(ui.ctx());
-    let mut done = false;
+    let mut done = existing_rows(ui, node, title, &rows, &names, with_target);
     let mut chosen: Option<Target> = None;
-    match plan(&offered, scope) {
+    match plan {
         LearnEntries::Nothing => {}
         LearnEntries::Direct { target, others } => {
-            let own: Vec<&Mapping> = mappings.iter().filter(|m| m.target == target).collect();
-            done |= existing_rows(ui, node, &own, &names, false);
-            let caption = if own.is_empty() { "Learn mapping" } else { "Add another mapping" };
+            let caption = if mappings.iter().any(|m| m.target == target) { "Add another mapping" } else { "Learn mapping" };
             if ui.button(caption).on_hover_text(learn_hover(&target)).clicked() {
                 chosen = Some(target);
             }
@@ -212,8 +294,6 @@ pub fn learn_entries(ui: &mut Ui, node: &SharedState, title: &str, scope: Scope)
             }
         }
         LearnEntries::Choose { hands, settings } => {
-            let all: Vec<&Mapping> = mappings.iter().collect();
-            done |= existing_rows(ui, node, &all, &names, true);
             choose_from(ui, "Learn mapping", &hands, &settings, &mappings, &mut chosen);
         }
     }
@@ -270,74 +350,11 @@ pub fn paint_pulse(ctx: &Context, painter: &Painter, rect: Rect, radius: f32, zo
     ctx.request_repaint_after(std::time::Duration::from_millis(16));
 }
 
-/// The glyph of a list of sources: a keyboard when every one is a key.
-fn tag_glyph(mappings: &[Mapping]) -> &'static str {
-    if mappings.iter().all(|m| matches!(m.source, Source::Key { .. })) { icon::KEYBOARD } else { icon::SLIDERS_HORIZONTAL }
-}
-
-/// A round tag in the top right corner of `rect` for a node that has
-/// mappings (only those of `setting` when one is given), with the list of them
-/// on hover. It is painted over the chrome and does not take any room, so it
-/// never changes a node's size. `salt` keeps the hover area of one node
-/// apart where it is drawn in several places.
-pub fn paint_tag(ui: &Ui, painter: &Painter, rect: Rect, node: &SharedState, setting: Option<&str>, zoom: f32, salt: &str) {
-    let mappings: Vec<Mapping> = {
-        let shared = node.lock();
-        if shared.mappings.is_empty() {
-            return;
-        }
-        shared
-            .mappings
-            .iter()
-            .filter(|m| setting.is_none_or(|s| matches!(&m.target, Target::Setting { name } if name == s)))
-            .cloned()
-            .collect()
-    };
-    if mappings.is_empty() {
-        return;
-    }
-    let size = 15.0 * zoom;
-    let tag = Rect::from_min_size(egui::pos2(rect.max.x - size - 3.0 * zoom, rect.min.y + 3.0 * zoom), Vec2::splat(size));
-    painter.circle_filled(tag.center(), size * 0.5, theme::MAPPING);
-    painter.text(
-        tag.center(),
-        egui::Align2::CENTER_CENTER,
-        tag_glyph(&mappings),
-        egui::FontId::proportional(size * 0.7),
-        theme::MAPPING_ON,
-    );
-    let id = Id::new(("mapping_tag", salt, Arc::as_ptr(node) as usize, setting));
-    ui.interact(tag, id, Sense::hover()).on_hover_ui(|ui| {
-        let names = names(ui.ctx());
-        for m in &mappings {
-            let label = source_label(&m.source, &names);
-            ui.horizontal(|ui| {
-                ui.colored_label(if label.missing { theme::SEM_WARNING } else { theme::MAPPING }, icon::PLUGS_CONNECTED);
-                ui.label(format!("{}  {}  {}", label.text, icon::ARROW_RIGHT, m.target.name()));
-            });
-        }
-    });
-}
-
-/// A small lime plug next to a setting that has mappings; hovering names
-/// their sources.
-pub fn setting_marker(ui: &mut Ui, mappings: &[&Mapping]) {
-    if mappings.is_empty() {
-        return;
-    }
-    let names = names(ui.ctx());
-    ui.colored_label(theme::MAPPING, icon::PLUGS_CONNECTED).on_hover_ui(|ui| {
-        for m in mappings {
-            let label = source_label(&m.source, &names);
-            ui.colored_label(if label.missing { theme::SEM_WARNING } else { theme::TEXT }, format!("Driven by {}", label.text));
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::mappings::model::{TargetInfo, TargetKind};
+    use crate::engine::mappings::model::TargetKind;
+    use egui::Vec2;
 
     fn setting(name: &str) -> TargetInfo {
         TargetInfo { target: Target::Setting { name: name.into() }, kind: TargetKind::Float }
@@ -436,7 +453,7 @@ mod tests {
         let node = crate::engine::types::new_shared_state(0, 0);
         let other = crate::engine::types::new_shared_state(0, 0);
         assert!(learning(&ctx).is_none());
-        publish_learning(&ctx, Some(Learning { node: node.clone(), target: Target::Setting { name: "Rate".into() } }));
+        publish_learning(&ctx, Some(Learning { node: node.clone(), target: Target::Setting { name: "Rate".into() }, replace: None }));
         let l = learning(&ctx).expect("published");
         assert!(l.concerns(&node, None) && l.concerns(&node, Some("Rate")));
         assert!(!l.concerns(&node, Some("Other")) && !l.concerns(&other, None));
@@ -447,7 +464,7 @@ mod tests {
     #[test]
     fn a_hand_control_counts_as_the_whole_node() {
         let node = crate::engine::types::new_shared_state(0, 0);
-        let l = Learning { node: node.clone(), target: Target::Hand { name: "value".into() } };
+        let l = Learning { node: node.clone(), target: Target::Hand { name: "value".into() }, replace: None };
         assert!(l.concerns(&node, None));
         assert!(!l.concerns(&node, Some("value")), "a pinned setting cell is not a control");
     }

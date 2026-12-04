@@ -129,15 +129,23 @@ pub enum HandKind {
 pub struct HandControl {
     pub name: String,
     pub kind: HandKind,
+    /// Drawn as a cell of its own (a group's fader or button), which carries
+    /// its own LED, so the node's corner does not stand for it.
+    pub cell: bool,
 }
 
 impl HandControl {
     pub fn level(name: impl Into<String>) -> Self {
-        Self { name: name.into(), kind: HandKind::Level }
+        Self { name: name.into(), kind: HandKind::Level, cell: false }
     }
 
     pub fn press(name: impl Into<String>) -> Self {
-        Self { name: name.into(), kind: HandKind::Press }
+        Self { name: name.into(), kind: HandKind::Press, cell: false }
+    }
+
+    pub fn in_cell(mut self) -> Self {
+        self.cell = true;
+        self
     }
 }
 

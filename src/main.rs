@@ -184,6 +184,8 @@ struct LightBeatApp {
     sources: engine::mappings::sources::SourceHub,
     /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
     mapping_learn: Option<app::mappings::LearnSession>,
+    /// Map mode: every control without a mapping shows a ring to click. Not saved.
+    map_mode: bool,
     /// What the banner says for a moment after a mapping was made.
     mapping_note: Option<app::mappings::MappingNote>,
     /// View, Mappings: every mapping of the project on one list.
@@ -323,6 +325,7 @@ impl LightBeatApp {
             dmx_inputs,
             sources,
             mapping_learn: None,
+            map_mode: false,
             mapping_note: None,
             mappings_window: widgets::mappings_window::MappingsWindow::new(open_mappings),
             portals: std::sync::Arc::new(parking_lot::Mutex::new(
