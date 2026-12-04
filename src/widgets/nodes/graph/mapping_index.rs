@@ -74,6 +74,16 @@ impl NodeGraph {
         index
     }
 
+    /// The shared state and the name of a node on any level, for a menu that
+    /// is about a node it only knows by id (the Desk's).
+    pub(super) fn node_state_by_id(&self, id: NodeId) -> Option<(crate::engine::types::SharedState, String)> {
+        self.levels
+            .iter()
+            .flat_map(|l| l.nodes.iter())
+            .find(|n| n.node_id() == id)
+            .map(|n| (n.shared_state().clone(), n.display_title().to_string()))
+    }
+
     /// Whether `shared` belongs to a node that is still in the project.
     pub fn has_node_state(&self, shared: &crate::engine::types::SharedState) -> bool {
         self.levels.iter().any(|l| l.nodes.iter().any(|n| std::sync::Arc::ptr_eq(n.shared_state(), shared)))

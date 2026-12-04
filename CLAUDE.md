@@ -98,6 +98,8 @@ src/
 │   │                             # view, plus the multi-selection variant.
 │   ├── snapshots.rs              # Snapshot list at the bottom of the inspector.
 │   ├── mappings_section.rs       # The "Mappings" section of a node's inspector.
+│   ├── mapping_ui.rs             # Learn requests, context-menu entries, tag, pulse (3g).
+│   ├── mappings_window.rs        # View, Mappings: all mappings in one table.
 │   ├── fader.rs                  # The shared fader control (drag, Shift = fine,
 │   │                             # double-click = reset).
 │   ├── setup_ui.rs               # Shared building blocks of the Setup pages and
@@ -1072,6 +1074,69 @@ declarations named below.
   its controller as a learned input (`InputControllerManager::add_input`,
   `setup_changed`). DMX: the lowest channel that changed since the start,
   after 250 ms settling.
+
+- **The UI half** (`widgets/mapping_ui.rs`, `widgets/mappings_section.rs`,
+  `widgets/mappings_window.rs`, `widgets/nodes/graph/mapping_index.rs`,
+  `app/mappings.rs`):
+  - *Requests out of the graph*: the canvas, the Desk and the inspector do not
+    know the app, so a menu entry leaves a `LearnRequest` (node state, title,
+    target, optionally the id of a mapping to re-learn) in egui's memory
+    (`mapping_ui::request_learn`, like `help::request`) and
+    `update_mappings` takes it at the start of the next frame. The reverse
+    way: the app publishes `Learning { node, target }` every frame
+    (`publish_learning`) for the drawing code, and the setup names (hub put in
+    memory once by `install_sources`; `mapping_ui::names(ctx)` captures them at
+    most once per pass). A menu uses `mapping_ui::learn_entries(ui, node,
+    title, Scope)`: `plan` decides the entries (a node with exactly one hand
+    control: a direct "Learn mapping"; several, as in the groups, hands first
+    then settings in an inline collapsing list, never a pop-up, because the
+    canvas's own menus close on a click outside them; `Scope::Setting` for a
+    setting's row or a pinned Desk item); existing mappings are listed with a
+    Remove. Places: the node menu of the canvas (one node selected), the Desk
+    item menu (not while locked), a setting's name in the inspector. A front
+    panel cell has no menu of its own and so no entry.
+  - *While learning* (`app/mappings.rs`): a banner (`show_mapping_banner`, an
+    `Area` at the top of the canvas, so the first click on Cancel does not
+    reach the canvas), the node pulses in `theme::MAPPING` (`mapping_ui::
+    paint_pulse`, called through `panel::mapping_overlay` on the canvas, in
+    every `draw_cell` and in a Desk setting cell), Esc or Cancel stops, a new
+    request replaces the session, and a session whose node has left the graph
+    (open, new, undo) is dropped. While it waits every plain key event is
+    taken out of the frame's input (so no shortcut also fires); Ctrl, Alt and
+    Command combinations stay shortcuts and are named in the banner as
+    rejected, F1 and Tab likewise. On success the banner shows "Mapped ..."
+    for 2.5 s, says what else the source drives and, for a key that is one of
+    the app's plain shortcuts (`shortcuts::plain_shortcut`), which one it took
+    over; the node is selected when it is on the open level.
+  - *Mapped keys beat shortcuts*: `NodeGraph::mapping_index()` keeps every
+    mapping of every level (`MappingRow`) and the set of keys that are
+    sources, cached against a fingerprint (`engine::mappings::revision()`,
+    bumped by `push_mappings` and by project load, plus node ids and titles of
+    all levels, which is a walk without locks). `update_mappings` removes the
+    key events whose (key, Shift) is in the set from egui's input before
+    anything reads it (`hold_back_keys`), so the shortcuts in `frame.rs`, the
+    graph and egui's own widgets need no check of their own. A new plain-key
+    shortcut should be added to `PLAIN_KEYS` in `app/shortcuts.rs` so the
+    learn can name it. Nothing is held back while a text field has the
+    keyboard (the mappings do not see keys then either).
+  - *Window* (View, Mappings; `AppConfig::show_mappings`): one `TableBuilder`
+    in a plain `egui::Window`, no panels inside it. Rows come from
+    `mapping_index` (built only while it is open), filter words must all match
+    source, node, type, target or place, sort by source or node, Go is
+    `go_to_node` (records history and switches to the Patch), Remove is
+    `remove_mapping`.
+  - *Section*: "Mappings (n)" in a collapsing header (open when the node has
+    some), range in the setting's own units (`mappings_section::Units`), Invert
+    swaps the ends, re-learn keeps options; a setting row has a lime marker
+    when it has a mapping (`setting_marker`).
+  - *Tag*: a lime dot with a keyboard or sliders glyph in the corner of a node
+    that has mappings, hover lists them (`paint_tag`, View, Show mapping tags,
+    `AppConfig::show_mapping_tags`). It is painted over the chrome after the
+    content, never inside `show_content`, so it cannot change a node's size.
+  - *Disabled subgraphs*: an `InnerGraph` that was not ticked for more than
+    one root tick starts its mappings over (`NodeMappings::forget`, using
+    `sources::tick_number`), so a key tapped while it was disabled does not
+    fire when it is enabled again.
 
 ---
 

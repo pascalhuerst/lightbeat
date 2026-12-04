@@ -370,6 +370,14 @@ impl NodeGraph {
         let mut show_in_patch = false;
         let mut remove = false;
         let mut fit = false;
+        let mut learn_chosen = false;
+        // Learn mapping: for the whole node, or for the one setting a pinned
+        // item shows. A snapshot row is not something to map.
+        let learnable = match &kind {
+            DeskKind::Node => self.node_state_by_id(id).map(|(s, t)| (s, t, crate::widgets::mapping_ui::Scope::Node)),
+            DeskKind::Param(name) => self.node_state_by_id(id).map(|(s, t)| (s, t, crate::widgets::mapping_ui::Scope::Setting(name.as_str()))),
+            DeskKind::Snapshots => None,
+        };
         let area = egui::Area::new(egui::Id::new("desk_item_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
@@ -379,6 +387,9 @@ impl NodeGraph {
                     if ui.button("Show in patch").on_hover_text("Open the level the node is on and select it").clicked() {
                         show_in_patch = true;
                     }
+                    if let Some((shared, title, scope)) = &learnable {
+                        learn_chosen |= crate::widgets::mapping_ui::learn_entries(ui, shared, title, *scope);
+                    }
                     if ui.button("Fit to content").on_hover_text("Set the item back to the size of what it shows").clicked() {
                         fit = true;
                     }
@@ -387,7 +398,9 @@ impl NodeGraph {
                     }
                 });
             });
-        if show_in_patch {
+        if learn_chosen {
+            self.desk_ui.menu = None;
+        } else if show_in_patch {
             self.desk_ui.menu = None;
             if self.go_to_node(id) {
                 outcome.to_patch = true;

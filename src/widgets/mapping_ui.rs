@@ -398,6 +398,38 @@ mod tests {
         assert!(take_learn_request(&ctx).is_none());
     }
 
+    /// Click at `at` over three frames of a panel that holds the menu entries
+    /// of `node`, and say whether the menu asked to close.
+    fn click_entries(ctx: &Context, node: &SharedState, at: egui::Pos2) -> bool {
+        let mut closed = false;
+        let events = [
+            vec![egui::Event::PointerMoved(at)],
+            vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
+            vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+            vec![],
+        ];
+        for events in events {
+            let raw = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 300.0))), ..Default::default() };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    closed |= learn_entries(ui, node, "Fader 1", Scope::Node);
+                });
+            });
+        }
+        closed
+    }
+
+    #[test]
+    fn clicking_learn_mapping_in_a_menu_leaves_a_request_for_the_app() {
+        let ctx = Context::default();
+        let node = crate::engine::types::new_shared_state(0, 0);
+        node.lock().hand_controls = vec![crate::engine::mappings::HandControl::level("value")];
+        assert!(click_entries(&ctx, &node, egui::pos2(30.0, 20.0)), "the menu closes");
+        let request = take_learn_request(&ctx).expect("the entry asked the app to learn");
+        assert!(Arc::ptr_eq(&request.node, &node));
+        assert_eq!((request.title.as_str(), request.target.name()), ("Fader 1", "value"));
+    }
+
     #[test]
     fn what_is_learned_reaches_the_drawing_code_and_matches_by_node_and_setting() {
         let ctx = Context::default();

@@ -278,7 +278,7 @@ mod tests {
     fn rows() -> Vec<MappingRow> {
         vec![
             row("Master", "Root", key("Q"), "value"),
-            row("Strobe", "Root / Shelf", key("A"), "Rate"),
+            row("Strobe", "Root / Shelf", key("Z"), "Rate"),
             row("Spare", "Root / Shelf", key("Q"), "Rate"),
         ]
     }
@@ -288,7 +288,7 @@ mod tests {
         let r = rows();
         let order = visible_rows(&r, &SetupNames::default(), "", Sort::Source);
         let sources: Vec<String> = order.iter().map(|&i| source_label(&r[i].mapping.source, &SetupNames::default()).text).collect();
-        assert_eq!(sources, ["Key A", "Key Q", "Key Q"]);
+        assert_eq!(sources, ["Key Q", "Key Q", "Key Z"]);
     }
 
     #[test]
@@ -303,9 +303,9 @@ mod tests {
         let r = rows();
         let n = SetupNames::default();
         let find = |f: &str| visible_rows(&r, &n, f, Sort::Source).into_iter().map(|i| r[i].node_title.clone()).collect::<Vec<_>>();
-        assert_eq!(find("key a"), ["Strobe"]);
+        assert_eq!(find("key z"), ["Strobe"]);
         assert_eq!(find("master"), ["Master"]);
-        assert_eq!(find("rate"), ["Strobe", "Spare"]);
+        assert_eq!(find("rate"), ["Spare", "Strobe"], "same target text, sorted by source: Q before Z");
         assert_eq!(find("shelf q"), ["Spare"]);
         assert!(find("nothing like it").is_empty());
         assert_eq!(find("  ").len(), 3);

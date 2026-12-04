@@ -38,6 +38,33 @@ pub(crate) struct LearnSession {
     rejected: Option<String>,
 }
 
+/// A session for a request, looking at the controllers and the DMX inputs as
+/// they are now.
+fn begin_session(request: LearnRequest, controllers: &crate::input_controller::SharedControllers, dmx: &crate::dmx_input::DmxInputHub) -> LearnSession {
+    LearnSession {
+        learn: Learn::start(controllers, dmx),
+        node: request.node,
+        title: request.title,
+        target: request.target,
+        replace: request.replace,
+        rejected: None,
+    }
+}
+
+/// Put what was learned into the node: a new mapping, or the new source of
+/// the one that is being learned again (its options stay). `None` when the
+/// node no longer offers the target.
+fn apply_learned(session: &LearnSession, source: &Source) -> Option<u32> {
+    let mut shared = session.node.lock();
+    match session.replace.filter(|r| shared.mappings.iter().any(|m| m.id == *r)) {
+        Some(id) => {
+            shared.edit_mapping(id, |m| m.source = source.clone());
+            Some(id)
+        }
+        None => shared.add_mapping(source.clone(), session.target.clone()),
+    }
+}
+
 /// What the banner says after a mapping was made, until `until` (egui time).
 pub(crate) struct MappingNote {
     text: String,
@@ -190,16 +217,7 @@ impl LightBeatApp {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
         let Some(found) = session.learn.poll(&presses, &mut self.input_controllers, &self.dmx_inputs) else { return };
         let session = self.mapping_learn.take().expect("polled just now");
-        let id = {
-            let mut shared = session.node.lock();
-            match session.replace.filter(|r| shared.mappings.iter().any(|m| m.id == *r)) {
-                Some(id) => {
-                    shared.edit_mapping(id, |m| m.source = found.source.clone());
-                    Some(id)
-                }
-                None => shared.add_mapping(found.source.clone(), session.target.clone()),
-            }
-        };
+        let id = apply_learned(&session, &found.source);
         if found.setup_changed {
             // The setup is saved when the undo snapshot step notices a change,
             // which it only looks for shortly after input from the user.
@@ -238,16 +256,8 @@ impl LightBeatApp {
     /// Wait for a key, a controller or a DMX channel, and map it to the
     /// request's target. Replaces a learn that was already waiting.
     pub(crate) fn start_learn(&mut self, request: LearnRequest) {
-        let learn = Learn::start(&self.input_controllers.shared, &self.dmx_inputs);
         self.mapping_note = None;
-        self.mapping_learn = Some(LearnSession {
-            learn,
-            node: request.node,
-            title: request.title,
-            target: request.target,
-            replace: request.replace,
-            rejected: None,
-        });
+        self.mapping_learn = Some(begin_session(request, &self.input_controllers.shared, &self.dmx_inputs));
     }
 
     pub(crate) fn cancel_learn(&mut self) {
@@ -374,6 +384,50 @@ mod tests {
             down = ctx.input(|i| i.key_down(Key::Space));
         });
         assert!(!down);
+    }
+
+    fn fader_state() -> SharedState {
+        let node = crate::engine::types::new_shared_state(1, 1);
+        node.lock().hand_controls = vec![crate::engine::mappings::HandControl::level("value")];
+        node
+    }
+
+    fn session_for(node: &SharedState, replace: Option<u32>) -> LearnSession {
+        let ctx = egui::Context::default();
+        let mut request = LearnRequest { node: node.clone(), title: "Fader 1".into(), target: Target::Hand { name: "value".into() }, replace };
+        // The way a menu leaves it and the app picks it up.
+        mapping_ui::request_learn(&ctx, &request.node, &request.title, request.target.clone());
+        let taken = mapping_ui::take_learn_request(&ctx).expect("left by the menu");
+        request.replace = replace;
+        assert!(std::sync::Arc::ptr_eq(&taken.node, &request.node) && taken.target == request.target);
+        begin_session(request, &Default::default(), &crate::dmx_input::DmxInputHub::idle())
+    }
+
+    #[test]
+    fn a_request_from_a_menu_becomes_a_session_for_that_node_and_target() {
+        let node = fader_state();
+        let session = session_for(&node, None);
+        assert!(std::sync::Arc::ptr_eq(&session.node, &node));
+        assert_eq!((session.title.as_str(), session.target.name()), ("Fader 1", "value"));
+    }
+
+    #[test]
+    fn what_is_learned_is_added_or_replaces_the_source_and_keeps_the_options() {
+        let node = fader_state();
+        let q = Source::Key { key: "Q".into(), shift: false };
+        let w = Source::Key { key: "W".into(), shift: false };
+        let id = apply_learned(&session_for(&node, None), &q).expect("offered");
+        node.lock().edit_mapping(id, |m| {
+            m.min = 0.25;
+            m.max = 0.75;
+        });
+        assert_eq!(apply_learned(&session_for(&node, Some(id)), &w), Some(id));
+        let list = node.lock().mappings.clone();
+        assert_eq!(list.len(), 1, "replaced, not added");
+        assert_eq!((list[0].source.clone(), list[0].min, list[0].max), (w.clone(), 0.25, 0.75));
+        // The mapping it was to replace is gone: it becomes a new one.
+        assert_ne!(apply_learned(&session_for(&node, Some(99)), &q), Some(99));
+        assert_eq!(node.lock().mappings.len(), 2);
     }
 
     #[test]

@@ -6,6 +6,9 @@ use crate::engine::types::{ParamDef, ParamValue, PortDef, PortType, PromotedKind
 use crate::engine::nodes::meta::subgraph::{BRIDGE_IN_NODE_ID, BRIDGE_OUT_NODE_ID};
 use crate::theme;
 use super::setup_ui;
+use super::mapping_ui;
+use crate::engine::mappings::labels::targets_of;
+use crate::engine::mappings::{Mapping, Target};
 
 /// Read params from a node's shared state.
 fn read_params(node: &dyn NodeWidget) -> Vec<ParamDef> {
@@ -57,13 +60,14 @@ fn set_all(nodes: &[&dyn NodeWidget], name: &str, value: ParamValue) {
 }
 
 /// A setting's name that resets the setting when double-clicked. Takes the
-/// place of `ui.label`. Returns true on the double-click.
-fn param_label(ui: &mut Ui, text: &str, can_reset: bool) -> bool {
+/// place of `ui.label`. Returns true on the double-click, and the label for
+/// the context menu to hang on.
+fn param_label(ui: &mut Ui, text: &str, can_reset: bool) -> (bool, egui::Response) {
     let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
     if can_reset {
         response.clone().on_hover_text("Double-click to reset");
     }
-    can_reset && response.double_clicked()
+    (can_reset && response.double_clicked(), response)
 }
 
 /// Push a param change into a node's shared state for the engine to pick up.
@@ -144,6 +148,9 @@ struct PromoteCtx {
     non_promotable: &'static [&'static str],
     connected: Vec<bool>,
     native_inputs: usize,
+    /// What drives settings of the node, and which settings can be mapped.
+    mappings: Vec<Mapping>,
+    mappable: Vec<String>,
 }
 
 impl PromoteCtx {
@@ -157,6 +164,14 @@ impl PromoteCtx {
             non_promotable: shared.non_promotable,
             connected: shared.inputs_connected.clone(),
             native_inputs,
+            mappings: shared.mappings.clone(),
+            mappable: targets_of(&shared)
+                .into_iter()
+                .filter_map(|t| match t.target {
+                    Target::Setting { name } => Some(name),
+                    Target::Hand { .. } => None,
+                })
+                .collect(),
         }
     }
 
@@ -307,11 +322,13 @@ fn param_row(
 ) {
     let name = param.name();
     let can_reset = can_reset(nodes, name);
+    let mut menu_on: Option<egui::Response> = None;
     ui.horizontal(|ui| {
         ui.add_enabled_ui(!locked, |ui| match param {
             ParamDef::Float { value, min, max, step, unit, .. } => {
                 let mut v = *value;
-                let mut reset = param_label(ui, label, can_reset);
+                let (mut reset, label_response) = param_label(ui, label, can_reset);
+                menu_on = Some(label_response);
                 let mut slider = egui::Slider::new(&mut v, *min..=*max).step_by(*step as f64).suffix(*unit);
                 if slider_is_log(*min, *max, *step, unit) {
                     // With a range from 0, the first step is where the
@@ -329,7 +346,8 @@ fn param_row(
             }
             ParamDef::Int { value, min, max, .. } => {
                 let mut v = *value;
-                let mut reset = param_label(ui, label, can_reset);
+                let (mut reset, label_response) = param_label(ui, label, can_reset);
+                menu_on = Some(label_response);
                 let response = ui.add(egui::Slider::new(&mut v, *min..=*max));
                 if response.changed() {
                     set_all(nodes, name, ParamValue::Int(v));
@@ -342,6 +360,7 @@ fn param_row(
             ParamDef::Bool { value, .. } => {
                 let mut v = *value;
                 let response = ui.checkbox(&mut v, label);
+                menu_on = Some(response.clone());
                 if response.changed() {
                     set_all(nodes, name, ParamValue::Bool(v));
                     // The checkbox that adds or removes the node's own input
@@ -361,7 +380,9 @@ fn param_row(
             }
             ParamDef::Choice { value, options, .. } => {
                 let mut v = *value;
-                if param_label(ui, label, can_reset) {
+                let (reset, label_response) = param_label(ui, label, can_reset);
+                menu_on = Some(label_response);
+                if reset {
                     reset_all(nodes, name);
                 }
                 egui::ComboBox::from_id_salt(("param", name))
@@ -386,7 +407,22 @@ fn param_row(
         if let Some(pins) = pins {
             pin_toggles(ui, nodes[0], pins, name);
         }
+        // Mapping is for one node's setting: the multi-selection has no `promo`.
+        if let Some(promo) = promo {
+            let mine: Vec<&Mapping> = promo.mappings.iter().filter(|m| matches!(&m.target, Target::Setting { name: n } if n == name)).collect();
+            mapping_ui::setting_marker(ui, &mine);
+        }
     });
+    if let (Some(promo), Some(response)) = (promo, menu_on)
+        && promo.mappable.iter().any(|n| n == name)
+    {
+        response.context_menu(|ui| {
+            let title = nodes[0].display_title().to_string();
+            if mapping_ui::learn_entries(ui, nodes[0].shared_state(), &title, mapping_ui::Scope::Setting(name)) {
+                ui.close_menu();
+            }
+        });
+    }
 }
 
 /// Draw the inspector panel for a single selected node.
