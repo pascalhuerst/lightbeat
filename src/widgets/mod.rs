@@ -10,6 +10,7 @@ pub mod fixture_list;
 pub mod gradient_editor;
 pub mod gradient_preset_list;
 pub mod group_list;
+pub mod group_space;
 pub mod input_controller_list;
 pub mod inspector;
 pub mod interface_list;

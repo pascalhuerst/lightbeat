@@ -11,10 +11,9 @@
 use egui::{self, Color32, Sense, Ui, Vec2};
 
 use crate::color::BlendMode;
-use crate::engine::effects::TargetSpec;
+use crate::engine::effects::Geometry;
 use crate::engine::effects::stack::{LayerConfig, PreviewStrip, StackConfig, StackDisplay, StackMode};
 use crate::engine::types::*;
-use crate::objects::channel::ChannelKind;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
@@ -132,40 +131,7 @@ impl EffectStackWidget {
             let Some(group) = ctx.groups.iter().find(|g| g.id == *gid) else { continue };
             names.push(group.name.clone());
 
-            for layout in &group.strip_layout {
-                let is_strip = ctx
-                    .objects
-                    .iter()
-                    .find(|o| o.id == layout.object_id)
-                    .is_some_and(|o| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::LedStrip { .. })));
-                if is_strip {
-                    targets.push(TargetSpec::Strip {
-                        object_id: layout.object_id,
-                        logical_start: layout.logical_start,
-                        logical_end: layout.logical_end,
-                        y: layout.y,
-                    });
-                }
-            }
-
-            let fixtures: Vec<u32> = group
-                .object_ids
-                .iter()
-                .filter_map(|oid| ctx.objects.iter().find(|o| o.id == *oid))
-                .filter(|o| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::Color { .. })))
-                .filter(|o| !o.channels.iter().any(|c| matches!(c.kind, ChannelKind::LedStrip { .. })))
-                .map(|o| o.id)
-                .collect();
-            let n = fixtures.len();
-            for (i, object_id) in fixtures.into_iter().enumerate() {
-                match group.fixture_layout.iter().find(|f| f.object_id == object_id) {
-                    Some(f) => targets.push(TargetSpec::Fixture { object_id, position: f.x, y: Some(f.y) }),
-                    None => {
-                        let position = if n <= 1 { 0.5 } else { i as f32 / (n - 1) as f32 };
-                        targets.push(TargetSpec::Fixture { object_id, position, y: None });
-                    }
-                }
-            }
+            targets.extend(Geometry::target_specs(group, &ctx.objects));
         }
         drop(ctx);
         let changed = targets != self.config.targets || names != self.config.group_names;

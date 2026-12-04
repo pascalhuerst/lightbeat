@@ -283,7 +283,7 @@ impl LightBeatApp {
                     self.object_manager.show(ui, &mut self.fixture_manager, &mut self.group_manager, &interface_names);
                 }
                 SetupTab::Groups => {
-                    self.group_manager.show(ui, &self.object_manager.objects);
+                    self.group_manager.show(ui, &self.object_manager.objects, &self.fixture_manager.fixtures);
                 }
                 SetupTab::ColorPalettes => {
                     let refs: Vec<u32> = self.color_palette_group_manager.groups.iter().flat_map(|g| g.palette_ids.iter().copied()).collect();
