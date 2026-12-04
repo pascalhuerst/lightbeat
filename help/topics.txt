@@ -150,7 +150,7 @@ LightBeat turns music and tempo into light. You build a patch of nodes on a canv
 - Drag from a port to another port to draw a wire. An output goes to an input of the same type. The colors of the ports tell you the type.
 
 ## From a clock to light
-- Open View, Setup. Add an interface for your lights in Interfaces. Then, in Objects, use Add fixtures: pick a type (your templates or a built-in one like RGB or LED strip), a count, the output and the address, and a group to put them in. The start channel is proposed for you.
+- Open View, Setup. The Start page lists the steps and takes you to each one. Add a DMX output for your lights in DMX outputs. Then, in Fixtures, use Add fixtures: pick a type (your own fixture types or a built-in one like RGB or LED strip), a count, the output and the address, and a group to put them in. The start channel is proposed for you.
 - On the canvas add an Effect Stack and pick your group in its inspector.
 - Add an effect, for example Wave Loop, and pick the stack in the effect's inspector. It needs no wire.
 - Add a Link Clock or an Internal Clock and wire its phase output to the effect's phase input. The light now moves with the tempo.
@@ -400,10 +400,10 @@ A bus passes through a portal unchanged. Its width is taken from the wire into t
 - Portal Receive
 
 # Topic: groups-and-space | Groups and space
-A group is a set of objects, the strips and the fixtures, that effects treat as one picture. Every effect draws on the group's axis from 0 to 1. This is how one Wave Loop can run across six LED strips as if they were one long strip.
+A group is a set of fixtures, LED strips and lamps alike, that effects treat as one picture. Every effect draws on the group's axis from 0 to 1. This is how one Wave Loop can run across six LED strips as if they were one long strip.
 
 ## Making a group
-In Setup, Groups, add a group and press Add members. Filter the list, tick the objects you want, or pick Select all shown, and press Add. The header of a group says what is inside, for example 6 strips, 948 LEDs. For fixtures that are not strips and have not been placed by hand, the order in the member list decides where each one sits on the axis, spread evenly from first to last. Use the arrows to reorder them. The member list starts closed when a group has many members.
+In Setup, Groups, add a group and press Add members. Filter the list, tick the fixtures you want, or pick Select all shown, and press Add. The header of a group says what is inside, for example 6 strips, 948 LEDs. For fixtures that are not strips and have not been placed by hand, the order in the member list decides where each one sits on the axis, spread evenly from first to last. Use the arrows to reorder them. The member list starts closed when a group has many members.
 
 ## Strips on the axis
 A strip has a start and an end on the 0 to 1 axis. The first LED goes to the start and the last to the end. If the end is lower than the start, the strip is reversed. That is how strips that have their first LED in the middle of a shelf, going outward on both sides, line up into one picture. A strip you have not placed yet spans the whole axis.
@@ -438,8 +438,8 @@ A group that is not picked by any root stack stays dark. A fixture or strip that
 A palette is a set of four colors. A gradient is a row of up to eight colors with positions between them. Palettes are for choosing the colors of a look, gradients are what effects paint with. Both travel on one wire.
 
 ## Where they come from
-- Color palettes, in Setup, are sets of four colors, grouped into Palette groups. Palette Select picks one palette of a group by index and outputs it.
-- Gradient presets, in Setup, are saved gradients. Gradient Source can load one and outputs it. A preset is copied into the node, not linked.
+- Palettes, in Setup, Palettes, are sets of four colors, grouped into palette groups on the same page. Palette Select picks one palette of a group by index and outputs it.
+- Gradients, in Setup, Gradients, are saved gradient presets. Gradient Source can load one and outputs it. A preset is copied into the node, not linked.
 - Palette to Gradient makes a gradient from a palette.
 - A plain Color can go into a gradient input too. It is read as a gradient of one color.
 
@@ -468,16 +468,36 @@ A gradient with one stop is a solid color. If a wave does not show the colors yo
 # Topic: setup | The Setup window
 Setup is where you describe your hardware: what lights you have, where they are in DMX, how to reach them, and which controllers and audio you use. Open it with View, Setup. It is separate from the project, so one setup serves many shows.
 
-## The tabs, in the order you need them
-- Interfaces: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
-- Fixture templates: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
-- Objects: the fixtures themselves, each made from a template with a DMX address and an interface. Add fixtures makes a run of them at once, from a template or a built-in type, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose interface is missing is marked, because it sends nothing. A Ch cell in red means the object overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per object: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Hold the light bulb button of a row, or Identify for the selection, to light those fixtures at full white while you hold it.
-- Groups: the objects that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis.
-- Color palettes, Palette groups, Gradient presets: colors you reuse.
-- Audio inputs, Input controllers, DMX inputs: the inputs that nodes read.
+## Three areas and a start
+The list on the left holds the pages of the window, grouped under three captions. Each page starts with its name and one sentence that says what it is for. The Setup keeps the page you used last, and opens on Start while nothing is set up yet.
+- Start: a checklist with five steps from an empty setup to light. Each step has a button that takes you there.
+- Devices: DMX outputs, Audio inputs, Controllers and DMX inputs, the things that connect LightBeat to the outside.
+- Rig: Fixture types, Fixtures and Groups, the lights you have and how they are arranged.
+- Library: Palettes and Gradients, colors you reuse.
+
+## The Start checklist
+- Add a DMX output: done when an enabled output exists.
+- Add your fixtures: done when a fixture is sent to an output that exists. If fixtures exist but none has an output, the row says so.
+- Put them in a group: done when a group has a member.
+- Add an Effect Stack and pick the group: done when the project has an Effect Stack that is sent nowhere (a root) and has a group picked. The button adds one in the middle of the canvas.
+- Send an effect to it: done when an effect points at a stack. A Fill with a gradient lights the whole group. The button adds a Fill.
+When all five are done the page says that light is set up. The list stays, so you can use it as a map.
+
+## Devices
+- DMX outputs: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
+- Audio inputs, Controllers, DMX inputs: the inputs that nodes read.
+
+## Rig
+- Fixture types: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
+- Fixtures: the lights themselves, each of a fixture type with a DMX address and an output. Add fixtures makes a run of them at once, from a fixture type or a built-in one, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose output is missing is marked, because it sends nothing. A Ch cell in red means the fixture overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per fixture: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Hold the light bulb button of a row, or Identify for the selection, to light those fixtures at full white while you hold it.
+- Groups: the fixtures that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis. Each group and each selected member has its own Identify button.
+
+## Library
+- Palettes: sets of four colors. Under them, on the same page, the palette groups that Palette Select picks from.
+- Gradients: saved gradient presets.
 
 ## Seeing that a device works
-Every device row shows that it is alive, as in a DAW. An interface says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, an input controller a light that blinks on every message from the device, and a DMX input a light and the packets per second of each universe. They only move while their tab is open.
+Every device row shows that it is alive, as in a DAW. A DMX output says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, a controller a light that blinks on every message from the device, and a DMX input a light and the packets per second of each universe. They only move while their page is open.
 
 ## Setup and project
 The setup is saved in setup.json and it is not part of the project. It is written a couple of seconds after a change and when you quit. Nodes in a project refer to setup things by number or name, so a project needs a setup that has them. File, Export setup writes the setup to a file you can carry, and Import setup replaces the setup with one from a file.
@@ -486,7 +506,7 @@ The setup is saved in setup.json and it is not part of the project. It is writte
 Import checks what the file asks for against this machine: audio devices, MIDI ports and network addresses. What does not match is listed in a window. Audio inputs that are missing fall back to the system default input. Edit, Undo brings the old setup back.
 
 ## What commonly goes wrong
-The delete button of a template, an interface or an object tells you how many things use it. A project made with another setup shows missing hardware as Waiting until you add it.
+The delete button of a fixture type, a DMX output or a fixture tells you how many things use it. A project made with another setup shows missing hardware as Waiting until you add it.
 
 ## See
 - getting-started
@@ -500,7 +520,7 @@ The delete button of a template, an interface or an object tells you how many th
 LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks, and writes DMX and MIDI. The nodes that talk to a device are in the Input and Output categories. The devices themselves are set up in Setup.
 
 ## The kinds of input
-- Input Controller nodes read a virtual controller from Setup, Input controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
+- Input Controller nodes read a virtual controller from Setup, Controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
 - MIDI Input and MIDI Output are self-contained. The device and the list of controls belong to the node and are saved in the project. Press Learn and move a control to add it.
 - Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key.
 - DMX Input receives Art-Net from another lighting desk. List the universes in Setup, DMX inputs, then build the outputs of the node: values, colors, positions, gates, triggers and selectors.
@@ -529,27 +549,27 @@ Hardware that is not found shows as Waiting, with an empty meter or a dark light
 - Push 1
 
 # Topic: dmx-output | DMX output
-LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the objects of its group, each object turns them into the channels of its template, and its interface sends the universe.
+LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the fixtures of its group, each fixture turns them into the channels of its fixture type, and its DMX output sends the universe.
 
-## Interfaces
-In Setup, Interfaces, add an Art-Net or an sACN interface and set its address and universes. Each interface can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add interface, which makes an Art-Net interface that sends straight to that node. The list is only searched while the tab is open.
+## DMX outputs
+In Setup, DMX outputs, add an Art-Net or an sACN output and set its address and universes. Each output can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add output, which makes an Art-Net output that sends straight to that node. The list is only searched while the page is open.
 
-Each interface also says what it does. Sending shows the frames per second and the number of universes that go out. Idle means nothing is sent: no object uses the interface and no test universe of the DMX monitor is on it, or Bypass is on. Error shows why the last send failed, for example an address that cannot be reached; it goes when a send works again.
+Each output also says what it does. Sending shows the frames per second and the number of universes that go out. Idle means nothing is sent: no fixture uses the output and no test universe of the DMX monitor is on it, or Bypass is on. Error shows why the last send failed, for example an address that cannot be reached; it goes when a send works again.
 
 ## Universes and addresses
-An object has a DMX address: a start channel, a universe and an interface. Its footprint is the number of channels it uses. A universe holds 512 channels. An object never spans two universes: Add fixtures puts one that does not fit at channel 1 of the next universe, and anything that takes more than 512 channels is cut off.
+A fixture has a DMX address: a start channel, a universe and an output. Its footprint is the number of channels it uses. A universe holds 512 channels. A fixture never spans two universes: Add fixtures puts one that does not fit at channel 1 of the next universe, and anything that takes more than 512 channels is cut off.
 
 ## LED layouts and whites
 A color is sent as the channels of its layout, for example RGB, GRB or GRBWW. A W is a white LED with a temperature in Kelvin. The White mode of a layout says what the white does: Blend takes the white part out of R, G and B, Add leaves R, G and B and adds white, Separate leaves R, G and B and gives the whites the level of the stack's White setting.
 
 ## The DMX monitor
-Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, with an interface and a universe to pick. Fixtures lists every object with a cell for each byte it sends, and what the bytes add up to, which is how a wrong white is found. Ctrl+drag a cell to override it, Ctrl+double-click to clear, and Shift for fine steps. Clear overrides drops them all. Overrides win over the show, and the monitor can also check a universe that has no objects.
+Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, with an output and a universe to pick. Fixtures lists every fixture with a cell for each byte it sends, and what the bytes add up to, which is how a wrong white is found. Ctrl+drag a cell to override it, Ctrl+double-click to clear, and Shift for fine steps. Clear overrides drops them all. Overrides win over the show, and the monitor can also check a universe that has no objects.
 
 ## What commonly goes wrong
-- Nothing arrives: the interface is disabled, or the object points at another interface.
+- Nothing arrives: the output is disabled, or the fixture points at another output.
 - The colors are wrong: the layout letters do not match the strip.
-- Two objects overlap on the same channels: the Objects tab shows them in red and in the universe map. In the DMX monitor, tick Objects in the Channels view to see a frame around the channels of each object.
-- You do not know which fixture a row is: hold its light bulb button in Setup, Objects. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win.
+- Two fixtures overlap on the same channels: the Fixtures page shows them in red and in the universe map. In the DMX monitor, tick Fixtures in the Channels view to see a frame around the channels of each fixture.
+- You do not know which fixture a row is: hold its light bulb button in Setup, Fixtures. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win.
 
 ## See
 - setup
@@ -606,7 +626,7 @@ A project or setup from an older version is upgraded when you open it. The origi
 A macro is a Subgraph stored as a file in the library, in groups you name with slashes. It can be placed in any project.
 
 ## What commonly goes wrong
-Opening a project before the setup it needs shows missing objects. Keep the backup that an upgrade makes until you have checked the result.
+Opening a project before the setup it needs shows missing fixtures. Keep the backup that an upgrade makes until you have checked the result.
 
 ## See
 - setup
