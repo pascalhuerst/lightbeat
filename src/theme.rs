@@ -34,6 +34,10 @@ pub const ON_LIGHT: Color32 = Color32::BLACK;
 pub const SHADOW: Color32 = Color32::from_black_alpha(60);
 /// Dark plate behind small labels drawn over the canvas.
 pub const OVERLAY_BG: Color32 = Color32::from_black_alpha(200);
+/// What the help view dims the window with.
+pub const HELP_BACKDROP: Color32 = Color32::from_black_alpha(215);
+/// The leader line from a help text to its port.
+pub const HELP_LEADER: Color32 = Color32::from_rgba_premultiplied(120, 120, 130, 210);
 /// Ring of the on/off switch in a node's title bar while the node is enabled.
 pub const SWITCH_ON_RING: Color32 = Color32::from_rgb(200, 240, 220);
 /// Colour a new canvas frame starts with.

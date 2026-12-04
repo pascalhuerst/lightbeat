@@ -1,0 +1,274 @@
+# Node: Formula
+Writes a function of its input as a line of text, for example `2*x+7` or `sin(x*2*PI)`.
+
+## Why
+When a few nodes in a row would only do one calculation, a formula says it in one line: a curve for a brightness, a mix of two things, a warp of a phase. You write what comes out in terms of the input, and the node does it. It can also read the settings of the analyzers on an audio input.
+
+## How
+- The input is `x` (or `i`). The text can start with `y =`, `o =` or `out =`, which only makes it read better. A formula of just `x` passes the input through, and that is what a new node has.
+- Operators: `+ - * / %` and `^` for power. The usual order holds: power first, then times, divide and remainder, then plus and minus. Use brackets to be sure.
+- Functions: sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, sqrt, cbrt, exp, ln, log2, log10, abs, signum, floor, ceil, round, trunc and fract, each with one argument. pow(a, b) and atan2(y, x) take two, clamp(x, lo, hi) takes three, and min and max take any number of arguments.
+- The constants are PI, TAU and E.
+- A line that does not read or uses a name that does not exist shows the reason in red under the formula. The output is 0 until it is fixed.
+- A result that is not a number, such as the log of a negative number or a division by zero, comes out as 0. So `1/x` is 0 at 0.
+- To read a setting of an audio analyzer write `@input.analyzer.setting`, with the names as they appear in lowercase with underscores, for example `@master_in.beat_clock.min_bpm`. If no such setting exists the output is 0 and the formula says so. As you type `@` a list of the names offers itself.
+- For a plain range change a Range to Unit or Scale Offset is easier to read and its numbers can be wired. In a formula the numbers are fixed in the text.
+
+## Inputs
+- in: The value `x`. Unconnected, it is 0.
+
+## Outputs
+- out: The result of the formula. 0 when the formula has a problem.
+
+## See
+- Scale Offset
+- Range to Unit
+- Add
+- hardware
+
+# Node: Add
+Adds all its inputs together.
+
+## Why
+In a lighting patch, adding is how you combine things: an LFO swinging around a base brightness, a manual level plus a beat-driven boost, a phase plus an offset. Because the inputs are summed, you can wire as many as you like.
+
+## How
+- It starts with two inputs, a and b. Drag a wire to the green + port at the bottom to add another one.
+- An input with no wire counts as 0, so it does not change the sum.
+- The result is not limited. Two values of 0.8 give 1.6. If the next node wants 0 to 1, bring it back with a Range to Unit, or a Scale Offset that halves it.
+- Adding phases does not wrap. To shift a phase by a fixed part of the cycle use a Phase Scaler with Offset.
+- The Operation setting turns this node into Sub, Mul or Div in place. The wires stay.
+- The output port takes the type of the first wire you connect.
+
+## Inputs
+- a: The first number.
+- b: The second number.
+- c: The third number. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: The fourth number.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: The sum of all the inputs.
+
+## Settings
+- Operation: Turns the node into Add, Sub, Mul or Div. The inputs and wires stay as they are.
+
+## See
+- Sub
+- Mul
+- Scale Offset
+- Phase Scaler
+- port-types
+
+# Node: Sub
+Subtracts the other inputs from the first one.
+
+## Why
+Subtracting finds the difference between two levels: a fader minus a dip from a trigger, the full brightness minus a ducking, a phase minus another. With 1 minus a value it also turns a level upside down, which is how you make the opposite of something.
+
+## How
+- The result is a minus b minus c, in the order of the ports. It starts with two inputs. Drag a wire to the green + port at the bottom to add another one.
+- An input with no wire counts as 0. A Sub with only `a` wired passes it through.
+- To invert a level wire a Const Value of 1 to `a` and the level to `b`.
+- The result can go below 0. Bring it back into range with a Range to Unit if the next node needs 0 to 1.
+- The Operation setting turns this node into Add, Mul or Div in place. The wires stay.
+
+## Inputs
+- a: The number to subtract from.
+- b: The first number taken away.
+- c: Another number taken away. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: Another number taken away.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: a minus all the others.
+
+## Settings
+- Operation: Turns the node into Add, Sub, Mul or Div. The inputs and wires stay as they are.
+
+## See
+- Add
+- Mul
+- Div
+- Range to Unit
+
+# Node: Mul
+Multiplies all its inputs together.
+
+## Why
+Multiplying is how you scale and mask. One level times another dims a light by a fader, or lets a beat-driven value through only while a gate is high (a gate is 1 when on, 0 when off). With a second input at 0.5 you halve something.
+
+## How
+- It starts with two inputs. Drag a wire to the green + port at the bottom to add another one.
+- An input with no wire counts as 0, not as 1. A Mul with one input still unwired gives 0. Wire a Const Value of 1 to the free input if it should pass the signal through. A Const Value made from the port's right-click menu starts at 1.
+- To use a gate as a mask, wire the level and the gate into one Mul. When the gate is 0 the output is 0.
+- For a fixed factor, a Scale Offset or a Gain is shorter. Gain only goes from 0 to 1, Scale Offset from -10 to 10.
+- The Operation setting turns this node into Add, Sub or Div in place. The wires stay.
+
+## Inputs
+- a: The first factor.
+- b: The second factor.
+- c: Another factor. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: Another factor.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: The product of all the inputs.
+
+## Settings
+- Operation: Turns the node into Add, Sub, Mul or Div. The inputs and wires stay as they are.
+
+## See
+- Add
+- Div
+- Gain
+- Scale Offset
+
+# Node: Div
+Divides the first input by the others, one after another.
+
+## Why
+Division turns a count into a fraction or a value into a ratio: a counter divided by its range gives a 0 to 1 position, a beat count divided by 4 counts bars. It is also how you get one level as a part of another.
+
+## How
+- The result is a divided by b divided by c, in the order of the ports. It starts with two inputs. Drag a wire to the green + port at the bottom to add another one.
+- Dividing by 0 gives 0 and not an error. From then on the result stays 0 for the rest of that calculation, because 0 divided by anything is 0. That keeps a NaN or an infinity out of your patch.
+- An input with no wire counts as 0. An unwired `b` gives 0 as the result, so wire a Const Value of 1 to it if it should pass `a` through. A Const Value made from the port's right-click menu starts at 1.
+- Dividing a counter's output by its Max gives a position from 0 to 1 that never reaches 1.
+- The Operation setting turns this node into Add, Sub or Mul in place. The wires stay.
+
+## Inputs
+- a: The number to divide.
+- b: The first divisor.
+- c: Another divisor. More inputs follow in the alphabet, and after z they are called in 27, in 28 and so on.
+- d: Another divisor.
+- +: Drag a wire here to add another input.
+
+## Outputs
+- out: a divided by every other input in turn. 0 if one of the divisors is 0.
+
+## Settings
+- Operation: Turns the node into Add, Sub, Mul or Div. The inputs and wires stay as they are.
+
+## See
+- Mul
+- Counter
+- Range to Unit
+- Scale Offset
+
+# Node: Gain
+A knob that turns a signal down, from full at 1 to nothing at 0.
+
+## Why
+It is the simplest way to dim something. Put it in front of a brightness or in the middle of a patch and turn the knob to set how much goes through. Because the knob is in the node, it is also good as a master for one part of a patch, and it can be pinned to the Desk.
+
+## How
+- The output is the input times the gain. At 1 the signal passes unchanged. At 0.5 it is halved.
+- Gain only goes from 0 to 1, so it can only turn a signal down. To turn it up or to flip it use a Scale Offset (-10 to 10) or a Mul.
+- Drag the knob in the node, hold Shift for fine steps, double-click to set it back to 1.
+- The setting can be made an input, then a wire sets the gain. This is how an LFO or an envelope breathes a level.
+- It is meant for single numbers, phases and logic levels.
+
+## Inputs
+- in: The signal to turn down.
+
+## Outputs
+- out: The input multiplied by the gain.
+
+## Settings
+- Gain: How much of the signal goes through, 0 to 1. A new node is at 1.
+
+## See
+- Mul
+- Scale Offset
+- promoted-params
+- desk
+
+# Node: Range to Unit
+Takes a range of values and makes it 0 to 1. Below the range the output is 0, above it 1.
+
+## Why
+Most light parameters want 0 to 1, and most things you measure do not: a level from audio, a count of steps, the number of a bar. Range to Unit says which part of the input is the whole scale and gives back a clean unit value. It is the node to use after anything that has its own range.
+
+## How
+- Set In Min and In Max to the values that should become 0 and 1. A new node has both exposed as inputs, so you can wire them. By hand the settings go from -100 to 100, a wire can set any value.
+- The output is limited to 0 to 1. A value outside the range does not go beyond.
+- To get an inverted scale, set In Min above In Max. 1 comes out at the lower number.
+- If In Min and In Max are equal the output is 0.
+- To go the other way, from 0 to 1 to a range you want, use a Scale Offset or a Bipolar.
+- To pass a value through unclamped, use Scale Offset.
+
+## Inputs
+- in: The value to scale.
+
+## Outputs
+- out: 0 at In Min, 1 at In Max, held at 0 and 1 outside.
+
+## Settings
+- In Min: The input value that gives 0, from -100 to 100. A wire can set any value.
+- In Max: The input value that gives 1, from -100 to 100. A wire can set any value.
+
+## See
+- Scale Offset
+- Bipolar
+- promoted-params
+- Div
+
+# Node: Scale Offset
+Multiplies by a number and then adds a number: out = in times scale plus offset.
+
+## Why
+This is the all-round tool for changing a range. Take an LFO that swings from -1 to 1 and bring it to 0 to 1 with a scale of 0.5 and an offset of 0.5. Take a 0 to 1 fader and bring it to a range of 0.2 to 0.8. Turn a value upside down with a negative scale. Because Scale and Offset can be inputs, other signals can drive them.
+
+## How
+- A new node has Scale and Offset as inputs. Leave them unwired and they use the values set in the node.
+- With the defaults (scale 1, offset 0) the signal passes through unchanged.
+- To fit a 0 to 1 signal into a range from a to b, set Scale to b minus a and Offset to a.
+- A negative Scale flips the signal. Scale -1 with Offset 1 turns a 0 to 1 level into 1 to 0.
+- The output is not limited. If it must stay in 0 to 1, add a Range to Unit after it.
+- A wire on Scale or Offset is not limited to the slider range of -10 to 10.
+
+## Inputs
+- in: The value to change.
+
+## Outputs
+- out: in times Scale plus Offset.
+
+## Settings
+- Scale: The factor, -10 to 10. A wire can go beyond.
+- Offset: What is added after scaling, -10 to 10. A wire can go beyond.
+
+## See
+- Range to Unit
+- Bipolar
+- Gain
+- promoted-params
+
+# Node: Bipolar
+Turns a 0 to 1 value into a value that swings around a center: out = (in minus 0.5) times Range plus Center.
+
+## Why
+Knobs and faders go from 0 to 1, but many settings need to swing both ways: a hue shift of plus and minus a few percent, a pan left and right of the middle, a pitch of an effect. Bipolar makes the middle of the fader (0.5) the center and lets the ends go equal distances away from it.
+
+## How
+- With the defaults (Range 1, Center 0) 0 to 1 becomes -0.5 to 0.5. For a full -1 to 1 set Range to 2.
+- Center moves the middle. To swing 0.2 either way around 0.5, set Range to 0.4 and Center to 0.5.
+- A negative Range flips the direction.
+- A new node has Range and Center as inputs.
+- The output is not limited. To take a swinging signal back to 0 to 1, use a Range to Unit.
+
+## Inputs
+- in: The value to turn. 0.5 gives Center.
+
+## Outputs
+- out: (in minus 0.5) times Range plus Center.
+
+## Settings
+- Range: How far the full 0 to 1 travel of the input is stretched on the output, -10 to 10. The ends go half of Range away from Center. A wire can go beyond.
+- Center: The output for an input of 0.5, -10 to 10. A wire can go beyond.
+
+## See
+- Scale Offset
+- Range to Unit
+- LFO
+- promoted-params

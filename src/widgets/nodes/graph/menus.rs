@@ -233,6 +233,7 @@ impl NodeGraph {
         let mut do_unique: Option<NodeId> = None;
         let mut do_unpack: Option<usize> = None;
         let mut do_jump: Option<NodeId> = None;
+        let mut do_help = false;
         let peers = match self.selected_nodes[..] {
             [i] => self.link_peers_of(self.active_level, i),
             _ => Vec::new(),
@@ -253,6 +254,9 @@ impl NodeGraph {
                             do_auto_connect = true;
                         }
                         ui.separator();
+                    }
+                    if self.selected_nodes.len() == 1 && ui.button("Help (F1)").on_hover_text("What this node is for, with the node in front of you").clicked() {
+                        do_help = true;
                     }
                     if ui.button(hide_label).on_hover_text("Show only the ports that have a wire (H)").clicked() {
                         toggle_hide = true;
@@ -318,6 +322,11 @@ impl NodeGraph {
                     self.add_connection(from, to);
                 }
             }
+            self.context_menu_pos = None;
+            return;
+        }
+        if do_help {
+            crate::help::request(ui.ctx());
             self.context_menu_pos = None;
             return;
         }

@@ -1,0 +1,286 @@
+# Node: Effect Stack
+Collects the effects sent to it, blends them into one picture and writes that picture to the lights.
+
+## Why
+Effects do not touch the fixtures themselves. They draw a picture and hand it to a stack. The stack is the one place where pictures meet: it decides what is on top, how layers mix and how bright each one is, and it is the only thing that writes to your fixtures. That is why two effects can never fight over a light.
+
+You need at least one stack for any effect to be seen. Make one stack per group of fixtures you want to treat as a whole, or build a tree of stacks to mix whole looks.
+
+## How
+- Link an effect to a stack by picking the stack's name in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
+- Name the stack in its inspector. The effects find it by that name.
+- The list is blended from the bottom up, and the top of the list is drawn on top. Each layer has a blend mode (Override, Add, Max, Min, Multiply), an opacity, and Mute and Solo.
+- Solo a layer to see only it, mute one to take it out for a while. Muted layers and layers nobody sees are not even drawn, which saves work.
+- Pick the groups the stack writes to in the Groups part of the inspector. Only a root stack, one that is not sent to another stack, writes to groups.
+- To mix whole looks, make several stacks and send them to a parent stack with "Send to". The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
+- Set the mode to Scenes to play one child at a time. The scene input picks which one, counted from 0 in the order of the list, and the fade input moves smoothly from the old scene to the new one. Without a wire on fade the change is a cut.
+- A smooth change of scene needs a phase: wire a Time to Phase through a Transition into fade, and set scene from a fader or a counter.
+- Wire a fader into amount to dim the whole stack. Wire the same fader on several stacks for a master.
+
+## Inputs
+- amount: Scales the whole stack, 0 to 1. Not wired it is 1. A root stack at 0 is not drawn at all.
+- scene: In Scenes mode, the number of the scene to show. The first scene in the list is 0. It is rounded to a whole number and held to the scenes there are.
+- fade: In Scenes mode, a phase that fades from the old scene to the new one. At 0 the old one shows, at 1 the new one. Right after a scene change it is ignored for a few milliseconds, because whatever makes the phase restarts a moment later.
+
+## Settings
+- White: The level that a fixture set to a "separate" white gets on its white LEDs, 0 to 1. Only a root stack uses it, and of two roots on one fixture the later one wins.
+
+## See
+- effect-stacks
+- phase
+- Time to Phase
+
+# Node: Fill
+Lights every pixel of its stack's groups with the gradient, spread along the group from one end to the other.
+
+## Why
+Fill is the plain base layer. With a single color it paints the whole group in that color. With a gradient it paints a color wash from one end of the group to the other. You put it at the bottom of a stack and let other effects play on top of it.
+
+## How
+- Pick a stack in the effect's inspector. Without a stack the effect draws nothing, and the node says "no stack".
+- Wire a gradient into gradient. The first color of the gradient lands on position 0 of the group and the last on position 1, so a gradient from red to blue is red at one end and blue at the other. A strip that is placed reversed in the group follows its place, not its LED numbers.
+- With nothing wired to gradient the fill is white.
+- A plain Color wire also works there: it is read as a gradient of that one color.
+- Promote amount to an input and wire a fader or an envelope to fade the whole layer in and out.
+- Fill has no phase and no trigger, so it never moves by itself. To move the colors, change the gradient that you wire in.
+
+## Inputs
+- gradient: The colors to paint. Position 0 of the gradient is the start of the group's axis, position 1 the end. A stop's opacity makes the layer see-through there. Not wired it is white.
+
+## Settings
+- amount: How opaque the layer is, 0 to 1. It scales the opacity of every pixel before the stack blends it.
+
+## See
+- effect-stacks
+- groups-and-space
+- palettes-and-gradients
+- Effect Stack
+- Bar
+
+# Node: Bar
+Draws a bar of light of a set width at a position along the group.
+
+## Why
+A bar is a spot you can move: a light that sits at one place on the shelf, or slides back and forth. Because Position and Width are settings, you can promote them to inputs and drive them with an LFO, a fader or a beat phase. Use it for a scanner, a level meter along the strips, or a highlight that follows something.
+
+## How
+- Pick a stack in the inspector. The bar is blended there like any layer.
+- Position is a place on the group's axis, 0 to 1. Anchor says which part of the bar sits at that place: its Start edge, its Center or its End edge. With Anchor on Center the bar grows both ways from the position when you widen it.
+- Promote Position and wire an LFO into it to sweep the bar. Promote Width and wire a fader to open and close it.
+- The gradient runs along the bar, not along the group. The first color is at the bar's start edge and the last at its end edge, so the colors travel with the bar and stretch with its width.
+- Softness fades the two edges. At 0 the edges are hard. At 1 the fade reaches the middle of the bar.
+- The part of a bar that lies outside 0 to 1 is not on any light.
+
+## Inputs
+- gradient: The colors along the bar, from its start edge (position 0) to its end edge (position 1). Not wired it is white.
+
+## Settings
+- Position: Where the bar is on the group's axis, 0 to 1, from the start of the group to its end. What it marks depends on Anchor.
+- Width: How long the bar is, as a part of the group, 0.01 to 1.
+- Anchor: Which part of the bar sits at Position: Start (the lower edge), Center or End (the upper edge).
+- Softness: How much of the bar's half width its two edges fade over, 0 to 1. 0 is a hard edge.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- groups-and-space
+- palettes-and-gradients
+- Fill
+- LFO
+- Effect Stack
+
+# Node: Wave Loop
+A repeating pattern of light that travels across the group as its phase input runs.
+
+## Why
+Wave Loop is the classic moving glow: bright and dark bands that slide along the strips in time with the music. Wire the bar phase or beat phase of a clock into it and the bands move exactly one wavelength per cycle of that phase, whatever the tempo. It is a loop because it is a function of the phase: the same phase always gives the same picture.
+
+## How
+- Pick a stack in the inspector.
+- Wire a phase into phase. One full cycle of the phase moves the pattern by one wavelength. A beat phase makes it move one wavelength per beat, a bar phase one per bar. A phase that does not move leaves the pattern standing still.
+- Wavelength is the length of one band, as a part of the group's length. 0.5 puts two bands on the group. 4 makes a band four times longer than the group, so you only see part of it.
+- Direction says where the pattern travels. Right goes toward the end of the group, Left toward the start. Outward moves away from the middle of the group and Inward toward it, so both halves mirror each other. Down and Up follow the height of the strips in the Space picture, and need strips at different heights to show anything.
+- The gradient colors the group by place: its first color is at the start of the group and its last at the end. The wave only sets how bright each pixel is. The bands do not carry the color with them.
+- Shape picks the profile of a band: Sine (smooth), Triangle, Saw (sharp edge, slow fade) or Square (on and off).
+
+## Inputs
+- phase: Moves the pattern. One cycle, 0 to 1, shifts it by one wavelength in the direction. Not wired it is 0 and the pattern stands still.
+- gradient: The colors along the group, from its start (position 0) to its end (position 1). Not wired it is white.
+
+## Settings
+- Wavelength: The length of one band as a part of the group, 0.05 to 4.
+- Shape: The profile of a band: Sine, Triangle, Saw or Square.
+- Direction: Where the pattern travels: Right, Left, Outward, Inward, Down or Up.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- phase
+- groups-and-space
+- time-and-tempo
+- Chase Loop
+- Link Clock
+- LFO
+
+# Node: Chase Loop
+Evenly spaced segments of light that move along the group as its phase input runs.
+
+## Why
+A chase is a row of lit segments running along the strips, like lights on a marquee. One cycle of the phase moves every segment on by exactly one spacing, so a beat phase gives a step per beat that always lands in step with the music. Use it for running lights, or slow it down for a calm drift.
+
+## How
+- Pick a stack in the inspector.
+- Wire a phase into phase. At phase 0 a segment starts at the start of the direction of travel and at every following spacing. After a whole cycle the picture is the same as before, shifted by one spacing.
+- Count is how many segments the group's length holds. Width is how much of each spacing is lit, 0 to 1. With Width 0.5 half is lit and half is dark.
+- Softness fades the edges of each segment, over up to half of its lit width.
+- Direction says where the segments travel: Right toward the end of the group, Left toward the start, Outward away from the middle, Inward toward the middle, Down and Up by the height of the strips (they need strips placed at different heights in the Space picture).
+- The gradient colors the group by place, from its start to its end, as in Wave Loop: a segment takes the color of the spot it is passing.
+- Put a Phase Scaler between the clock and the effect to make the chase run twice as fast or half as fast.
+
+## Inputs
+- phase: Moves the segments. One cycle, 0 to 1, shifts them one spacing. Not wired it is 0 and they stand still.
+- gradient: The colors along the group, from its start (position 0) to its end (position 1). Not wired it is white.
+
+## Settings
+- Count: How many segments fit the group, 1 to 64.
+- Width: The lit part of each spacing, 0 to 1. At 0 nothing is lit.
+- Softness: How much of half the lit width each edge fades over, 0 to 1.
+- Direction: Where the segments travel: Right, Left, Outward, Inward, Down or Up.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- phase
+- groups-and-space
+- Wave Loop
+- Phase Scaler
+- Effect Stack
+
+# Node: Ripple Burst
+A ring of light that spreads out from a point each time it is triggered.
+
+## Why
+A ripple is a hit you can see: wire a kick or a button into it and a ring runs out from a point on the shelf with every hit. Rings overlap, so a fast beat gives several at once. It is a burst because the trigger starts it and it then lives by itself for its lifetime.
+
+## How
+- Pick a stack in the inspector.
+- Wire a trigger, for example a drum trigger of an Audio Input or a Button, into trigger. Every rising edge starts one ring. Several triggers in one moment start several rings.
+- Origin is where the rings start, on the group's axis from 0 to 1. The ring spreads in both directions from there.
+- Speed is how fast the ring grows, in group lengths per second. Width is the thickness of the ring. Lifetime is how long it lives, in seconds: it is brightest when born and gone when the lifetime is over.
+- The gradient is read by age, not by place: the first color is the ring when it is born and the last color when it dies. A red-to-blue gradient gives rings that cool down as they spread.
+- At most 24 rings live at once. If more are triggered the oldest are dropped.
+
+## Inputs
+- trigger: Starts a ring on every rising edge. Short pulses are not lost.
+- gradient: The colors by age. Position 0 is the ring at birth, position 1 at the end of its lifetime. Not wired it is white.
+
+## Settings
+- Origin: Where the rings start on the group's axis, 0 to 1.
+- Speed: How fast a ring grows, in group lengths per second, 0.1 to 6.
+- Width: The thickness of the ring as a part of the group, 0.02 to 1.
+- Lifetime: How long a ring lives, 0.1 to 6 seconds.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- triggers-and-gates
+- groups-and-space
+- Spark Burst
+- Comet Burst
+- Flash Burst
+
+# Node: Spark Burst
+Throws a handful of sparks from a point each time it is triggered. They fly off, slow down, flicker and burn out.
+
+## Why
+Sparks give a splash that is different every time. Each trigger throws several sparks with a random speed and direction. They fade as they burn and leave a short streak behind them. Use it for accents on a snare or a clap, or for a fireworks look when you trigger it fast.
+
+## How
+- Pick a stack in the inspector.
+- Wire a trigger into trigger. Every rising edge throws Sparks new sparks from Origin.
+- Speed is how fast the fastest spark flies, in group lengths per second. Variance is how much the sparks differ in speed and lifetime: 0 makes them all alike, 1 gives a wide spread. Drag slows them down: at 0 they fly at a steady speed, higher values make them stop sooner.
+- Vertical says how much of the flight goes up and down instead of along the group. It matters only when your strips are at different heights in the Space picture. At 0 all sparks fly along the axis.
+- The gradient is read by age, not by place: the first color is a spark just thrown and the last color a spark burning out. A spark also gets darker as it ages, and it flickers.
+- Size is the radius of a spark, and Tail is how many seconds of its flight it leaves as a streak behind it.
+- At most 256 sparks live at once. The oldest are dropped first.
+
+## Inputs
+- trigger: Throws a handful of sparks on every rising edge. Short pulses are not lost.
+- gradient: The colors by age. Position 0 is a new spark, position 1 one at the end of its life. Not wired it is white.
+
+## Settings
+- Origin: Where the sparks start on the group's axis, 0 to 1.
+- Sparks: How many sparks one trigger throws, 1 to 64.
+- Speed: The top speed of a spark, in group lengths per second, 0.1 to 5.
+- Variance: How much speed and lifetime differ between sparks, 0 to 1.
+- Drag: How fast the sparks slow down, 0 to 10. 0 means no slowing.
+- Lifetime: How long a spark lives, 0.1 to 4 seconds. With variance, some live shorter.
+- Size: The radius of a spark as a part of the group, 0.005 to 0.3.
+- Tail: The length of the streak behind a spark, in seconds of its flight, 0 to 0.4.
+- Vertical: How much of the flight goes across the height of the group, 0 to 1.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- triggers-and-gates
+- groups-and-space
+- Ripple Burst
+- Flash Burst
+
+# Node: Comet Burst
+A head of light that crosses the group once each time it is triggered, with a tail fading out behind it.
+
+## Why
+A comet is a single streak that runs along the strips and is gone. It is a good accent for a beat or a button press: every trigger sends one across. Several can be on their way at once.
+
+## How
+- Pick a stack in the inspector.
+- Wire a trigger into trigger. Every rising edge launches one comet.
+- Lifetime is how long the head takes to cross the group, in seconds. The comet lives a little longer, until the end of its tail has left the group.
+- Tail is the length of the tail as a part of the group, 0.02 to 1.
+- Direction says where the comet goes: Right toward the end of the group, Left toward the start, Outward from the middle to both ends, Inward from both ends to the middle, Down and Up by strip height (they need strips at different heights in the Space picture).
+- The gradient runs along the tail: the first color is at the head and the last color at the end of the tail. The tail also gets darker toward its end, down to nothing.
+- At most 24 comets live at once. If more are launched, the oldest are dropped.
+
+## Inputs
+- trigger: Launches a comet on every rising edge. Short pulses are not lost.
+- gradient: The colors along the tail. Position 0 is the head, position 1 the end of the tail. Not wired it is white.
+
+## Settings
+- Lifetime: The time the head takes to cross the group, 0.1 to 10 seconds.
+- Tail: The length of the tail as a part of the group, 0.02 to 1.
+- Direction: Where the comet travels: Right, Left, Outward, Inward, Down or Up.
+- amount: How opaque the layer is, 0 to 1.
+
+## See
+- effect-stacks
+- triggers-and-gates
+- groups-and-space
+- Ripple Burst
+- Chase Loop
+
+# Node: Flash Burst
+Lights the whole group each time it is triggered and lets it fade out.
+
+## Why
+A flash is the simplest hit: everything goes bright on the beat and falls back. It drops fast and lingers a little at the end, which reads as a flash and not as a slow fade. Use it for kicks and accents, usually on top of a quieter base layer.
+
+## How
+- Pick a stack in the inspector.
+- Wire a trigger into trigger. Every rising edge starts a flash at full brightness. A new trigger during a flash starts it again at full.
+- Decay is how long the flash takes to go out, in seconds. Before the first trigger the layer is dark.
+- The gradient colors the group by place, from its start (position 0) to its end (position 1), the same as Fill. The flash only sets the brightness, so a gradient from red to blue gives a flash that is red on one side and blue on the other.
+
+## Inputs
+- trigger: Starts a flash on every rising edge. Short pulses are not lost.
+- gradient: The colors along the group, from its start (position 0) to its end (position 1). Not wired it is white.
+
+## Settings
+- Decay: How long a flash takes to go out, 0.02 to 5 seconds.
+- amount: How opaque the layer is, 0 to 1. The flash fades down from this level.
+
+## See
+- effect-stacks
+- triggers-and-gates
+- Fill
+- Comet Burst

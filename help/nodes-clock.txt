@@ -1,0 +1,228 @@
+# Node: Link Clock
+The master clock of the show. It follows the tempo and the beat of an Ableton Link session and gives you the beat as a pulse and as a phase.
+
+## Why
+Most beat-synchronised lighting starts here. Everything that should move in time with the music, a chase, a wave, a flash on every beat, takes its timing from this node. Link keeps the tempo and the beats the same on every computer and app in the session, so your lights stay in step with a DJ program, a drum machine or a sequencer.
+
+Link Clock only reads the session. It has no inputs: the tempo and the transport are set in the other Link apps. If you have no Link source, use Internal Clock, or an Audio Input that follows the beat of the music.
+
+## How
+- Wire beat into the trigger of anything that should act on every beat: a Clock Divider for every 2nd or 4th beat, an envelope, an effect burst.
+- Wire phase into a Phase Scaler, an LFO with Phase input on or a wave effect. The phase runs once over a bar of four beats, 0 to 1, and wraps.
+- The beat pulse and the phase only run while the Link transport is playing. When it stops, beat stays low and play goes low.
+- Joining in the middle of a beat does not fire a pulse. The first pulse is the next whole beat.
+- The Latency in the status bar moves the beat and the phase ahead of Link by a time, to make up for the delay between the engine and the light. Use it when the lights come late.
+- The node shows the tempo and the number of peers. With no peers you are alone in the session.
+
+## Outputs
+- beat: A short pulse on every whole beat of the session, while the transport plays.
+- play: High while the Link transport is playing, low while it is stopped.
+- peers: The number of other apps in the Link session, as a plain number.
+
+## See
+- time-and-tempo
+- phase
+- Internal Clock
+- Clock Divider
+- Phase Scaler
+
+# Node: Internal Clock
+A clock of its own, at a tempo you set. It needs no Link and no music. It gives you the beat as a pulse and as a phase.
+
+## Why
+Use it when there is nobody to sync to: a rehearsal, a fixed ambient show, a quick test of a patch. It does the job of the Link Clock, with the tempo set by hand or by a wire, and a play and stop you control yourself.
+
+## How
+- A new Internal Clock is stopped. Send a pulse into play/stop to start it. The next pulse stops it. A button wired to play/stop is the usual way.
+- Starting always begins at beat 1, with the phase at 0. The first pulse on beat comes right when it starts.
+- Set the tempo with the BPM setting, from 20 to 300. To set it from a wire, put the new value on bpm and send a pulse into set bpm. The value is only taken on the pulse, and only when it is above 0.
+- A pulse on reset puts the phase and the beat count back to the start. If the clock is playing it keeps playing from there.
+- The phase is one beat long: it runs from 0 to 1 on every beat. For a slower phase put it through a Phase Scaler with a negative exponent, for example divide by 4 for a bar.
+- The Latency in the status bar moves the output ahead by a time, as it does for the Link Clock.
+
+## Inputs
+- play/stop: A rising edge toggles between playing and stopped.
+- bpm: The tempo to take when set bpm gets a pulse, in beats per minute. By itself it changes nothing.
+- set bpm: A rising edge copies the value on bpm into the BPM setting, limited to 20 to 300. Nothing happens while bpm is 0 or lower.
+
+## Outputs
+- beat: A short pulse on every beat while the clock plays.
+- play: High while the clock is playing, low while it is stopped.
+- phase: The position in the current beat, 0 to 1. It holds its last value while stopped.
+
+## Settings
+- BPM: The tempo in beats per minute, 20 to 300. It cannot be promoted to an input, because bpm together with set bpm does that.
+
+## See
+- time-and-tempo
+- phase
+- Link Clock
+- Clock Divider
+
+# Node: Phase Scaler
+Makes a phase faster or slower by a power of two. Several outputs can run at different speeds from the same input.
+
+## Why
+A clock gives you one phase, for example one cycle per beat or per bar. A light show wants many speeds at once: a wave that moves twice per beat, a chase that takes four beats, a colour that changes once per bar. The Phase Scaler turns one phase into those, and keeps all of them locked to the same source, so they never drift apart.
+
+## How
+- Each output is named after what it does: ×1 is the same speed, ×2 twice as fast, ×4 four times as fast, ÷2 half as fast, ÷4 a quarter. Set it with the ÷2 and ×2 buttons on the node, or with Exponent in the inspector.
+- Exponent goes from -6 to 6, so the ratio goes from ÷64 to ×64.
+- Press + on the node to add outputs, up to 15 more. A new output starts one step slower than the one before it. The settings Exponent and Offset belong to the first output. The others have their own exponent and offset in the inspector under "Extra outputs".
+- A slower phase has to know which part of its long cycle it is in. The node finds out by counting the cycles of the input from the moment it starts. If the long cycle must begin on a certain beat, for example the start of the bar, send a pulse into reset on that beat. The count starts again from there.
+- Offset moves the output within its cycle, 0 to 1. It wraps around at 1. A new node has Exponent and Offset as inputs, so you can wire them.
+- To get pulses at the new speed, wire a scaled phase into a Clock Gen.
+
+## Inputs
+- phase: The phase to scale, 0 to 1. It is expected to wrap from 1 back to 0, as a clock phase does.
+- reset: A rising edge forgets the cycles counted so far. Divided outputs then start a new long cycle at this moment.
+
+## Outputs
+- ×1: The first output. Its name shows its ratio, so it is ×1 only while Exponent is 0. Every output is a phase, 0 to 1.
+- ×2: Twice as fast as the input.
+- ×4: Four times as fast as the input.
+- ×8: Eight times as fast as the input.
+- ×16: Sixteen times as fast as the input.
+- ×32: Thirty-two times as fast as the input.
+- ×64: Sixty-four times as fast as the input.
+- ÷2: Half as fast as the input. One cycle takes two input cycles.
+- ÷4: A quarter as fast. One cycle takes four input cycles.
+- ÷8: One cycle takes eight input cycles.
+- ÷16: One cycle takes sixteen input cycles.
+- ÷32: One cycle takes thirty-two input cycles.
+- ÷64: One cycle takes sixty-four input cycles.
+
+## Settings
+- Exponent: The speed of the first output as a power of two, from -6 to 6. 0 is the same speed, 1 twice as fast, -1 half as fast.
+- Offset: Shifts the first output within its cycle, 0 to 1. A wire may go past 1 and wraps around.
+
+## See
+- phase
+- time-and-tempo
+- Link Clock
+- Clock Gen
+- Time to Phase
+
+# Node: Clock Divider
+Passes on one trigger out of every N. Several outputs can divide by different numbers.
+
+## Why
+A clock gives you a pulse on every beat. A show usually wants slower events too: a colour change every 4 beats, a big flash every 16. The Clock Divider counts the pulses and fires on every Nth one.
+
+## How
+- Wire a beat or any trigger into trigger. The first output fires on every Nth pulse, as set with Every Nth, from 2 to 64.
+- It counts from the start, so with Every Nth at 4 the first output fires on the 4th pulse, then on the 8th.
+- The outputs are named after what they do: 1/2 fires on every 2nd pulse, 1/4 on every 4th.
+- Press + on the node to add more outputs, up to 15 more. Each has its own divisor, which you set on the node or in the inspector. All of them count the same input.
+- There is no reset input. Changing Every Nth restarts the count of the first output. If the division must start on a certain beat, scale a clock phase with a Phase Scaler and its reset instead.
+- Dividing a beat gives pulses. For a smooth slow phase use a Phase Scaler.
+
+## Inputs
+- trigger: The pulses to count. Only the rising edge counts.
+
+## Outputs
+- 1/2: One short pulse for every 2 input pulses. The first output is named after Every Nth, so with 4 it reads 1/4.
+- 1/3: One pulse for every 3 input pulses.
+- 1/4: One pulse for every 4 input pulses.
+- 1/8: One pulse for every 8 input pulses.
+- 1/16: One pulse for every 16 input pulses.
+
+## Settings
+- Every Nth: How many input pulses make one pulse on the first output, 2 to 64. Changing it restarts the count of that output.
+
+## See
+- triggers-and-gates
+- time-and-tempo
+- Link Clock
+- Phase Scaler
+
+# Node: Clock Gen
+Makes a number of evenly spaced pulses out of one cycle of a phase.
+
+## Why
+A phase is smooth, but many nodes want a pulse: to start an envelope, to step a sequencer, to fire an effect burst. With Clock Gen you pick how many pulses you want per cycle. With the bar phase of a clock and a Count of 16 you get a pulse on every sixteenth note.
+
+## How
+- Wire a phase into phase. The output fires each time the phase passes a multiple of 1 divided by Count, and at the wrap from 1 to 0. Count 4 gives pulses at 0, 0.25, 0.5 and 0.75 of the cycle.
+- The pulse is one tick long. Wire it to trigger inputs.
+- The phase has to move forward. A phase that moves backwards does not fire anything.
+- For pulses at another speed, change Count or scale the phase first with a Phase Scaler.
+- A phase that stays where it is gives no pulses.
+
+## Inputs
+- phase: The phase to cut up, 0 to 1. It is expected to wrap from 1 to 0 as it runs.
+
+## Outputs
+- trigger: A short pulse each time the phase crosses one of the Count steps in a cycle.
+
+## Settings
+- Count: How many pulses per cycle of the phase, 1 to 64. The default is 4.
+
+## See
+- phase
+- triggers-and-gates
+- Phase Scaler
+- Link Clock
+
+# Node: Time to Phase
+Turns a time into a phase. A trigger starts a run from 0 to 1 that takes the time you set.
+
+## Why
+Fades and sweeps in LightBeat are phases, so the time lives in one place. Time to Phase is that place. Wire its phase to what should last that long: a Transition, a snapshot fade, an effect, a scene fade in an Effect Stack. To make a fade longer or shorter you change one number here.
+
+## How
+- Send a trigger and the phase runs from 0 to 1 in Time seconds, then holds at 1 until the next trigger. A new trigger while it runs starts again from 0.
+- With Run continuously on it never stops: the phase goes from 0 to 1 and wraps. It is then a free-running ramp with a period of Time. A trigger restarts it from 0.
+- Time is in seconds, from 0.01 to 60. It runs on real time, not on the tempo. For a length in beats use a clock phase and a Phase Scaler.
+- running is high while the phase moves. It goes low as the phase reaches 1, so you can use it to know that a fade is done.
+- With nothing wired and Run continuously off, the phase stays at 0.
+
+## Inputs
+- trigger: A rising edge starts a run from 0.
+
+## Outputs
+- phase: The progress of the run, 0 to 1. After a single run it stays at 1.
+- running: High while a run is going. With Run continuously on it is always high.
+
+## Settings
+- Time: How long one run takes, in seconds, 0.01 to 60.
+- Run continuously: Repeats the run without end instead of stopping at 1.
+
+## See
+- phase
+- time-and-tempo
+- Phase Scaler
+- Effect Stack
+
+# Node: Phase Accumulator
+Turns a wrapping phase into a running counter that stops at a minimum and a maximum.
+
+## Why
+An endless encoder, such as a knob on an X1 or a Push 1, sends a phase that wraps around from 1 to 0 as you turn it. That is no use as a master brightness or a speed. The Phase Accumulator follows the turning in both directions and adds it up into a value that moves up and down between limits and stays there.
+
+## How
+- Wire the phase of an encoder, or any wrapping value, into in. Turning forward counts up, backward counts down. The jump from 1 to 0 counts as a small step forward and the jump from 0 to 1 as a small step back.
+- The result is held between Min and Max. At the limit it stops, and turning back moves it right away.
+- Scale says how far the output moves for one full turn of the input phase. With 24, which matches the 24 clicks of an X1 encoder, one click is exactly 1.
+- Defaults are Min -5 and Max 5. For a 0 to 1 control use Min 0, Max 1 and a Scale of 1 or less, so that one turn goes across the range.
+- A rising edge on reset sets the value to 0. If 0 lies outside the limits, the value goes to the nearest limit.
+- The value is saved with the project.
+- Keep Min below Max.
+
+## Inputs
+- in: The wrapping phase to follow, 0 to 1. The first value it sees only sets the starting point and moves nothing.
+- reset: A rising edge sets the value to 0.
+
+## Outputs
+- out: The counted value, between Min and Max.
+
+## Settings
+- Min: The lowest the value goes, -1000 to 1000.
+- Max: The highest the value goes, -1000 to 1000. Keep it above Min.
+- Scale: How far the output moves for a full turn of the input phase, 0.1 to 256. 24 gives one unit per X1 click.
+
+## See
+- phase
+- X1
+- Push 1
+- Scale Offset

@@ -82,6 +82,8 @@ impl LightBeatApp {
 
         self.handle_shortcuts(ctx);
 
+        self.show_help(ctx);
+
         self.handle_close_and_dialogs(ctx);
     }
 
@@ -437,6 +439,10 @@ impl LightBeatApp {
                     });
                 });
                 ui.menu_button("Help", |ui| {
+                    if ui.add(egui::Button::new("Help").shortcut_text("F1")).on_hover_text("The topic index; F1 opens the help of the selected node").clicked() {
+                        ui.close_menu();
+                        self.open_help_index();
+                    }
                     if ui.button(format!("About LightBeat {}...", version::version())).clicked() {
                         ui.close_menu();
                         self.show_about = true;
@@ -825,6 +831,9 @@ impl LightBeatApp {
         egui::CentralPanel::default().show(ctx, |ui| {
             self.graph.collapse_wires = self.config.collapse_parallel_wires;
             match self.view {
+                // The help shows the selected node itself, so the canvas does
+                // not draw it a second time under the sheet.
+                View::Patch if self.help.is_some() => self.graph.help_backdrop(),
                 View::Patch => self.graph.show(ui, self.config.snap_to_grid),
                 View::Desk => to_patch = self.graph.show_desk(ui).to_patch,
             }
@@ -901,6 +910,14 @@ impl LightBeatApp {
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
             self.save_command(ctx, None);
         }
+        self.help_keys(ctx, typing);
+        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+            widgets::nodes::desk::toggle_fullscreen(ctx);
+        }
+        // The help is read, not worked in: nothing behind it may react to a key.
+        if self.help.is_some() {
+            return;
+        }
         if super::view::find_allowed(self.view, typing) && ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::F)) {
             self.graph.open_find();
         }
@@ -920,9 +937,6 @@ impl LightBeatApp {
             } else {
                 self.graph.go_bookmark(slot);
             }
-        }
-        if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-            widgets::nodes::desk::toggle_fullscreen(ctx);
         }
         if !typing && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::O)) {
             self.request_action(ctx, PendingAction::Open);

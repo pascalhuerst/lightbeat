@@ -750,8 +750,27 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     table
 }
 
+/// Every node type with its category, in the order of the Add Nodes panel:
+/// what the help index lists.
+pub(crate) fn help_index_nodes() -> Vec<(String, String)> {
+    node_table().iter().map(|d| (d.category.to_string(), d.name.to_string())).collect()
+}
+
+/// A new node of `type_name` as the help sees it, for the page of a node the
+/// user did not select: its ports and settings as a node added by hand has
+/// them. The engine half is only asked for its settings, and its beat
+/// subscriptions are dropped with it.
+pub(crate) fn help_facts(ctx: &NodeContext, type_name: &str) -> Option<crate::help::page::NodeFacts> {
+    let desc = node_table().into_iter().find(|d| d.name == type_name)?;
+    let ctx = NodeContext { wanted_beats: Rc::new(RefCell::new(Vec::new())), ..ctx.clone() };
+    let widget = (desc.widget)(NodeId(0), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
+    widget.apply_default_promoted();
+    let params = (desc.engine)(NodeId(0), &ctx).params();
+    Some(crate::help::facts::facts_of(widget.as_ref(), desc.category, &params, true))
+}
+
 impl LightBeatApp {
-    fn node_context(&self) -> NodeContext {
+    pub(crate) fn node_context(&self) -> NodeContext {
         NodeContext {
             snapshot: Arc::clone(&self.snapshot),
             input_controllers: self.input_controllers.shared.clone(),

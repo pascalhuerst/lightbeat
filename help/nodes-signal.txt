@@ -1,0 +1,327 @@
+# Node: LFO
+A low-frequency oscillator: a wave that rises and falls over and over, slowly enough to see on a light.
+
+## Why
+The LFO is the simplest way to make something move without touching it. Wire it to a brightness, a position or any setting and the value sweeps back and forth by itself.
+
+It runs on its own clock, at a rate in Hz, and does not follow the tempo. To make a wave that stays in time with the music, switch on Phase input and drive it from a phase, for example from a clock. Then the wave is a function of that phase, one cycle per cycle of the phase.
+
+## How
+- For a smooth sweep use Sine or Triangle. For a hard on and off use Square. For a ramp that jumps back use Saw, or Reverse Saw for the other direction.
+- Random picks a new value at the start of every cycle and holds it until the next. It is a steady stream of random steps.
+- Many things want 0 to 1 and not -1 to 1, for example a brightness. Switch on Unipolar.
+- To turn the wave into a wider range use Amplitude. A negative Amplitude flips the wave upside down.
+- Wire a trigger into the input to restart the cycle from the beginning on every pulse. That keeps a free-running wave lined up with something that starts at a known moment.
+- With Phase input on, the wire is the clock. Wire in a phase from a clock node (with a Phase Scaler if you want it faster or slower) and the wave follows the tempo.
+- The phase output of the free-running LFO is a sawtooth from 0 to 1. Use it to drive other things in step with the wave.
+
+## Inputs
+- trigger: A rising edge restarts the cycle at its beginning. For the Random waveform it also picks a new value. Shown only while Phase input is off.
+- phase: With Phase input on, this is the clock of the wave. The wave is read at this position of its cycle, so the output follows the wire exactly. A phase outside 0 to 1 wraps around.
+
+## Outputs
+- out: The wave. Between -1 and 1, or between 0 and 1 with Unipolar, multiplied by Amplitude.
+- phase: Where the LFO is in its cycle, 0 to 1, from 0 at the start of the cycle. Not there while Phase input is on, because then the phase comes from outside.
+
+## Settings
+- Rate: How many cycles a second, from 0.01 to 20 Hz. Not used while Phase input is on.
+- Waveform: The shape of the wave: Sine, Triangle, Saw, Reverse Saw, Square, Random or Cosine. Cosine is a sine that starts at its peak. Triangle and Saw start at the bottom of their range. Square is high in the first half of the cycle and low in the second.
+- Unipolar (0..1): Squeezes the wave into 0 to 1 instead of -1 to 1.
+- Phase input: Makes the wire the clock. The LFO then has no rate of its own, no trigger input and no phase output. Switching it changes the ports.
+- Amplitude: A factor on the finished output, from -10 to 10. At 1 the wave keeps its range, at 2 it swings twice as far, and a negative value inverts it.
+
+## See
+- phase
+- promoted-params
+- Phase Scaler
+
+# Node: Step Sequencer
+A row of values you set by hand, played one step at a time. It outputs the value of the current step, the number of the step and a pulse whenever the step changes.
+
+## Why
+This is how you write a pattern: a brightness that is high on beats one and three, a hue that walks through a short list, a position that jumps between four marks. The steps are faders drawn in the node. Drag across them to paint a pattern.
+
+There are two ways to move through the steps. In Phase mode a phase wire sets the position, so the pattern runs in time with whatever drives the phase, for example a clock. In Trigger mode every pulse moves to the next step, so you step it with beats, a button or any other trigger.
+
+## How
+- In Phase mode the whole pattern is spread over one cycle of the phase. With 8 steps and a phase from a clock, each step lasts an eighth of the cycle. Slow the phase down with a Phase Scaler to stretch the pattern over more beats.
+- In Trigger mode the first pulse after the node is made, after a reset or after switching Mode plays step 1, the next one step 2, and after the last step it goes back to step 1. Until the first pulse the output shows the value of step 1.
+- A pulse on reset (Trigger mode) goes back to the start, and the next trigger plays step 1 again. The reset itself does not make a pulse on the trigger output.
+- The trigger output fires on every change of step. Use it to fire an Envelope or an effect only when the step moves. With a single step it fires only once.
+- Step values are 0 to 1. Put a Scale Offset or Range to Unit after it if you need another range.
+- Changing Steps keeps the values you set. New steps at the end start at 0, and removed steps are lost.
+
+## Inputs
+- phase: Phase mode: where in the cycle the sequencer is, 0 to 1. The step is the phase times the number of steps, rounded down. Values outside 0 to 1 wrap around.
+- trigger: Trigger mode: a rising edge moves to the next step.
+- reset: Trigger mode: a rising edge goes back to the first step. The next trigger then plays step 1.
+
+## Outputs
+- trigger: A short pulse on every change of step.
+- out: The value of the current step, 0 to 1 as drawn.
+- step: The number of the current step, counted from 0.
+
+## Settings
+- Steps: How many steps the pattern has, 1 to 64.
+- Mode: Phase (a phase wire picks the step) or Trigger (each pulse moves on). Switching it changes the inputs and starts again from the first step.
+
+## See
+- phase
+- triggers-and-gates
+- Counter
+- Phase Scaler
+- Lookup Table
+
+# Node: Envelope
+Shapes a value over time. In the first three modes a gate or trigger starts a rise and fall (ADSR, AD, AR). In the others it follows or slows down a signal you give it (the Follower and Slope modes).
+
+## Why
+A hard on and off looks like a switch. An envelope gives a light a body: a flash that fades out, a pad that swells while a key is held, a level that jumps up with the kick and sinks back. Wire a trigger or a gate in, and wire the output to a brightness or to the amount of an effect.
+
+The follower and slope modes work the other way round. They take a jumpy signal, for example a level from an audio input, and give back a calmer version of it, for example with a quick rise and a slow fall.
+
+## How
+- ADSR is for a held key: the level rises in Attack, falls to Sustain in Decay, stays there while the gate is high, and falls to 0 in Release when the gate goes low. Use it with a button or any gate that has a length.
+- AD ignores how long the gate is high. Every rising edge plays the whole rise and fall. This is the one for beat triggers, for example from a clock or a drum trigger.
+- AR rises to 1, holds while the gate is high and falls on release.
+- A new gate during a running envelope starts the rise again from the current level, with no jump back to 0.
+- Follower tracks the absolute value of the signal with one time constant. Follower-RF has a separate rise and fall time. Slope up only slows the rises and lets falls through at once, Slope down only slows the falls and lets rises through at once.
+- The `signal` output is the signal on `in` multiplied by the envelope. In the gated modes that needs something on `in`, otherwise it is 0. If you only want the shape, use `out`.
+- A positive curve starts slowly and ends fast, a negative one the opposite. Drag the line in the node to bend it and the points to change the times.
+- Which settings you see depends on the mode, and the names of the time settings change with it (Tau, Rise, Fall).
+
+## Inputs
+- in: The signal. In the gated modes it is multiplied by the envelope to make the `signal` output. In the Follower and Slope modes it is what is followed. Unconnected, it is 0.
+- gate: ADSR, AD and AR modes: the rising edge starts the envelope. In ADSR and AR the falling edge starts the release. A level of 0.5 or more counts as high. The Follower and Slope modes do not use it.
+
+## Outputs
+- out: The envelope, 0 to 1, in the gated modes. In the Follower and Slope modes it is the followed signal itself.
+- signal: In the gated modes, the input multiplied by the envelope. In the Follower and Slope modes the same as `out`.
+
+## Settings
+- Attack: The time of the rise from the current level to 1, 0.001 to 1 s.
+- Decay: The time of the fall from 1 to the Sustain level (ADSR) or to 0 (AD), 0.001 to 1 s.
+- Sustain: The level held while the gate stays high, 0 to 1. Only in ADSR.
+- Release: The time of the fall to 0 after the gate goes low, 0.001 to 2 s.
+- Mode: ADSR, AD, AR, Follower, Follower-RF, Slope up or Slope down. Changing it resets the envelope to 0.
+- Attack curve: The bend of the rise, -1 to 1. 0 is a straight line.
+- Decay curve: The bend of the decay, -1 to 1. 0 is a straight line.
+- Release curve: The bend of the release, -1 to 1. 0 is a straight line.
+- Tau: Follower mode: the time constant of the smoothing, in seconds. After this time the output has covered about two thirds of a step in the signal.
+- Rise: Follower-RF and Slope up: the time constant for rising signals, in seconds. After this time the output has covered about two thirds of a step.
+- Fall: Follower-RF and Slope down: the time constant for falling signals, in seconds.
+
+## See
+- triggers-and-gates
+- Smoothing
+- Trigger Hold
+- Transition
+
+# Node: Random
+A new random value on every trigger, held until the next one.
+
+## Why
+Randomness keeps a show from looking mechanical: a different hue on every beat, a fixture that points somewhere new, a brightness that never repeats. Wire a beat trigger in and the value changes in time with the music.
+
+## How
+- The output is a new value between Min and Max at every rising edge, and holds in between. Before the first trigger the output is 0.
+- Set Steps to 2 or more to pick from that many evenly spaced values between Min and Max instead of any value. With Steps at 4 and the range 0 to 1 you get 0, one third, two thirds and 1. This is the way to pick one of a few colors, positions or speeds.
+- No repeat keeps the same step from coming up twice in a row. It only matters with Steps of 2 or more.
+- Glide slides the output to the new value over some milliseconds instead of jumping. Leave it at 0 for hard changes.
+- Trigger it from a Clock Divider output to change the value every few beats.
+- Two Random nodes do not follow the same sequence.
+- The last value is saved with the project.
+
+## Inputs
+- trigger: A rising edge draws a new value.
+
+## Outputs
+- out: The current value, between Min and Max.
+
+## Settings
+- Min: The value at the bottom of the range, -1000 to 1000.
+- Max: The value at the top of the range, -1000 to 1000. If Max is below Min the range is simply turned around.
+- Steps: 0 or 1 for any value between Min and Max. 2 to 64 for that many evenly spaced values.
+- No repeat: With Steps on, never pick the same step twice in a row.
+- Glide: The time in milliseconds the output takes to slide to a new value, 0 to 5000. 0 jumps.
+
+## See
+- Sample & Hold
+- Clock Divider
+- triggers-and-gates
+- Multiplexer
+
+# Node: Sample & Hold
+Takes a copy of its input on every trigger and holds that copy until the next trigger.
+
+## Why
+A signal that moves all the time is often too much. A sample and hold freezes it at the moment you want: a color picked from a slow wave on every beat, a position sampled on the kick, a level that changes only when you say so. It works on any kind of signal, not only numbers.
+
+## How
+- Wire the signal to `in` and a beat or a button to `trigger`. The output stays put between triggers.
+- Leave Type on Auto and the node takes the type of the first wire you connect. Color, Position, Palette and Gradient wires are held as a whole.
+- Sample an LFO to get a stepped version of it, or the output of a Random to get a value you can also freeze from another trigger.
+- Until the first trigger the output is 0.
+- The held value is saved with the project.
+- Changing the type rebuilds the ports and clears the held value. Wires that no longer fit are removed.
+
+## Inputs
+- in: The value to sample. Its type is set by Type.
+- trigger: A rising edge takes a copy of `in`.
+
+## Outputs
+- out: The value held since the last trigger.
+
+## Settings
+- Type: What kind of signal is held: Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+
+## See
+- triggers-and-gates
+- Random
+- LFO
+- Tick Delay
+
+# Node: Smoothing
+Evens out a signal over time, so that jumps and noise become gentle movement.
+
+## Why
+Faders, audio levels and sensors are jumpy. Straight into a brightness they flicker. A little smoothing makes the light follow like something with weight, and takes out single spikes. It works on any kind of signal, so a color or a position can be smoothed too.
+
+## How
+- Exponential is a soft follower: the output chases the input and takes about the Window to cover two thirds of a jump. It is the choice for a general softening.
+- Moving Average is the mean of the last Window milliseconds. A step in the input arrives as a straight ramp that takes the whole Window.
+- Median takes the middle value of the last Window milliseconds. It removes short spikes completely and keeps clean edges, which neither of the others do. Use it on noisy hardware values.
+- For a fast rise and a slow fall, or the other way round, use an Envelope in Follower-RF, Slope up or Slope down mode instead.
+- Do not smooth a phase that wraps. At the jump from 1 back to 0 the result sweeps back through all the values. Smooth the value you make from the phase instead.
+- Changing Mode or Window clears the history of the two averaging modes.
+
+## Inputs
+- in: The signal to smooth. Its type is set by Type.
+
+## Outputs
+- out: The smoothed signal.
+
+## Settings
+- Mode: Exponential, Moving Average or Median.
+- Window: How long the smoothing is, in milliseconds, 1 to 2000. For Exponential it is the time to cover about two thirds of a step, for the other two the length of the stretch that is averaged or sorted.
+- Type: What kind of signal is smoothed. Auto takes the type of the first wire you connect. Changing it rebuilds the ports and sets the output to 0.
+
+## See
+- Envelope
+- Tick Delay
+- Scale Offset
+- port-types
+
+# Node: Transition
+Moves from one value to another when it is triggered, following a phase and an easing curve.
+
+## Why
+When something changes, it often looks better if it glides: a color that fades to the next one on a beat, a position that swings to a new mark, a level that eases up. A Transition holds the picture of that change. The trigger says when to start, the value on `in` says where to, and a phase says how far along it is.
+
+The phase does the timing, so the move can follow the tempo or a time. For a time in seconds, drive the phase with Time to Phase.
+
+## How
+- At each rising edge of the trigger the node takes its current output as the start and the value on `in` at that moment as the goal. It then moves from start to goal as the phase moves forward. When the phase has advanced by 1 in total, the output has arrived.
+- Only forward movement of the phase counts. A jump from 1 back to 0 is taken as a wrap and counts as a small step forward. A phase that stands still holds the move where it is. Without a phase wired nothing moves after the trigger.
+- Triggering during a move starts a new one from wherever the output is now, so there is no jump.
+- Leave Type on Auto and the node takes the type of the first wire. It can move numbers, colors, positions, palettes and gradients.
+- With Type on Phase out there is no value. The output is the eased phase itself, from 0 to 1 after each trigger. This is a curve shaper: use it to ease the fade of an effect stack that shows scenes.
+- Curve picks the easing. Ease In starts slowly, Ease Out ends slowly. Bounce and Elastic overshoot, so do not use them where the value must stay inside 0 to 1.
+
+## Inputs
+- in: The goal value. Its type is set by Type. It is read at the moment of the trigger. Not there with Type on Phase out.
+- trigger: A rising edge starts a move from the current output to the value on `in`.
+- phase: The progress. Only forward movement counts, and a forward move of 1 in total completes the transition.
+
+## Outputs
+- out: The moving value. Same type as `in`.
+- phase: With Type on Phase out: the eased phase, 0 to 1. It takes the place of `out`.
+
+## Settings
+- Type: Auto, Number, Color, Palette, Phase out, Position or Gradient. Auto takes the type of the first wire. Phase out makes a curve shaper with no value. Changing it rebuilds the ports.
+- Curve: The easing of the move: Linear, the Quad, Cubic and Expo curves each in the In, Out and In/Out form, and Bounce and Elastic.
+
+## See
+- phase
+- Time to Phase
+- Phase Scaler
+- effect-stacks
+- Smoothing
+
+# Node: Const Value
+A fixed number that you type or drag in the node.
+
+## Why
+A constant gives a wire something steady to read: the brightness a Fill should have, the second input of a Mul, the level for a compare. It is also a handy place to change a number by hand while the show runs, and to put on the Desk or on the front panel of a subgraph.
+
+## How
+- Drag the number in the node or type it. The value goes from -1000000 to 1000000.
+- The Output type setting turns it into a Const Logic (a switch) or a Const Phase (0 to 1) and back.
+- When you add one from a port menu it starts with the neutral value of that port: 1 for the inputs of Mul and Div, 0 otherwise.
+- Pin it to the Desk or a front panel to get a number you can turn during the show.
+- For a number that changes with the music, use an LFO, a Random or a fader instead.
+
+## Outputs
+- out: The number you set.
+
+## Settings
+- Value: The number it outputs, -1000000 to 1000000.
+- Output type: Number, Logic or Phase. It makes the node one of its siblings and changes the range of the value (0 to 1 for the other two).
+
+## See
+- Const Logic
+- Const Phase
+- desk
+- front-panels
+
+# Node: Const Logic
+A switch that is on or off, and stays like that until you click it.
+
+## Why
+Some things in a patch just need to be on or off: allow a chase, enable an effect, pick between two sources with a Multiplexer. A Const Logic is that switch, written into the patch. It is also a good thing to put on the Desk.
+
+## How
+- Click the node to flip it between LOW (0) and HIGH (1).
+- Wire it into a gate or a reset, or into the select of a Multiplexer.
+- It makes a level, not a pulse. To get a pulse when it is flipped, put a Change Detect after it.
+- The Output type setting turns it into a Const Value or Const Phase and back.
+- For a switch that is flipped by pulses from a button or the beat, use a Toggle Bank.
+
+## Outputs
+- out: 1 while HIGH, 0 while LOW.
+
+## Settings
+- Value: The level it outputs. 0 is LOW, 1 is HIGH. In the node you click it.
+- Output type: Number, Logic or Phase. It makes the node one of its siblings.
+
+## See
+- triggers-and-gates
+- Const Value
+- Toggle Bank
+- Change Detect
+- desk
+
+# Node: Const Phase
+A fixed position inside a cycle, from 0 to 1.
+
+## Why
+Wherever a phase is wanted, this gives one that does not move: an effect held at a chosen point of its cycle, a start position for a pattern, or the fade of an effect stack fixed at half. For a phase that runs, use a clock or a Time to Phase.
+
+## How
+- Drag the value in the node. It goes from 0 to 1.
+- Wire it into a `phase` input to freeze what the receiving node shows at that point.
+- To shift a running phase by a fixed amount, use the Offset of a Phase Scaler.
+- The Output type setting turns it into a Const Value or Const Logic and back.
+
+## Outputs
+- out: The phase you set, 0 to 1.
+
+## Settings
+- Value: The phase it outputs, 0 to 1.
+- Output type: Number, Logic or Phase. It makes the node one of its siblings.
+
+## See
+- phase
+- Const Value
+- Phase Scaler
+- Time to Phase

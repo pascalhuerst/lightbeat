@@ -46,6 +46,7 @@ src/
 │   │                             # inspector panel, canvas, shortcuts, dialogs.
 │   ├── panels.rs                 # Add Nodes panel, Setup window, frame inspector.
 │   ├── macros.rs                 # macro library actions and dialogs.
+│   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
 │   └── update_ui.rs              # Software update and About windows.
 ├── engine/
@@ -157,6 +158,9 @@ src/
 ├── midi_io.rs                    # MidiHub for the MIDI Input/Output nodes.
 ├── dmx_input/                    # DmxInputHub + Art-Net receiver (artnet.rs).
 ├── macros/                       # .lbm library of reusable subgraphs.
+├── help/                         # Help texts: parser, lookup, page model,
+│                                 # coverage tests (section 3f). The texts
+│                                 # themselves are in `help/` at the root.
 ├── theme.rs                      # ALL UI colors (neutrals, SEM_*, TYPE_*).
 ├── perf.rs                       # Lock-free Gauge counters, NodeProfiler.
 ├── latency.rs                    # Global clock lead in ms.
@@ -193,7 +197,7 @@ Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
 (View menu; tabs Interfaces, Fixture templates, Objects, Groups, Color
 palettes, Palette groups, Gradient presets, Audio inputs, Input controllers,
 DMX inputs; all built from `widgets/setup_ui.rs`) and **DMX Monitor** (View menu). All of this is in `app/frame.rs`
-(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` on exit, on Ctrl+S and on
+(`update_frame`) and `app/panels.rs`. The setup is written to `setup.json` about 2 s after any change (`SETUP_SAVE_DELAY`), on exit, on Ctrl+S and on
 import; the project only when saved.
 
 ---
@@ -303,7 +307,8 @@ import; the project only when saved.
   picture; without them strips fall into rows by their spans (the shelf's
   halves that touch share a row) and fixtures spread along the axis on the
   middle line. `Geometry::rows` ranks the heights for the stack preview.
-  Wave Loop can travel Down/Up as well as along x. Still 2D; 3D is not planned.
+  Wave Loop, Chase Loop and Comet Burst share six directions
+  (`effects/direction.rs`: Right, Left, Outward, Inward, Down, Up). Still 2D; 3D is not planned.
 - The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
   this stack marked, since the sending is by name and not visible as wires.
 
@@ -831,6 +836,69 @@ declarations named below.
 
 ---
 
+## 3f. Help (F1)
+
+- **What it is**: F1 with one node selected opens a large overlay (`app/help.rs`):
+  the real widget of the node, live and usable, in the middle (drawn by
+  `NodeGraph::show_help_node`, `graph/help_node.rs`: the canvas chrome through
+  `draw_node_chrome`, the content through `show_content` at a zoom up to 2, a
+  Subgraph's front panel as on the canvas), each input explained to its left
+  and each output to its right with a leader line to its port dot, then
+  Settings, How and See also. Without a selection F1 and Help, Help show the
+  topic index. F1 or Esc closes. While it is open the canvas is not drawn (like
+  the Desk, so no widget draws twice per frame; `NodeGraph::help_backdrop` does
+  the per-frame upkeep) and `handle_shortcuts` returns early, so nothing behind
+  it reacts to a key. The "?" in the inspector and the node menu entry leave a
+  note with `help::request`.
+- **The texts are plain files** in `help/` (repository root), embedded by
+  `src/help/files.rs` (the one list of files; a new file must be added there):
+  `common.txt`, `topics.txt` and `nodes-<category lowercase>.txt`, one per
+  `CATEGORIES` entry. Format (`src/help/parse.rs`, errors name file and line):
+
+  ```
+  # Node: LFO                  the type name exactly as in node_table()
+  Lead: one or two sentences.
+
+  ## Why                       paragraphs (a blank line starts a new one)
+  ## How                       `- ` bullets only, one practical hint each
+  ## Inputs / Outputs / Settings   `- name: text` (name ends at the first ": ")
+  ## See                       `- ` topic ids or node type names
+
+  # Topic: bus | Buses         kebab-case id, title
+  Lead.
+  ## Any heading              paragraphs and `- ` bullets, any number of sections
+  ## See
+
+  # Ports   /   # Settings     in common.txt: `- name: text` for names that
+                               mean the same everywhere (in, out, trigger, ...)
+  ```
+
+  A bullet continues on the next lines until a blank line. Inline markup is
+  only `*emphasis*` and `` `code` ``; `\*` and `` \` `` are the plain
+  characters, and a marker with no partner is an error.
+- **Lookup order** for a port (`Library::port_text`) or setting
+  (`setting_text`): the node's own entry, its own pattern for numbered names
+  (`in 3` -> `in N`), the common entry, the common pattern. A port that exists
+  because a setting was promoted gets "The setting X as an input: <setting
+  text>" (`page::port_text`); Snapshot select/fade ports use the common
+  entries named `Snapshot select` / `Snapshot fade`. Settings are looked up by
+  the name the inspector shows (`param_display`). A node without an entry still
+  gets a page: its `description()`, its ports and settings with whatever common
+  texts resolve (`page::node_page`).
+- **Coverage tests** (`src/help/coverage.rs`): the files parse, every `## See`
+  target is a topic or a node type, no entry is for a missing node type, and
+  every node in `HELP_COMPLETE_CATEGORIES` / `HELP_COMPLETE_NODES` has an
+  entry with a lead, Why and How, and a text for every default port and every
+  `params()` setting (hidden ones too). The to-do list for everything else:
+  `cargo test help_is_complete -- --ignored --nocapture` prints every gap as
+  `node | what | name`; `LIGHTBEAT_HELP_CATEGORY=math` restricts it to one
+  category. When a category is finished, add it to `HELP_COMPLETE_CATEGORIES`.
+- **A new node needs its help entry** in its category's file (see the
+  checklist); write it from the engine code, not from memory: intention and
+  use, plain short sentences, second person.
+
+---
+
 ## 4. Adding a new node — checklist
 
 1. **Engine file**: `src/engine/nodes/<dir>/<snake_name>.rs` — define struct +
@@ -862,7 +930,11 @@ declarations named below.
    and `total_channels(outputs)`; for dynamic ports pass a generous max.
 6. Quick add finds the node as `<category>/<name>`; add a line to
    `widgets/nodes/paths.rs` only for a shorter alias (`math/mul`).
-7. Names: edge inputs are "trigger" ("gate" for levels, "reset"), a single
+7. **Help**: add a `# Node: <name>` entry to `help/nodes-<category>.txt`
+   (lead, Why, How, and a line for each port and setting that `help/common.txt`
+   does not already explain) and run `cargo test help_is_complete -- --ignored`
+   for your category (section 3f).
+8. Names: edge inputs are "trigger" ("gate" for levels, "reset"), a single
    main signal is "in" / "out" and comes before the trigger, numbered ports
    count from 1 with a space ("in 1"), a 0..1 scaler is "amount", an effect's
    colour input is "gradient", times are seconds or ms with a unit.

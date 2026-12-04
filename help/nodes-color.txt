@@ -1,0 +1,306 @@
+# Node: Components to Color
+Builds one color wire from separate numbers: red, green and blue, or hue, saturation and value, and so on.
+
+## Why
+Colors travel on one wire, but you often make them from numbers: an LFO for the hue, a fader for the brightness, a beat-driven envelope for the white. This node puts those numbers together into a color you can send to an effect, a Color Modifier or a Color Display.
+
+## How
+- A new node has one white-ringed port. The first wire you connect, on either side, makes it an RGB node. Pick HSV, RGBW or CMY in the inspector if you want another way of mixing.
+- For a color that cycles through the rainbow, use HSV: wire an LFO or a Time to Phase into H and set S and V by hand or from faders. H wraps around, so 1 is the same color as 0.
+- Unconnected inputs are 0. In HSV mode that means black until you give V a value.
+- RGBW adds the white input to red, green and blue. It makes a lighter color, it does not send a white channel to a fixture.
+- CMY is the inverse of RGB: 0 is full color, 1 is none.
+- Switching the mode by hand removes wires that no longer fit.
+
+## Inputs
+- ?: The port of a node that has no mode yet. It takes any signal. Connect something and the node becomes an RGB node.
+- R: The red amount, 0 to 1.
+- G: The green amount, 0 to 1.
+- B: The blue amount, 0 to 1.
+- H: The hue, 0 to 1 around the color wheel. 0 and 1 are red.
+- S: The saturation, 0 (grey or white) to 1 (full color).
+- V: The value, the brightness of the color, 0 to 1. At 0 the color is black.
+- W: The white amount, 0 to 1. It is added to red, green and blue.
+- C: The cyan amount. Red is 1 minus this.
+- M: The magenta amount. Green is 1 minus this.
+- Y: The yellow amount. Blue is 1 minus this.
+
+## Outputs
+- ?: The port of a node that has no mode yet. It gives nothing but 0.
+- color: The finished color, as red, green and blue. In RGBW mode the sums are not limited to 1.
+
+## Settings
+- Mode: How the inputs are read: Auto (not decided yet), RGB, HSV, RGBW or CMY. Changing it changes the input ports.
+
+## See
+- Color to Components
+- Color Modifier
+- Colors to Palette
+- port-types
+
+# Node: Color to Components
+Splits a color into separate numbers: red, green and blue, or hue, saturation and value, and so on.
+
+## Why
+Sometimes the color is the signal that should drive something else: the brightness of a color can open a fader, its hue can move a position. This node reads a color and gives you its parts as plain numbers. The reverse is Components to Color.
+
+## How
+- A new node has one white-ringed port. The first color you wire into it makes it an RGB node. Pick HSV, RGBW or CMY in the inspector to read the color another way.
+- HSV gives hue, saturation and value, each 0 to 1. Use V as a brightness signal, or H to follow the hue of a color.
+- RGBW takes the common part of red, green and blue out as white (the smallest of the three) and keeps the rest in R, G and B. It is a plain split, not tuned to a fixture's white LED.
+- Only a color wire makes a node decide its mode on the input side. Another wire type leaves it undecided.
+- To split a palette or a gradient first, use Palette to Colors or Gradient to Colors.
+
+## Inputs
+- ?: The port of a node that has no mode yet. It takes any signal. Wire in a color and the node becomes an RGB node.
+- color: The color to split.
+
+## Outputs
+- ?: The port of a node that has no mode yet. It gives nothing but 0.
+- R: The red amount, 0 to 1.
+- G: The green amount, 0 to 1.
+- B: The blue amount, 0 to 1.
+- H: The hue, 0 to 1 around the color wheel. 0 and 1 are red.
+- S: The saturation, 0 (grey or white) to 1 (full color).
+- V: The value, the brightness of the color, 0 to 1.
+- W: The white part, the smallest of red, green and blue. R, G and B have it taken out.
+- C: The cyan amount, 1 minus red.
+- M: The magenta amount, 1 minus green.
+- Y: The yellow amount, 1 minus blue.
+
+## Settings
+- Mode: How the color is read: Auto (not decided yet), RGB, HSV, RGBW or CMY. Changing it changes the output ports.
+
+## See
+- Components to Color
+- Palette to Colors
+- Gradient to Colors
+- port-types
+
+# Node: Palette to Colors
+Splits a palette into its four colors.
+
+## Why
+A palette is four colors on one wire. When you want a single one of them, to drive a fixture directly or to change it with a Color Modifier, this node gives each its own color wire.
+
+## How
+- The palette usually comes from a Palette Select, which picks one of the palettes you made in the setup.
+- The four colors keep their place: primary, secondary, third, fourth. When Palette Select picks another palette, all four outputs change together.
+- To put four colors back together, use Colors to Palette.
+- To see a color, wire an output to a Color Display.
+
+## Inputs
+- palette: The palette to split.
+
+## Outputs
+- primary: The first color of the palette.
+- secondary: The second color of the palette.
+- third: The third color of the palette.
+- fourth: The fourth color of the palette.
+
+## See
+- Colors to Palette
+- Palette Select
+- Color Display
+- palettes-and-gradients
+
+# Node: Colors to Palette
+Combines four colors into a palette.
+
+## Why
+Palettes are what you hand to nodes that work on a set of colors. When the colors come from the graph, for example from Components to Color nodes that are driven by an LFO, this node makes the palette out of them.
+
+## How
+- Each of the four inputs takes a color wire. An input with nothing wired is black.
+- The result is the same kind of palette as one from the setup, so it can go into a Palette to Gradient or a Palette to Colors.
+- To change one color of an existing palette, split it with Palette to Colors, change the one, and put the four back together here.
+
+## Inputs
+- primary: The first color of the palette.
+- secondary: The second color of the palette.
+- third: The third color of the palette.
+- fourth: The fourth color of the palette.
+
+## Outputs
+- palette: The four colors as one palette.
+
+## See
+- Palette to Colors
+- Palette to Gradient
+- Components to Color
+- palettes-and-gradients
+
+# Node: Gradient to Colors
+Splits a gradient into the color, position and alpha of its stops.
+
+## Why
+A gradient is up to eight color stops on one wire. When you want to read a single stop, to drive something from a position or to recolor one end, this node gives each stop its own color, position and alpha.
+
+## How
+- The stops come out in order of their position along the gradient, not in the order they were made. Stop 1 is the one nearest to 0.
+- Set Stops to the number of stops you want to see, from 2 to 8. A new node shows 4. Each stop has three outputs, so the node grows with the setting. If the gradient has fewer stops than you show, the extra outputs are 0. If it has more, the later ones are not shown.
+- Alpha is how opaque the stop is. 1 is opaque, 0 is see-through.
+- To build a gradient from parts, use Colors to Gradient. To change all stops the same way, use a Color Modifier.
+
+## Inputs
+- gradient: The gradient to split.
+
+## Outputs
+- color N: The color of stop N, as red, green and blue.
+- position N: Where stop N sits along the gradient, 0 to 1.
+- alpha N: How opaque stop N is, 0 to 1.
+
+## Settings
+- Stops: How many stops to show, from 2 to 8. It changes the number of outputs. Wires on outputs that go away are removed.
+
+## See
+- Colors to Gradient
+- Palette to Colors
+- Gradient Source
+- palettes-and-gradients
+
+# Node: Colors to Gradient
+Builds a gradient from stops, each with a color, a position and an alpha.
+
+## Why
+Gradient Source draws a gradient by hand. This node makes one from the graph, so a stop can move on the beat or change color from a signal. The gradient goes to an effect as its color input.
+
+## How
+- Set Stops to the number of stops you need, from 2 to 8. A new node has 4. Each stop has three inputs.
+- A stop without a wired position is spread evenly: with 4 stops they sit at 0, 1/3, 2/3 and 1. A wired position is used for that stop only.
+- A stop without a wired alpha is fully opaque.
+- Colors, positions and alphas are limited to 0 to 1.
+- Stops may be in any order. The gradient sorts them by position.
+- Stops beyond the number you set are not part of the gradient.
+
+## Inputs
+- color N: The color of stop N. Nothing wired is black.
+- position N: Where stop N sits along the gradient, 0 to 1. Leave it unwired to spread the stops evenly.
+- alpha N: How opaque stop N is, 0 to 1. Leave it unwired for opaque.
+
+## Outputs
+- gradient: The gradient made of the stops.
+
+## Settings
+- Stops: How many stops the gradient has, from 2 to 8. It changes the number of inputs. Wires on inputs that go away are removed.
+
+## See
+- Gradient to Colors
+- Gradient Source
+- Palette to Gradient
+- palettes-and-gradients
+
+# Node: Palette Select
+Picks one palette out of a list of palette groups.
+
+## Why
+You make palettes and palette groups in the setup. This node is how a show uses them: it holds a list of groups, and one input chooses the group and one chooses the palette in it. Step through them with a counter, or sweep through them with a phase, and the colors of the whole show change.
+
+## How
+- Add groups in the inspector under Palette Groups. The order of the list is the order of the group numbers: the first is 0. The arrows move them.
+- With Select by set to Index, an input of 0 picks the first, 1 the second and so on. Values are rounded, and numbers past the end wrap around to the start. A Counter wired in makes a palette change on every beat.
+- With Select by set to Phase, the inputs are phases: 0 to 1 is spread over the list, so a slow Time to Phase or LFO sweeps through all palettes.
+- The node follows changes you make to the palettes in the setup.
+- With no groups added, or a group with no palettes, the output is four black colors.
+- Wire the palette into a Palette to Gradient or a Palette to Colors.
+
+## Inputs
+- group: Which group to pick from. By its place in the list in Index mode, or as a phase over the list in Phase mode.
+- palette: Which palette to pick in that group. By its place in the group in Index mode, or as a phase over the group in Phase mode. Unwired it is 0, the first palette.
+
+## Outputs
+- palette: The four colors of the picked palette.
+
+## Settings
+- Select by: Index takes a number (rounded, wrapping at the end), Phase takes 0 to 1 spread over the list. It also changes the type of the two inputs.
+
+## See
+- Palette to Colors
+- Palette to Gradient
+- Counter
+- palettes-and-gradients
+
+# Node: Gradient Source
+Draws a gradient by hand: up to eight stops of color, alpha and position.
+
+## Why
+Gradients are the usual color input of effects. A bar, a wave or a fill takes its color from where it is along the gradient. This node is where you make one. A new node holds black to white.
+
+## How
+- Open the inspector to edit. Each stop has a color picker, a position and an alpha. Add stop adds one, up to 8, and the bin removes one.
+- Load takes one of the gradient presets from the setup. The preset is copied, so changing it later does not change the node. Save preset stores the current stops as a new preset, and Update preset overwrites the one you loaded.
+- Stops can sit in any order. The gradient sorts them by position.
+- An alpha below 1 makes a stop see-through. How that looks depends on what uses the gradient.
+- To change the gradient from the graph, use Colors to Gradient or Palette to Gradient. To change all stops of a gradient together, use a Color Modifier.
+
+## Outputs
+- gradient: The gradient, as set in the inspector.
+
+## See
+- Colors to Gradient
+- Palette to Gradient
+- Color Modifier
+- palettes-and-gradients
+
+# Node: Color Modifier
+Changes a color or a whole gradient in one way: hue, saturation, value, brightness or alpha.
+
+## Why
+Take a color you already have and bend it. Shift its hue around the wheel on the beat, fade it to grey, dim it. With a gradient wired in, every stop is changed the same way, so one node recolors a whole picture.
+
+## How
+- Wire a color or a gradient into the first port. With Type on Auto the node takes the type of the first wire, on either side. A fixed type drops wires that do not fit.
+- The Op setting says what the amount does. Hue Shift adds it to the hue as a fraction of the color wheel, so 0 changes nothing, 0.5 turns to the opposite color and 1 comes back to the start. Saturation, Value, Brightness and Alpha multiply, so 1 changes nothing, 0 takes it all away. Results are held between 0 and 1.
+- Value changes the HSV value. Brightness scales red, green and blue by the amount. Both dim, but they treat a mix of colors a little differently.
+- With nothing wired to amount, the node passes the color through unchanged.
+- Drive amount from an LFO for a slow hue drift, or from a fader on the Desk for a master saturation.
+- Unused stops of a gradient stay unused.
+
+## Inputs
+- ?: The port of a node that has no type yet. It takes any signal. Wire in a color or a gradient and the node takes that type.
+- color: The color to change.
+- gradient: The gradient to change. Every stop is changed in the same way.
+- amount: How much. What it does depends on Op: for Hue Shift it is added to the hue (0 is no change), for the others it is a factor (1 is no change).
+
+## Outputs
+- ?: The port of a node that has no type yet.
+- color: The changed color.
+- gradient: The changed gradient, with its stop positions as they were.
+
+## Settings
+- Type: Auto, Color or Gradient. Auto takes the type of the first wire you connect.
+- Op: What the amount does: Hue Shift, Saturation, Value, Brightness or Alpha. Alpha is only seen on a gradient. On a color it changes nothing.
+
+## See
+- Color to Components
+- Gradient Source
+- Palette to Gradient
+- promoted-params
+
+# Node: Palette to Gradient
+Makes a gradient from a palette: its four colors become four stops.
+
+## Why
+Effects take a gradient for their color. If you work with palettes, for example to change the look of the whole show with a Palette Select, this node turns the palette into the gradient an effect wants. The position of each color is a setting, so you can squeeze colors together or move one with a wire.
+
+## How
+- The primary color is stop 1, the secondary stop 2, and so on. By default they are spread evenly from 0 to 1.
+- Drag the handles on the node, or set the positions in the inspector. Shift while dragging gives fine steps, a double-click puts a handle back.
+- A new node has the four positions as inputs already, so you can wire an LFO to one and have a color slide along the gradient.
+- All stops are fully opaque.
+- If you want more than four stops or alpha, use Colors to Gradient.
+
+## Inputs
+- palette: The palette whose four colors become the stops.
+
+## Outputs
+- gradient: The gradient with four stops.
+
+## Settings
+- Pos N: Where the palette's color N sits along the gradient, 0 to 1. Colors can pass each other, because the gradient sorts the stops by position.
+
+## See
+- Palette Select
+- Colors to Gradient
+- Gradient Source
+- promoted-params

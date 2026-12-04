@@ -426,9 +426,17 @@ pub fn show_inspector(ui: &mut Ui, node: &mut dyn NodeWidget, in_subgraph: bool)
     let type_name = node.type_name();
     // User-set custom title takes the big heading slot; an empty title means
     // "no custom name" so we skip the heading entirely.
-    if !title.is_empty() {
-        ui.heading(title);
-    }
+    // The help button sits at the top right, beside the heading when there is one.
+    ui.horizontal(|ui| {
+        if !title.is_empty() {
+            ui.heading(title);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button(egui_phosphor::regular::QUESTION).on_hover_text("Help for this node (F1)").clicked() {
+                crate::help::request(ui.ctx());
+            }
+        });
+    });
     // The node type sits in its own muted slot, "what kind of thing is this",
     // unless the heading already says it (operators are titled by their symbol).
     if title != type_name {

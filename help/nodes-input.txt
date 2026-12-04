@@ -1,0 +1,681 @@
+# Node: Fader
+A fader you move with the mouse. It outputs a number between 0 and 1.
+
+## Why
+The fader is the basic control for playing a show by hand: master brightness, a speed, a mix between two things. Wire its output to whatever should be under your hand. It can also sit on the Desk, where you play it with the rest of your controls and without the patch around it.
+
+It can also follow a signal. Then it shows the incoming value, and you can take over by hand for a while and give control back.
+
+## How
+- Drag in the fader to set it. Hold Shift while dragging for fine steps. Double-click to put it back to 0, or to the middle with Bipolar on.
+- The output is always 0 to 1. To get -1 to 1 wire it into a Scale Offset with Scale 2 and Offset -1.
+- Switch on Input enabled to wire a signal into the fader. The fader then shows that signal. This is how a hardware fader or a snapshot can move the on-screen fader.
+- With an input wired and Mouse override on, you can grab the fader and your value wins over the input. Pick how you get back: double-click to clear, or let the input cross your value again (the pickup modes).
+- Pickup modes avoid a jump. With "pickup increase" the input takes control again when it rises past your value, with "pickup decrease" when it falls past it.
+- Give the fader a name in the inspector. The name becomes the node's title, wherever the fader is shown.
+- Make the node taller or wider to get a longer throw and so finer control.
+
+## Inputs
+- in: The signal the fader follows. Only there while Input enabled is on. The fader's output is this value, unless you have taken over by hand with Mouse override.
+
+## Outputs
+- out: The fader's value, 0 to 1. With an input and no override it is the input.
+
+## Settings
+- Orientation: Vertical or Horizontal.
+- Input enabled: Adds the input port, so the fader can follow a wire. Off, the fader is only moved by hand.
+- Mouse override: What your hand may do while an input is wired. "No" leaves the fader to the input. "Yes, clear on reset" lets you override it until you double-click. The two pickup modes hand control back to the input when it passes your value, rising or falling.
+- Bipolar: Draws the fill from the middle, and makes a double-click return to the middle. The output stays 0 to 1 with 0.5 in the middle.
+
+## See
+- promoted-params
+- Fader Group
+- Scale Offset
+
+# Node: Color Picker
+A color you pick with the mouse. It outputs that color on a Color wire.
+
+## Why
+Use it to choose the color of an effect by eye: wire it to the gradient input of a Fill or a Bar, or to anything else that takes a color. It is a control, so it can live on the Desk and be changed during the show.
+
+## How
+- Click or drag in the big picture to choose the color: the hue runs from left to right and the saturation from full at the top to none at the bottom.
+- The strip under it sets the brightness. Drag to the left for darker. The swatch next to it shows the result.
+- Make the node taller and the numbers appear: RGB and HSV values you can drag or type, and a hex field. The hex field takes RRGGBB or RGB.
+- A Color wire goes into the "gradient" input of an effect as a gradient of one color. For a gradient of several colors, build it with Colors to Gradient from several pickers.
+- Give the node a name in the inspector to tell several of them apart.
+
+## Outputs
+- color: The picked color, red, green and blue, each 0 to 1.
+
+## See
+- port-types
+- Effect Stack
+
+# Node: Input Controller
+Gives you the controls of a controller from the Setup, one output for each learned control.
+
+## Why
+A MIDI fader box or a BCF2000 in the Setup holds a list of controls you have learned: faders, knobs, buttons. This node brings them into the patch, so a fader on the table moves a brightness or a button on the table starts a flash. The controller lives in the Setup, so every project and every node that uses it sees the same controls.
+
+For a device that is only used by one project, or one you do not want in the Setup, use MIDI Input instead. The Launchpad S, Push 1 and X1 have nodes of their own.
+
+## How
+- Choose the controller in the inspector. The list shows the controllers of the Setup (View, Setup, Input Controllers). Add and learn the controls there. The node has one output for each learned control, named as the control is named in the Setup.
+- A control can give its value, 0 to 1, or for a button a pulse when pressed or when released. You set this in the Setup. A pulse lasts one tick.
+- Controllers that can show state, such as the BCF2000 with its motor faders and LEDs, also get an input for each control. Wire a signal in and the device shows it. A control can be switched to not do this in the Setup.
+- The device is not looked for all the time. If the controller is not found, the outputs stay at 0 and the node waits. Plug it in and press Rescan in the status bar.
+- Use any change to know that something was touched. It is high for one tick whenever any output has changed since the tick before.
+- The live values of all controls are listed in the inspector, which helps to check that the right control is learned.
+
+## Outputs
+- any change: A pulse of one tick whenever any control has changed. A control that moves steadily keeps it high.
+
+## See
+- hardware
+- setup
+- MIDI Input
+- Launchpad S
+
+# Node: DMX Input
+Reads what another lighting desk sends over Art-Net and gives it to you as values, colors, gates and triggers.
+
+## Why
+Sometimes a show is run from a desk and LightBeat does the pixel work: the desk sends a master fader, a color and a "go" on a few DMX channels, and LightBeat answers with effects. The DMX Input turns those channels into signals you can wire like any other: a brightness, a color for a Fill, a trigger that starts an effect.
+
+## How
+- First add a DMX input in the Setup (tab "DMX Inputs") and list the universes the desk sends. Then choose it in this node's inspector.
+- Press "Add output" in the inspector for each signal you need and choose its kind: Value, Color, Position, Gate, Trigger or Selector. The node gets one output of the right type for each.
+- Each output is made of sources. A source is a channel of one of the input's universes, 1 to 512. Set a fine channel too for 16 bit, Invert to turn it around, and a range (low and high) to stretch a part of the channel to 0 to 1. Learn picks the lowest channel that moves on the desk, so press it and move the fader.
+- Color takes red, green and blue from three channels, or hue, saturation and value. Switch on the dimmer for a fourth channel that scales the color. Position takes pan and tilt.
+- Gate goes high above one level and low below another. Trigger gives a pulse each time the level crosses upwards. A level that is already high when the desk first appears does not fire a trigger.
+- Selector cuts the channel into equal ranges and outputs the number of the range, from 0. The default is 4 ranges.
+- Values stay as they are when the desk goes quiet. The connected output is high while a packet has come in the last 5 seconds.
+- LightBeat announces itself on the network as an Art-Net node that receives the universes you listed, so the desk can find it.
+
+## Outputs
+- value N: A value, 0 to 1, from one channel. An output you have not named is called after its kind and its place in the list, so the third output of kind Value reads "value 3".
+- color N: A color from three or four channels.
+- position N: A pan and tilt from two channels.
+- gate N: High while the level is above the on level, until it falls below the off level.
+- trigger N: A pulse when the level goes above the on level.
+- selector N: The number of the range the level is in, starting at 0.
+
+## See
+- hardware
+- setup
+- port-types
+- Input Controller
+- MIDI Input
+
+# Node: MIDI Input
+Reads the faders, knobs, buttons and pads of one MIDI device. You teach it each control by moving it.
+
+## Why
+A small MIDI controller makes a good control surface for a show: faders for brightness and speed, buttons for flashes and scene changes. The device and the list of controls belong to this node and are saved with the project, so a project works without any Setup.
+
+## How
+- Choose the device in the inspector. The list is read at start, when devices change and when you press Rescan in the status bar. Plug the device in and press Rescan if it is missing.
+- Press "Add output" for each control. Then press Learn and move the control on the device. The node takes channel, kind and number from what it hears. An output that is not learned gives 0.
+- Name an output to give the port a name. Without a name the ports are "out 1", "out 2" and so on.
+- Choose what the control gives. A control change gives a Value, 0 to 1, or a Relative encoder, for an endless knob that sends up and down clicks: 24 clicks take it from 0 to 1. A note gives a Gate that is high while the key is held, a Velocity, 0 to 1, that is 0 on release, or a pulse on press or on release. The pitch wheel gives a Value.
+- A press is never lost between two ticks: the presses are counted as they come in and the node reads the count.
+- Up to 32 outputs. To send values back to the device, use MIDI Output.
+- connected is high while the device is open.
+
+## Outputs
+- out N: The control you learned for output N. The type is a number, or a logic signal for gates and pulses.
+
+## See
+- hardware
+- MIDI Output
+- Input Controller
+- triggers-and-gates
+
+# Node: Push 1
+The Ableton Push 1 pad grid and buttons, grouped as events with an address, and a way to light its LEDs.
+
+## Why
+The Push has 64 pads, 16 buttons in two rows, encoders, a touch strip and transport buttons. One output per control would be 120 wires. This node groups them: a pad press is one pulse with the position and the velocity beside it. Use it to play the show on the pads: pick a scene, flash an effect, mark the beat. The LEDs go back the same way, so the pad grid can show what is on.
+
+## How
+- Add a Push 1 in the Setup (Input Controllers) with its input and output ports, then choose it in this node. The Push must be in User mode. Only a controller of that kind is listed.
+- A press gives a trigger and the address with it. pad trigger pulses on every change of a pad, press and release, with pad x (column 0 to 7, left to right), pad y (row 0 to 7, 0 is the bottom row) and pad vel (velocity 0 to 1, 0 on release). Use a Compare on pad vel to take only presses.
+- Events come out one per tick so that a quick burst is not lost. This is why the address is separate from the trigger: read x and y when the trigger is high.
+- The top row buttons and the bottom row buttons work the same way: btn top trigger with btn top col (0 to 7) and btn top val, and the bottom row likewise.
+- The 11 encoders (Tempo, Swing, Track 1 to 8, Master) come out as enc trigger with enc idx (0 to 10) and enc val, the count of that encoder kept between 0 and 1. 24 clicks go across the range.
+- Light the LEDs with the inputs. Set set pad x, set pad y and set pad color, then send a pulse into set pad trigger. The LED changes on the rising edge. The color is a number from 0 to 1 that becomes the Push palette index, 0 to 127. The top and bottom rows work the same way with a column and a color.
+- Play, Record, Stop, Shift, Select, the arrows and the octave buttons have an output each, and an input of the same name for the LED.
+
+## Inputs
+- set pad trigger: A rising edge sets the LED of the pad at set pad x, set pad y to the color of set pad color.
+- set pad x: The column of the pad to light, 0 to 7.
+- set pad y: The row of the pad to light, 0 to 7, 0 is the bottom row.
+- set pad color: The color of the pad LED, 0 to 1, spread over the Push palette of 128 entries.
+- set btn top trigger: A rising edge sets the LED of a top row button.
+- set btn top col: Which top row button, 0 to 7.
+- set btn top color: The color of that LED, 0 to 1.
+- set btn bot trigger: A rising edge sets the LED of a bottom row button.
+- set btn bot col: Which bottom row button, 0 to 7.
+- set btn bot color: The color of that LED, 0 to 1.
+- Play: The LED of the Play button. It follows the wire.
+- Record: The LED of the Record button.
+- Stop: The LED of the Stop button.
+- Shift: The LED of the Shift button.
+- Select: The LED of the Select button.
+- Up: The LED of the Up arrow.
+- Down: The LED of the Down arrow.
+- Left: The LED of the Left arrow.
+- Right: The LED of the Right arrow.
+- Octave Up: The LED of the Octave Up button.
+- Octave Down: The LED of the Octave Down button.
+
+## Outputs
+- pad trigger: A pulse for every change of a pad, a press or a release.
+- pad x: The column of the last pad event, 0 to 7, left to right.
+- pad y: The row of the last pad event, 0 to 7, bottom row first.
+- pad vel: The velocity of the last pad event, 0 to 1. 0 means the pad was released.
+- btn top trigger: A pulse for every change of a button of the top row.
+- btn top col: Which button of the top row changed, 0 to 7.
+- btn top val: The value of that button, 0 to 1. It is high while the button is pressed and 0 on release.
+- btn bot trigger: A pulse for every change of a button of the bottom row.
+- btn bot col: Which button of the bottom row changed, 0 to 7.
+- btn bot val: The value of that button, 0 to 1. It is high while the button is pressed and 0 on release.
+- enc trigger: A pulse when an encoder turned.
+- enc idx: Which encoder turned, 0 to 10: Tempo, Swing, Track 1 to 8, Master.
+- enc val: The counted value of that encoder, 0 to 1. It stops at the ends.
+- slider: The touch strip, 0 to 1, 0.5 in the middle.
+- Play: High while the Play button is held.
+- Record: High while the Record button is held.
+- Stop: High while the Stop button is held.
+- Shift: High while the Shift button is held.
+- Select: High while the Select button is held.
+- Up: High while the Up arrow is held.
+- Down: High while the Down arrow is held.
+- Left: High while the Left arrow is held.
+- Right: High while the Right arrow is held.
+- Octave Up: High while the Octave Up button is held.
+- Octave Down: High while the Octave Down button is held.
+
+## See
+- hardware
+- setup
+- Launchpad S
+- X1
+- Input Controller
+
+# Node: X1
+The Native Instruments Kontrol X1 (Mk1) as a control surface: every button, encoder and potentiometer is an output, and every button with an LED has an input to light it.
+
+## Why
+The X1 has two decks of buttons, four encoders and eight pots. It gives you hands-on control of a lighting patch: pots for levels, buttons for flashes and scene changes, encoders for stepping through things. LEDs let the device show the state of the patch.
+
+## How
+- Add an X1 in the Setup (Input Controllers). It needs no port settings: the X1 is found over USB. On Linux it needs the udev rule from `contrib/70-lightbeat-x1.rules`. Then choose it in this node.
+- The device is looked for when the setup loads, after edits and when you press Rescan in the status bar, not all the time. If the X1 is missing, the outputs read 0.
+- The names say what and where: D1 and D2 are deck 1 and deck 2. Buttons give 1 while held. Pots give 0 to 1.
+- The four encoders, Browse and Loop on each deck, give a phase that wraps: 24 clicks make one round. Put a Phase Accumulator behind one to get a counter with limits, for example for a speed or an effect index.
+- Light an LED by wiring any 0 to 1 signal into the input of the same name: a Button or a Fader, or a state from your patch. A Shift, Fx or Hotcue LED works like the others. The four encoder push buttons, Enc Load and Enc Loop, have no LED.
+- any change is a pulse of one tick whenever anything on the X1 changed. It is handy to know that the surface is being used.
+
+## Inputs
+- LED D1 On: The brightness of the LED of the button D1 On, 0 to 1.
+- LED D2 On: The brightness of the LED of the button D2 On, 0 to 1.
+- LED D1 1: The brightness of the LED of the button D1 1, 0 to 1.
+- LED D1 2: The brightness of the LED of the button D1 2, 0 to 1.
+- LED D1 3: The brightness of the LED of the button D1 3, 0 to 1.
+- LED D2 1: The brightness of the LED of the button D2 1, 0 to 1.
+- LED D2 2: The brightness of the LED of the button D2 2, 0 to 1.
+- LED D2 3: The brightness of the LED of the button D2 3, 0 to 1.
+- LED Shift: The brightness of the LED of the button Shift, 0 to 1.
+- LED D1 Fx1: The brightness of the LED of the button D1 Fx1, 0 to 1.
+- LED D1 Fx2: The brightness of the LED of the button D1 Fx2, 0 to 1.
+- LED D2 Fx1: The brightness of the LED of the button D2 Fx1, 0 to 1.
+- LED D2 Fx2: The brightness of the LED of the button D2 Fx2, 0 to 1.
+- LED Hotcue: The brightness of the LED of the button Hotcue, 0 to 1.
+- LED D1 In: The brightness of the LED of the button D1 In, 0 to 1.
+- LED D1 Out: The brightness of the LED of the button D1 Out, 0 to 1.
+- LED D2 In: The brightness of the LED of the button D2 In, 0 to 1.
+- LED D2 Out: The brightness of the LED of the button D2 Out, 0 to 1.
+- LED D1 Beat ◀: The brightness of the LED of the button D1 Beat ◀, 0 to 1.
+- LED D1 Beat ▶: The brightness of the LED of the button D1 Beat ▶, 0 to 1.
+- LED D2 Beat ◀: The brightness of the LED of the button D2 Beat ◀, 0 to 1.
+- LED D2 Beat ▶: The brightness of the LED of the button D2 Beat ▶, 0 to 1.
+- LED D1 Cue: The brightness of the LED of the button D1 Cue, 0 to 1.
+- LED D1 Cup: The brightness of the LED of the button D1 Cup, 0 to 1.
+- LED D2 Cue: The brightness of the LED of the button D2 Cue, 0 to 1.
+- LED D2 Cup: The brightness of the LED of the button D2 Cup, 0 to 1.
+- LED D1 Play: The brightness of the LED of the button D1 Play, 0 to 1.
+- LED D1 Sync: The brightness of the LED of the button D1 Sync, 0 to 1.
+- LED D2 Play: The brightness of the LED of the button D2 Play, 0 to 1.
+- LED D2 Sync: The brightness of the LED of the button D2 Sync, 0 to 1.
+
+## Outputs
+- any change: A pulse of one tick whenever any button, encoder or pot changed.
+- D1 On: The button D1 On: 1 while it is held, 0 otherwise.
+- D2 On: The button D2 On: 1 while it is held, 0 otherwise.
+- D1 1: The button D1 1: 1 while it is held, 0 otherwise.
+- D1 2: The button D1 2: 1 while it is held, 0 otherwise.
+- D1 3: The button D1 3: 1 while it is held, 0 otherwise.
+- D2 1: The button D2 1: 1 while it is held, 0 otherwise.
+- D2 2: The button D2 2: 1 while it is held, 0 otherwise.
+- D2 3: The button D2 3: 1 while it is held, 0 otherwise.
+- D1 Enc Load: The button D1 Enc Load: 1 while it is held, 0 otherwise.
+- D2 Enc Load: The button D2 Enc Load: 1 while it is held, 0 otherwise.
+- Shift: The button Shift: 1 while it is held, 0 otherwise.
+- D1 Fx1: The button D1 Fx1: 1 while it is held, 0 otherwise.
+- D1 Fx2: The button D1 Fx2: 1 while it is held, 0 otherwise.
+- D2 Fx1: The button D2 Fx1: 1 while it is held, 0 otherwise.
+- D2 Fx2: The button D2 Fx2: 1 while it is held, 0 otherwise.
+- D1 Enc Loop: The button D1 Enc Loop: 1 while it is held, 0 otherwise.
+- D2 Enc Loop: The button D2 Enc Loop: 1 while it is held, 0 otherwise.
+- Hotcue: The button Hotcue: 1 while it is held, 0 otherwise.
+- D1 In: The button D1 In: 1 while it is held, 0 otherwise.
+- D1 Out: The button D1 Out: 1 while it is held, 0 otherwise.
+- D2 In: The button D2 In: 1 while it is held, 0 otherwise.
+- D2 Out: The button D2 Out: 1 while it is held, 0 otherwise.
+- D1 Beat ◀: The button D1 Beat ◀: 1 while it is held, 0 otherwise.
+- D1 Beat ▶: The button D1 Beat ▶: 1 while it is held, 0 otherwise.
+- D2 Beat ◀: The button D2 Beat ◀: 1 while it is held, 0 otherwise.
+- D2 Beat ▶: The button D2 Beat ▶: 1 while it is held, 0 otherwise.
+- D1 Cue: The button D1 Cue: 1 while it is held, 0 otherwise.
+- D1 Cup: The button D1 Cup: 1 while it is held, 0 otherwise.
+- D2 Cue: The button D2 Cue: 1 while it is held, 0 otherwise.
+- D2 Cup: The button D2 Cup: 1 while it is held, 0 otherwise.
+- D1 Play: The button D1 Play: 1 while it is held, 0 otherwise.
+- D1 Sync: The button D1 Sync: 1 while it is held, 0 otherwise.
+- D2 Play: The button D2 Play: 1 while it is held, 0 otherwise.
+- D2 Sync: The button D2 Sync: 1 while it is held, 0 otherwise.
+- D1 Browse: The encoder D1 Browse as a wrapping phase, 0 to 1, going round once per 24 clicks and wrapping at both ends. Wire it to a Phase Accumulator to get a counter.
+- D2 Browse: The encoder D2 Browse as a wrapping phase, 0 to 1, going round once per 24 clicks and wrapping at both ends. Wire it to a Phase Accumulator to get a counter.
+- D1 Loop: The encoder D1 Loop as a wrapping phase, 0 to 1, going round once per 24 clicks and wrapping at both ends. Wire it to a Phase Accumulator to get a counter.
+- D2 Loop: The encoder D2 Loop as a wrapping phase, 0 to 1, going round once per 24 clicks and wrapping at both ends. Wire it to a Phase Accumulator to get a counter.
+- D1 Dry/Wet: The potentiometer D1 Dry/Wet, 0 to 1.
+- D1 Pot 1: The potentiometer D1 Pot 1, 0 to 1.
+- D1 Pot 2: The potentiometer D1 Pot 2, 0 to 1.
+- D1 Pot 3: The potentiometer D1 Pot 3, 0 to 1.
+- D2 Dry/Wet: The potentiometer D2 Dry/Wet, 0 to 1.
+- D2 Pot 1: The potentiometer D2 Pot 1, 0 to 1.
+- D2 Pot 2: The potentiometer D2 Pot 2, 0 to 1.
+- D2 Pot 3: The potentiometer D2 Pot 3, 0 to 1.
+
+## See
+- hardware
+- setup
+- Phase Accumulator
+- Button
+- Input Controller
+
+
+# Node: Launchpad S
+The Novation Launchpad S: 64 pads, 8 side buttons and 8 round top buttons as outputs, and an LED color input for each of them.
+
+## Why
+The Launchpad is a grid of buttons that can light up. It is a good surface for a show: each pad picks a scene or triggers an effect, and its LED shows what is on. The node gives each pad an output and an input to light it, and a bus of all pads together so that a whole grid can be handled with one wire.
+
+## How
+- Add a Launchpad S in the Setup (Input Controllers) with its input and output port, then choose it in this node. The device is looked for when the setup loads, after edits and when you press Rescan, not all the time.
+- The pads are named by row and column: pad r1c1 is the top left pad, r1c8 the top right, r8c1 the bottom left. Rows count from the top.
+- A pad gives the velocity of the hit, 0 to 1, and 0 when released. To use a pad as a button, compare it with a threshold, or take the rising edge.
+- pads is the whole grid as a bus of 64 lanes. Lane 1 is pad r1c1, lane 2 is r1c2 and lane 9 is r2c1. Use Bus Pick to take one pad out of it, or feed the bus to a node that handles lanes. See the topic on buses.
+- The side buttons are numbered from the top, 1 to 8. The top buttons are Up, Down, Left, Right, Session, User 1, User 2 and Mixer.
+- To light an LED, send a Color into its input. The Launchpad S has a red and a green LED in each button and shows 4 levels of each. Mixes of the two give amber, yellow and orange. Blue is ignored. Red and green are each rounded to 4 levels, so a level below about 0.17 shows as off.
+- any change is a pulse of one tick whenever a control changed.
+
+## Inputs
+- LED pad r1c1: The color of the LED under the pad in row 1, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c2: The color of the LED under the pad in row 1, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c3: The color of the LED under the pad in row 1, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c4: The color of the LED under the pad in row 1, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c5: The color of the LED under the pad in row 1, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c6: The color of the LED under the pad in row 1, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c7: The color of the LED under the pad in row 1, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r1c8: The color of the LED under the pad in row 1, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c1: The color of the LED under the pad in row 2, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c2: The color of the LED under the pad in row 2, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c3: The color of the LED under the pad in row 2, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c4: The color of the LED under the pad in row 2, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c5: The color of the LED under the pad in row 2, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c6: The color of the LED under the pad in row 2, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c7: The color of the LED under the pad in row 2, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r2c8: The color of the LED under the pad in row 2, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c1: The color of the LED under the pad in row 3, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c2: The color of the LED under the pad in row 3, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c3: The color of the LED under the pad in row 3, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c4: The color of the LED under the pad in row 3, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c5: The color of the LED under the pad in row 3, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c6: The color of the LED under the pad in row 3, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c7: The color of the LED under the pad in row 3, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r3c8: The color of the LED under the pad in row 3, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c1: The color of the LED under the pad in row 4, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c2: The color of the LED under the pad in row 4, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c3: The color of the LED under the pad in row 4, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c4: The color of the LED under the pad in row 4, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c5: The color of the LED under the pad in row 4, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c6: The color of the LED under the pad in row 4, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c7: The color of the LED under the pad in row 4, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r4c8: The color of the LED under the pad in row 4, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c1: The color of the LED under the pad in row 5, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c2: The color of the LED under the pad in row 5, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c3: The color of the LED under the pad in row 5, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c4: The color of the LED under the pad in row 5, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c5: The color of the LED under the pad in row 5, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c6: The color of the LED under the pad in row 5, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c7: The color of the LED under the pad in row 5, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r5c8: The color of the LED under the pad in row 5, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c1: The color of the LED under the pad in row 6, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c2: The color of the LED under the pad in row 6, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c3: The color of the LED under the pad in row 6, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c4: The color of the LED under the pad in row 6, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c5: The color of the LED under the pad in row 6, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c6: The color of the LED under the pad in row 6, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c7: The color of the LED under the pad in row 6, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r6c8: The color of the LED under the pad in row 6, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c1: The color of the LED under the pad in row 7, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c2: The color of the LED under the pad in row 7, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c3: The color of the LED under the pad in row 7, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c4: The color of the LED under the pad in row 7, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c5: The color of the LED under the pad in row 7, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c6: The color of the LED under the pad in row 7, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c7: The color of the LED under the pad in row 7, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r7c8: The color of the LED under the pad in row 7, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c1: The color of the LED under the pad in row 8, column 1. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c2: The color of the LED under the pad in row 8, column 2. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c3: The color of the LED under the pad in row 8, column 3. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c4: The color of the LED under the pad in row 8, column 4. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c5: The color of the LED under the pad in row 8, column 5. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c6: The color of the LED under the pad in row 8, column 6. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c7: The color of the LED under the pad in row 8, column 7. Red and green are used, in 4 levels each. Blue is ignored.
+- LED pad r8c8: The color of the LED under the pad in row 8, column 8. Red and green are used, in 4 levels each. Blue is ignored.
+- LED side 1: The color of the LED of the side button 1, counted from the top. Red and green are used, in 4 levels each.
+- LED side 2: The color of the LED of the side button 2, counted from the top. Red and green are used, in 4 levels each.
+- LED side 3: The color of the LED of the side button 3, counted from the top. Red and green are used, in 4 levels each.
+- LED side 4: The color of the LED of the side button 4, counted from the top. Red and green are used, in 4 levels each.
+- LED side 5: The color of the LED of the side button 5, counted from the top. Red and green are used, in 4 levels each.
+- LED side 6: The color of the LED of the side button 6, counted from the top. Red and green are used, in 4 levels each.
+- LED side 7: The color of the LED of the side button 7, counted from the top. Red and green are used, in 4 levels each.
+- LED side 8: The color of the LED of the side button 8, counted from the top. Red and green are used, in 4 levels each.
+- LED top Up: The color of the LED of the round top button Up. Red and green are used, in 4 levels each.
+- LED top Down: The color of the LED of the round top button Down. Red and green are used, in 4 levels each.
+- LED top Left: The color of the LED of the round top button Left. Red and green are used, in 4 levels each.
+- LED top Right: The color of the LED of the round top button Right. Red and green are used, in 4 levels each.
+- LED top Session: The color of the LED of the round top button Session. Red and green are used, in 4 levels each.
+- LED top User 1: The color of the LED of the round top button User 1. Red and green are used, in 4 levels each.
+- LED top User 2: The color of the LED of the round top button User 2. Red and green are used, in 4 levels each.
+- LED top Mixer: The color of the LED of the round top button Mixer. Red and green are used, in 4 levels each.
+
+## Outputs
+- pads: All 64 pads on one bus, row by row from the top left. Lane 1 is pad r1c1, lane 9 is pad r2c1.
+- any change: A pulse of one tick whenever any pad or button changed.
+- pad r1c1: The pad in row 1, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c2: The pad in row 1, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c3: The pad in row 1, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c4: The pad in row 1, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c5: The pad in row 1, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c6: The pad in row 1, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c7: The pad in row 1, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r1c8: The pad in row 1, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c1: The pad in row 2, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c2: The pad in row 2, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c3: The pad in row 2, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c4: The pad in row 2, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c5: The pad in row 2, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c6: The pad in row 2, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c7: The pad in row 2, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r2c8: The pad in row 2, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c1: The pad in row 3, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c2: The pad in row 3, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c3: The pad in row 3, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c4: The pad in row 3, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c5: The pad in row 3, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c6: The pad in row 3, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c7: The pad in row 3, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r3c8: The pad in row 3, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c1: The pad in row 4, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c2: The pad in row 4, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c3: The pad in row 4, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c4: The pad in row 4, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c5: The pad in row 4, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c6: The pad in row 4, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c7: The pad in row 4, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r4c8: The pad in row 4, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c1: The pad in row 5, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c2: The pad in row 5, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c3: The pad in row 5, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c4: The pad in row 5, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c5: The pad in row 5, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c6: The pad in row 5, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c7: The pad in row 5, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r5c8: The pad in row 5, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c1: The pad in row 6, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c2: The pad in row 6, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c3: The pad in row 6, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c4: The pad in row 6, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c5: The pad in row 6, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c6: The pad in row 6, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c7: The pad in row 6, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r6c8: The pad in row 6, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c1: The pad in row 7, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c2: The pad in row 7, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c3: The pad in row 7, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c4: The pad in row 7, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c5: The pad in row 7, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c6: The pad in row 7, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c7: The pad in row 7, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r7c8: The pad in row 7, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c1: The pad in row 8, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c2: The pad in row 8, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c3: The pad in row 8, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c4: The pad in row 8, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c5: The pad in row 8, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c6: The pad in row 8, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c7: The pad in row 8, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
+- pad r8c8: The pad in row 8, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
+- side 1: The side button 1, counted from the top, 0 to 1.
+- side 2: The side button 2, counted from the top, 0 to 1.
+- side 3: The side button 3, counted from the top, 0 to 1.
+- side 4: The side button 4, counted from the top, 0 to 1.
+- side 5: The side button 5, counted from the top, 0 to 1.
+- side 6: The side button 6, counted from the top, 0 to 1.
+- side 7: The side button 7, counted from the top, 0 to 1.
+- side 8: The side button 8, counted from the top, 0 to 1.
+- top Up: The round top button Up: 1 while it is held, 0 otherwise.
+- top Down: The round top button Down: 1 while it is held, 0 otherwise.
+- top Left: The round top button Left: 1 while it is held, 0 otherwise.
+- top Right: The round top button Right: 1 while it is held, 0 otherwise.
+- top Session: The round top button Session: 1 while it is held, 0 otherwise.
+- top User 1: The round top button User 1: 1 while it is held, 0 otherwise.
+- top User 2: The round top button User 2: 1 while it is held, 0 otherwise.
+- top Mixer: The round top button Mixer: 1 while it is held, 0 otherwise.
+
+## See
+- hardware
+- setup
+- bus
+- Bus Pick
+- Input Controller
+
+
+# Node: Audio Input
+Listens to a sound input and turns the music into signals: beat clock, levels, drum hits, key and more.
+
+## Why
+This is how the lights hear the room. A microphone or a line from a mixer goes in, and out come the signals the show needs: a beat clock to drive chases in time, the kick as a trigger, the level of the bass as a brightness, a drop to switch the scene. The beat clock output is the usual master clock when there is no Link source.
+
+## How
+- Define the audio input in the Setup (tab "Audio Inputs"): which device and channel, and which analyzers it runs. Then choose it in this node's inspector. The node gets its ports from the analyzers of that input, so a new node has none until you choose an input. Adding or removing an analyzer in the Setup changes the ports.
+- Ports are named after the analyzer: "Clock: beat", "Drums: kick" and so on. If the same analyzer is added twice, they are numbered: "Clock 2: beat".
+- The settings of an analyzer, such as the BPM range of the beat clock or the sensitivity of the drums, are in the inspector, under the analyzer's name.
+- The Clock analyzer needs a few seconds of music to find the tempo. Until it has, all its outputs are 0. Use its confidence output to see whether it is sure. Give it the real BPM range of the music (less than one octave) so it does not pick half or double. The bar_shift setting moves where the bar starts, and lead_ms moves the whole clock earlier or later.
+- Triggers, such as beat, kick, snare, hat, drop, started and stopped, are counted in the analyzer, so none is lost. Each lasts one tick in the patch.
+- The device is looked for when the setup loads and on Rescan. connected is high while a stream is open. A missing device gives 0 on all outputs.
+- Audio reaches the analyzers as mono.
+- The drum triggers are a guess from the sound. The kick can also fire on a long bass note, and the Key analyzer needs several seconds of tonal material.
+
+## Outputs
+- connected: High while the input's stream is open. Low while the input is disabled or its device is missing.
+- `Clock: beat`: A pulse on every beat.
+- `Clock: beat phase`: A phase that runs from 0 to 1 over one beat.
+- `Clock: bar phase`: A phase that runs from 0 to 1 over a bar of four beats.
+- `Clock: 16th phase`: A phase that runs from 0 to 1 over one sixteenth note.
+- `Clock: step`: The sixteenth of the bar you are in, 0 to 15.
+- `Clock: bpm`: The tempo the clock has found, in beats per minute. 0 until it has one.
+- `Clock: confidence`: How sure the clock is of its tempo, 0 to 1.
+- `Peak: peak`: The level, 0 to 1. It rises at once and falls over the release time.
+- `Peak: rms`: The average level, 0 to 1. Calmer than peak.
+- `Env: envelope`: The level followed with its own attack and release time, 0 to 1.
+- `Spectrum: 63 Hz`: The level of the lowest octave band, 0 to 1. A kick sits here.
+- `Spectrum: 125 Hz`: The level of the bass band, 0 to 1.
+- `Spectrum: 250 Hz`: The level of the low-mid band, 0 to 1.
+- `Spectrum: 500 Hz`: The level of the mid band, 0 to 1.
+- `Spectrum: 1 kHz`: The level of the band around 1 kHz, 0 to 1. Voices and leads sit here.
+- `Spectrum: 2 kHz`: The level of the upper-mid band, 0 to 1.
+- `Spectrum: 4 kHz`: The level of the presence band, 0 to 1. Snares and claps reach up here.
+- `Spectrum: 8 kHz`: The level of the highest band, 0 to 1. Hats sit here.
+- `Drums: kick`: A pulse on every kick.
+- `Drums: snare`: A pulse on every snare or clap.
+- `Drums: hat`: A pulse on every hat.
+- `Drums: kick level`: Jumps to 1 on a kick and fades. Use it for something that should swell and not flash.
+- `Drums: snare level`: Jumps to 1 on a snare and fades.
+- `Drums: hat level`: Jumps to 1 on a hat and fades.
+- `Bright: brightness`: Where the energy of the sound sits, from 0 (dark, bass) to 1 (bright, hats and risers).
+- `Build-up: tension`: How far the highs have risen since a breakdown began, 0 to 1.
+- `Build-up: breakdown`: High while the bass is gone.
+- `Build-up: drop`: A pulse when the bass comes back after a real breakdown.
+- `Signal: signal`: High while sound is above the threshold, and for the hold time after it.
+- `Signal: started`: A pulse when sound begins.
+- `Signal: stopped`: A pulse when sound has ended.
+- `Loud: momentary`: The loudness of the last 400 ms, 0 to 1 on a scale from the floor in LUFS to 0.
+- `Loud: short term`: The loudness of the last 3 s, on the same scale.
+- `Key: key`: The tonic of the key, from 0 (C) to 11 (B).
+- `Key: major`: High for a major key, low for a minor one.
+- `Key: confidence`: How sure the analyzer is of the key, 0 to 1.
+
+## See
+- hardware
+- setup
+- time-and-tempo
+- Link Clock
+- Input Controller
+
+# Node: Button
+A button you click. It gives a pulse, or it stays on and off like a switch.
+
+## Why
+The button is the basic control for triggering things by hand: a flash, a strobe, the next scene, a blackout. In Toggle mode it is a switch that stays where you put it. Like the Fader, it can sit on the Desk and be played there without the patch around it.
+
+## How
+- In Trigger mode a click gives one short pulse. In Toggle mode a click flips the output between 1 and 0, and it stays.
+- A new button has no input. Switch on Input enabled to wire a signal in. In Trigger mode a rising edge on the input fires the pulse as if you clicked. In Toggle mode the button follows the input: lit when the input is high.
+- With an input wired in Toggle mode you can take over by hand if you switch on Allow mouse override. A click then holds the button at the other state. Choose how it is given back with Reset.
+- Clear on reset: a double-click gives control back to the input. Pickup increase: control goes back when the input goes high while you hold the button off. Pickup decrease: when the input goes low while you hold it on.
+- The mouse override only exists in Toggle mode. In Trigger mode the input always fires and the click always fires.
+- Give the button a name in the inspector or on the node. The name is its label, wherever it is shown.
+- The state of a toggle is saved with the project.
+
+## Inputs
+- in: A logic signal. Only there while Input enabled is on. In Trigger mode a rising edge fires a pulse, in Toggle mode the level sets the button.
+
+## Outputs
+- out: In Trigger mode a pulse of one tick. In Toggle mode 1 while on and 0 while off.
+
+## Settings
+- Button mode: Trigger gives a pulse on every click. Toggle keeps its state and flips it on every click.
+- Input enabled: Adds the input port, so the button can be driven by a wire. Off, the button only reacts to the mouse.
+- Allow mouse override: In Toggle mode with an input, lets a click take over from the input.
+- Reset: How an override is given back: with a double-click, or when the input passes the held state going up, or going down.
+
+## See
+- promoted-params
+- triggers-and-gates
+- desk
+- Button Group
+- Fader
+
+# Node: Button Group
+A grid of buttons, with one output for each, and all of them on a bus.
+
+## Why
+For a row of scenes or flashes you do not want to wire twenty single Buttons. A Button Group is a grid of rows and columns that you click, with one output for every cell. The bus output carries them all on one wire, so one patch can serve every cell.
+
+## How
+- Rows and Cols in the inspector, 1 to 16 each. Cells are named "row,column", counted from 1, so 2,3 is the second row, third column.
+- Mode is Trigger or Toggle, for all cells together, and works like on a single Button: a click gives a pulse, or flips a switch.
+- Switch on Inputs enabled to get an input port for each cell. They behave like the input of a Button. Allow mouse override and Reset also work as on a Button, in Toggle mode.
+- bus carries all cells on one wire, in rows from the left, lane 1 first. The bus has at most 64 lanes: a bigger grid is cut off at the 64th cell, but its cells keep their single outputs.
+- Feed the bus into a node that handles lanes, or take a cell out with Bus Pick. See the topic on buses.
+- The state of the toggles is saved with the project.
+
+## Inputs
+- 1,1: The input of the cell in row 1, column 1. Only there while Inputs enabled is on. Other cells are named by row and column the same way.
+
+## Outputs
+- bus: All cells as one wire, row by row, with a lane for each cell.
+- 1,1: The cell in row 1, column 1: a pulse in Trigger mode, 1 or 0 in Toggle mode.
+- 1,2: The cell in row 1, column 2.
+- 2,1: The cell in row 2, column 1.
+- 2,2: The cell in row 2, column 2. More cells are named by row and column the same way.
+
+## See
+- bus
+- Button
+- Bus Pick
+- desk
+
+# Node: Fader Group
+A row or grid of faders you move with the mouse, with one output for each, and all of them on a bus.
+
+## Why
+A mixing desk of brightness for several groups, or the levels of a few effects: wiring ten single Faders is slow. A Fader Group is a bank of faders in one node. Each cell has its own settings, so some can follow a signal while others are only for your hand.
+
+## How
+- Rows and Cols in the inspector, 1 to 16 each. A new group has one row and four faders. Cells are named "row,column", counted from 1.
+- The table in the inspector has a line for each cell. In turns the input on or off. Mouse override says what your hand may do while an input is wired, as for the Fader: no, clear on reset, pickup increase or pickup decrease. Out turns the output on or off. Bipolar draws the fill from the middle and a double-click goes back to the middle.
+- A cell without an input is moved by hand and keeps its value. A cell with an input shows the input. Your hand wins when you have taken over by Mouse override.
+- A cell with its output off reads 0. Its port stays, so wires are not lost.
+- bus carries all outputs on one wire, in rows from the left. It has at most 64 lanes, so a bigger grid keeps its single outputs and is cut off on the bus.
+- Wire the bus into a node that works on lanes, or take one fader out with Bus Pick. See the topic on buses.
+- Every output is 0 to 1, whatever the Bipolar setting.
+
+## Inputs
+- 1,1: The input of the cell in row 1, column 1, if its input is switched on. Other cells are named by row and column the same way.
+
+## Outputs
+- bus: All faders as one wire, row by row, with a lane for each cell.
+- 1,1: The fader in row 1, column 1, 0 to 1.
+- 1,2: The fader in row 1, column 2, 0 to 1.
+- 1,3: The fader in row 1, column 3, 0 to 1.
+- 1,4: The fader in row 1, column 4, 0 to 1. More cells are named by row and column the same way.
+
+## See
+- bus
+- Fader
+- Bus Pick
+- desk
+
+# Node: XY Pad
+A square you drag a point in. It gives the point as a Position.
+
+## Why
+A position is two numbers at once, and an XY Pad is the natural way to play them: pan and tilt of a moving head, or the place where an effect happens in a group's space. Wire it to whatever takes a position and your hand moves it live. On the Desk it is a pad you play.
+
+## How
+- Click or drag in the pad. The point goes where the pointer is. Hold Shift while dragging for fine steps. Double-click puts the point back in the middle.
+- X runs from left (0) to right (1). Y runs from the top (0) to the bottom (1). Both stay between 0 and 1.
+- The output is one Position wire, with x and y together. Split it into pan and tilt with Position to Pan Tilt, or wire it where a position is expected.
+- X and Y are also in the inspector as settings, so you can type them or save them in a snapshot. They cannot be promoted to inputs: the pad has no inputs, it is a control.
+- The node has no input. If the point must follow a signal, build the Position from two signals instead.
+- Give it a name in the inspector to tell several of them apart.
+
+## Outputs
+- position: The point as a Position: x and y, each 0 to 1. The top left corner is 0, 0.
+
+## Settings
+- X: The place of the point from left to right, 0 to 1.
+- Y: The place of the point from top to bottom, 0 to 1.
+
+## See
+- port-types
+- Fader
+- Position to Pan Tilt
+- snapshots

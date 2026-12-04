@@ -1,0 +1,26 @@
+# Node: MIDI Output
+Sends values to a MIDI device as control changes, notes or pitch bend. Use it to light pads, move motorised faders or drive other software.
+
+## Why
+Light and show data do not only go to DMX. A controller with lit pads or motor faders can show the state of your patch: which scene is on, where a master stands, which effect is muted. MIDI Output sends those values back to the device, so that what you see on the controller is what the patch does. It also reaches MIDI software that listens for control changes.
+
+The device and the list of messages belong to this node and are saved with the project. For a controller you use in many projects, an Input Controller in the setup is the other way.
+
+## How
+- Pick the device in the inspector. The list is read when the app starts, when devices change and when you press Rescan in the status bar. It is not looked up all the time, so plug a controller in and press Rescan.
+- Press "Add input" in the inspector for each thing you want to send, up to 32. Every entry adds an input port on the node. Name it, so the port has a name, or the port is called "in 1", "in 2" and so on.
+- For each entry choose the message: CC, Note or Pitch bend, and set the channel, 1 to 16, and the number, 0 to 127. Pitch bend has no number.
+- A CC and the pitch bend take a value from 0 to 1. A Note is either a Gate, which holds the note while the input is high, or Velocity, where the input is the velocity and 0 is off. A pad that shows a colour by velocity wants Velocity.
+- Only inputs with a wire are sent. An input with nothing connected sends nothing, so it does not flatten the device's own controls. A message goes out only when its value changes, and a device that appears again gets everything again.
+- If you read a controller with a MIDI Input, choose "Copy from..." on an entry to take the same channel, number and kind, for example to move the motor of a fader you also read.
+- The connected output tells you that the device is there. Nothing is sent while it is low.
+
+## Outputs
+- connected: High while the chosen device is present and open. Low while no device is chosen or it is missing.
+
+## See
+- hardware
+- setup
+- triggers-and-gates
+- MIDI Input
+- Input Controller
