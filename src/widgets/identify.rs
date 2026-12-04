@@ -103,6 +103,7 @@ impl Identify {
         self.held = false;
     }
 
+    #[cfg(test)]
     pub fn is_active(&self) -> bool {
         !self.saved.is_empty()
     }
@@ -226,7 +227,7 @@ mod tests {
         let o = object(vec![Channel::color("C", ColorMode::rgb())], 1);
         let key = UniverseKey::of(&o);
         let mut state = state_with(key);
-        state.universes.get_mut(&key).map(|u| u.overrides.set(1, 77));
+        state.universes.entry(key).or_insert_with(UniverseOutput::new).overrides.set(1, 77);
         let mut id = Identify::default();
         let wanted = wanted_bytes(&[o], &[1]);
         id.apply(&mut state, &wanted);
@@ -261,10 +262,10 @@ mod tests {
         let o = object(vec![Channel::dimmer("D")], 1);
         shared.lock().universes.insert(UniverseKey::of(&o), UniverseOutput::new());
         let mut id = Identify::default();
-        id.hold(&shared, &[o.clone()], &[1]);
+        id.hold(&shared, std::slice::from_ref(&o), &[1]);
         id.frame_end(&shared);
         assert!(id.is_active());
-        id.hold(&shared, &[o.clone()], &[1]);
+        id.hold(&shared, std::slice::from_ref(&o), &[1]);
         id.frame_end(&shared);
         assert!(id.is_active());
         id.frame_end(&shared);

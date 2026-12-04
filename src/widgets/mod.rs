@@ -17,4 +17,5 @@ pub mod interface_list;
 pub mod nodes;
 pub mod object_list;
 pub mod setup_ui;
+pub mod universe_map;
 pub mod stop_handles;
