@@ -25,7 +25,7 @@ impl FixtureManager {
     /// `object_fixture_ids`: the template id of every object, to say what uses a template.
     pub fn show(&mut self, ui: &mut Ui, object_fixture_ids: &[u32]) {
         if self.fixtures.is_empty() {
-            setup_ui::empty_state(ui, "No templates yet. Add one below.");
+            setup_ui::empty_state(ui, "No fixture types yet. Add one below.");
         }
 
         let open = setup_ui::open_by_default(self.fixtures.len());
@@ -34,9 +34,9 @@ impl FixtureManager {
 
         for fixture in &mut self.fixtures {
             let title = fixture.name.clone();
-            let delete_hover = setup_ui::delete_hover("Delete template", setup_ui::use_count(fixture.id, object_fixture_ids), "object");
+            let delete_hover = setup_ui::delete_hover("Delete fixture type", setup_ui::use_count(fixture.id, object_fixture_ids), "fixture");
             let mut header = ItemHeader::new(&title, &delete_hover);
-            header.duplicate = Some("Duplicate template");
+            header.duplicate = Some("Duplicate fixture type");
             let actions = setup_ui::item_header(ui, fixture.id, open, header, |ui| {
                 setup_ui::name_field(ui, &mut fixture.name);
                 setup_ui::info_row(ui, "Footprint", &format!("{} DMX channels", fixture.dmx_footprint()));
@@ -63,10 +63,10 @@ impl FixtureManager {
 
         ui.separator();
         ui.horizontal(|ui| {
-            if setup_ui::add_button(ui, "Add template") {
+            if setup_ui::add_button(ui, "Add fixture type") {
                 let id = self.next_id;
                 self.next_id += 1;
-                let mut fixture = Fixture::new(id, format!("Template {}", id));
+                let mut fixture = Fixture::new(id, format!("Fixture type {}", id));
                 fixture.add_channel(Channel::dimmer("Dimmer"));
                 fixture.add_channel(Channel::color("Color", ColorMode::rgb()));
                 self.fixtures.push(fixture);

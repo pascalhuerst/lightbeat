@@ -5,7 +5,9 @@ use crate::objects::fixture::Fixture;
 use crate::objects::group::Group;
 use crate::objects::object::Object;
 use crate::theme;
-use crate::widgets::group_space as space;
+use crate::dmx_io::SharedDmxState;
+use crate::widgets::group_space::{self as space, IdentifyAsk};
+use crate::widgets::identify::Identify;
 use crate::widgets::setup_ui::{self, ItemHeader, Move};
 
 /// Manages groups of objects.
@@ -62,6 +64,20 @@ fn members_list(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
     changed
 }
 
+/// Identify for the whole group: lights every member that is sent somewhere
+/// while the button is held.
+fn group_identify(ui: &mut Ui, group: &Group, objects: &[Object], blocked: Option<&str>, held: &mut Vec<u32>) {
+    let sends = objects.iter().any(|o| group.object_ids.contains(&o.id) && o.interface_id != 0);
+    let hover = if sends {
+        format!("Identify: lights every fixture of the group while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+    } else {
+        "Identify needs a DMX output: no member of this group is sent anywhere".to_string()
+    };
+    if setup_ui::identify_button_captioned(ui, "Identify group", sends, &hover) {
+        held.extend(group.object_ids.iter().copied());
+    }
+}
+
 /// What the "Add members" panel remembers while it is open.
 #[derive(Clone, Default)]
 struct AddPanel {
@@ -95,14 +111,14 @@ fn add_members(ui: &mut Ui, group: &mut Group, objects: &[Object], fixtures: &[F
 
     if !st.open {
         let button = ui.add_enabled(!candidates.is_empty(), egui::Button::new(format!("{} Add members...", icon::PLUS)));
-        if button.on_disabled_hover_text("Every object is in this group already").clicked() {
+        if button.on_disabled_hover_text("Every fixture is in this group already").clicked() {
             st = AddPanel { open: true, ..Default::default() };
         }
     } else {
         ui.group(|ui| {
             ui.horizontal(|ui| {
                 ui.label("Filter");
-                ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(160.0).hint_text("name or template"));
+                ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(160.0).hint_text("name or type"));
                 if ui.small_button("Close").clicked() {
                     st.open = false;
                 }
@@ -161,7 +177,16 @@ impl GroupManager {
         Self { groups, next_id, needs_refresh: true }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, objects: &[Object], fixtures: &[Fixture]) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        objects: &[Object],
+        fixtures: &[Fixture],
+        dmx: &SharedDmxState,
+        identify: &mut Identify,
+    ) {
+        let blocked = Identify::blocked_by(dmx);
+        let mut held: Vec<u32> = Vec::new();
         if self.groups.is_empty() {
             setup_ui::empty_state(ui, "No groups yet. Add one below.");
         }
@@ -186,6 +211,7 @@ impl GroupManager {
                 if !caps_str.is_empty() {
                     setup_ui::info_row(ui, "Capabilities", &caps_str);
                 }
+                group_identify(ui, group, objects, blocked, &mut held);
 
                 let mut changed = false;
                 if !group.object_ids.is_empty() {
@@ -194,7 +220,7 @@ impl GroupManager {
                         theme::TEXT_DIM,
                         "Space: drag strips and fixtures to place them. Effects measure distances here.",
                     );
-                    changed |= space::show(ui, group, objects);
+                    changed |= space::show(ui, group, objects, &mut IdentifyAsk { blocked, held: &mut held });
                     changed |= space::actions(ui, group, objects);
                 }
 
@@ -213,6 +239,10 @@ impl GroupManager {
             if actions.duplicate {
                 duplicate_id = Some(group.id);
             }
+        }
+
+        if !held.is_empty() {
+            identify.hold(dmx, objects, &held);
         }
 
         if let Some(id) = remove_id {

@@ -160,7 +160,7 @@ impl ObjectManager {
         let mut held: Vec<u32> = Vec::new();
 
         if self.objects.is_empty() {
-            setup_ui::empty_state(ui, "No objects yet. Add some below.");
+            setup_ui::empty_state(ui, "No fixtures yet. Add some below.");
         } else {
             if let Some(summary) = conflict_summary(&conflicts) {
                 ui.colored_label(theme::SEM_DANGER, summary);
@@ -263,10 +263,10 @@ impl ObjectManager {
                     }
                 });
                 header.col(|ui| { ui.strong("Name"); });
-                header.col(|ui| { ui.strong("Template"); });
+                header.col(|ui| { ui.strong("Type"); });
                 header.col(|ui| { ui.strong("Ch").on_hover_text("Start channel"); });
                 header.col(|ui| { ui.strong("Address").on_hover_text("Net.subnet.universe"); });
-                header.col(|ui| { ui.strong("Interface"); });
+                header.col(|ui| { ui.strong("Output"); });
                 header.col(|ui| { ui.strong("Foot").on_hover_text("DMX footprint in channels"); });
                 header.col(|_ui| {});
             })
@@ -363,15 +363,15 @@ impl ObjectManager {
                                 let hover = if sends {
                                     format!("Identify: lights this fixture while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
                                 } else {
-                                    "Identify needs an interface: this fixture is not sent anywhere".to_string()
+                                    "Identify needs a DMX output: this fixture is not sent anywhere".to_string()
                                 };
                                 if setup_ui::identify_button(ui, sends, &hover) {
                                     held.push(obj.id);
                                 }
-                                if setup_ui::duplicate_button(ui, "Duplicate object") {
+                                if setup_ui::duplicate_button(ui, "Duplicate fixture") {
                                     duplicate_id = Some(obj.id);
                                 }
-                                let hover = setup_ui::delete_hover("Delete object", setup_ui::use_count(obj.id, &group_object_ids), "group");
+                                let hover = setup_ui::delete_hover("Delete fixture", setup_ui::use_count(obj.id, &group_object_ids), "group");
                                 if setup_ui::delete_button(ui, &hover) {
                                     remove_id = Some(obj.id);
                                 }
@@ -472,14 +472,14 @@ impl ObjectManager {
             let hover = if can_identify {
                 format!("Identify: lights the selected fixtures while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
             } else {
-                "Identify needs an interface: none of the selected is sent anywhere".to_string()
+                "Identify needs a DMX output: none of the selected is sent anywhere".to_string()
             };
             if setup_ui::identify_button_captioned(ui, "Identify", can_identify, &hover) {
                 held.extend(ids.iter().copied());
             }
 
             ui.separator();
-            delete = setup_ui::confirm_button(ui, "bulk_delete", "Delete", "Really delete", "Delete the selected objects");
+            delete = setup_ui::confirm_button(ui, "bulk_delete", "Delete", "Really delete", "Delete the selected fixtures");
         });
         if delete {
             self.objects.retain(|o| !ids.contains(&o.id));
@@ -659,7 +659,7 @@ impl ObjectManager {
         if interface_ids.is_empty() {
             ui.colored_label(
                 theme::SEM_WARNING,
-                "There is no interface yet. Nothing will light until you add one on the Interfaces tab.",
+                "There is no DMX output yet. Nothing will light until you add one on the DMX outputs page.",
             );
         }
 
@@ -672,7 +672,7 @@ impl ObjectManager {
             ui.colored_label(
                 theme::SEM_WARNING,
                 format!(
-                    "{} takes {} channels and a universe has {}: it would be cut off. Make it smaller or split it over several objects.",
+                    "{} takes {} channels and a universe has {}: it would be cut off. Make it smaller or split it over several fixtures.",
                     candidate.name, footprint, UNIVERSE_CHANNELS
                 ),
             );

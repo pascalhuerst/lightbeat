@@ -133,7 +133,7 @@ impl NodeWidget for AudioInputWidget {
         "Audio Input"
     }
     fn description(&self) -> &'static str {
-        "Outputs analyzer values from the selected audio input. Add analyzers in Setup, Audio Inputs."
+        "Outputs analyzer values from the selected audio input. Add analyzers in Setup, Audio inputs."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> {

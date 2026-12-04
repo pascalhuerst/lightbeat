@@ -333,7 +333,7 @@ impl NodeWidget for DmxInputWidget {
             });
         });
         if choices.is_empty() {
-            ui.colored_label(theme::SEM_WARNING, "There is no DMX input yet. Add one in Setup, DMX Inputs.");
+            ui.colored_label(theme::SEM_WARNING, "There is no DMX input yet. Add one in Setup, DMX inputs.");
         }
         let universes = self.hub.input_universes(self.config.input);
 

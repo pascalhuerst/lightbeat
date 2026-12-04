@@ -341,7 +341,7 @@ impl LightBeatApp {
                         self.save_project_as(ctx);
                     }
                     ui.separator();
-                    if ui.button("Export setup...").on_hover_text("Fixtures, objects, groups, interfaces, palettes, controllers and audio inputs, as one file").clicked() {
+                    if ui.button("Export setup...").on_hover_text("Fixture types, fixtures, groups, DMX outputs, palettes, gradients, controllers and audio inputs, as one file").clicked() {
                         ui.close_menu();
                         self.export_setup_dialog(ctx);
                     }
@@ -470,21 +470,19 @@ impl LightBeatApp {
     }
 
     fn show_setup_window(&mut self, ctx: &egui::Context) {
-        // Consolidated Setup window — embedded `egui::Window` inside the
-        // main viewport. All setup managers (interfaces, fixtures, objects,
-        // groups, palettes, gradients, audio inputs, input controllers)
-        // live as tabs inside one window.
+        // One floating window for everything about the setup: a sidebar of
+        // areas (Devices, Rig, Library) and the page chosen in it.
         if self.show_setup {
             // Stage the open flag locally so the closure can borrow `self`
             // mutably; assign back after the window returns.
             let mut open = true;
             egui::Window::new("Setup")
                 .open(&mut open)
-                .default_size([780.0, 560.0])
-                .min_width(420.0)
-                .min_height(320.0)
+                .default_size([980.0, 660.0])
+                .min_width(520.0)
+                .min_height(360.0)
                 .show(ctx, |ui| {
-                    self.show_setup_tabs(ui);
+                    self.show_setup_pages(ui);
                 });
             self.show_setup = open;
         }

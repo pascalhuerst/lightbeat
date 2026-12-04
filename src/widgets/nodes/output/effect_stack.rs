@@ -572,7 +572,7 @@ impl NodeWidget for EffectStackWidget {
 
             ui.colored_label(
                 theme::TEXT_DIM,
-                "White (above) is the level of the white LEDs of fixtures set to \"Separate level\" in their template.",
+                "White (above) is the level of the white LEDs of fixtures set to \"Separate level\" in their fixture type.",
             );
 
             ui.add_space(4.0);

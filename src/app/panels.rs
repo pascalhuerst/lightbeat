@@ -7,20 +7,30 @@ use eframe::egui;
 /// How often a device tab asks to be redrawn so its live feedback moves.
 const LIVE_TAB_REPAINT: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// Active tab in the consolidated Setup window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+/// The page shown in the Setup window. Saved in `settings.json`, which has no
+/// schema, so the names below are what older files hold: a page renamed in the
+/// UI keeps its saved name, the two palette pages became one, and a name nobody
+/// knows falls back to Start instead of failing the whole settings file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SetupTab {
-    #[default]
-    Interfaces,
-    FixtureTemplates,
-    Objects,
+    #[serde(rename = "Interfaces")]
+    DmxOutputs,
+    #[serde(rename = "FixtureTemplates")]
+    FixtureTypes,
+    #[serde(rename = "Objects")]
+    Fixtures,
     Groups,
-    ColorPalettes,
-    ColorPaletteGroups,
+    #[serde(rename = "ColorPalettes", alias = "ColorPaletteGroups")]
+    Palettes,
     Gradients,
     AudioInputs,
-    InputControllers,
+    #[serde(rename = "InputControllers")]
+    Controllers,
     DmxInputs,
+    /// Last, because `other` has to be.
+    #[default]
+    #[serde(other)]
+    Start,
 }
 
 /// The tabs of the left panel.
@@ -31,18 +41,89 @@ pub(crate) enum LeftTab {
     Outline,
 }
 
-const SETUP_TABS: &[(SetupTab, &str)] = &[
-    (SetupTab::Interfaces, "Interfaces"),
-    (SetupTab::FixtureTemplates, "Fixture templates"),
-    (SetupTab::Objects, "Objects"),
-    (SetupTab::Groups, "Groups"),
-    (SetupTab::ColorPalettes, "Color palettes"),
-    (SetupTab::ColorPaletteGroups, "Palette groups"),
-    (SetupTab::Gradients, "Gradient presets"),
-    (SetupTab::AudioInputs, "Audio inputs"),
-    (SetupTab::InputControllers, "Input controllers"),
-    (SetupTab::DmxInputs, "DMX inputs"),
+/// One page of the Setup window: its place in the sidebar, its title and the
+/// one sentence under it that says what the page is for.
+pub(crate) struct SetupPage {
+    pub tab: SetupTab,
+    pub title: &'static str,
+    pub about: &'static str,
+}
+
+/// The sidebar: a caption (none for the first group) and the pages under it.
+pub(crate) const SETUP_AREAS: &[(Option<&str>, &[SetupPage])] = &[
+    (None, &[SetupPage {
+        tab: SetupTab::Start,
+        title: "Start",
+        about: "Five steps from an empty setup to light on your fixtures.",
+    }]),
+    (Some("Devices"), &[
+        SetupPage {
+            tab: SetupTab::DmxOutputs,
+            title: "DMX outputs",
+            about: "Where the DMX goes: Art-Net or sACN, to a node or a network.",
+        },
+        SetupPage {
+            tab: SetupTab::AudioInputs,
+            title: "Audio inputs",
+            about: "Sound cards and the analyzers that turn music into signals.",
+        },
+        SetupPage {
+            tab: SetupTab::Controllers,
+            title: "Controllers",
+            about: "MIDI and USB surfaces with the faders, buttons and knobs you have learned.",
+        },
+        SetupPage {
+            tab: SetupTab::DmxInputs,
+            title: "DMX inputs",
+            about: "Universes that another lighting desk sends to LightBeat.",
+        },
+    ]),
+    (Some("Rig"), &[
+        SetupPage {
+            tab: SetupTab::FixtureTypes,
+            title: "Fixture types",
+            about: "What a kind of light is: its channels, in the order the DMX mode has them.",
+        },
+        SetupPage {
+            tab: SetupTab::Fixtures,
+            title: "Fixtures",
+            about: "The lights you have, each with its DMX address and output.",
+        },
+        SetupPage {
+            tab: SetupTab::Groups,
+            title: "Groups",
+            about: "Fixtures that belong together, placed in space so that effects can move across them.",
+        },
+    ]),
+    (Some("Library"), &[
+        SetupPage {
+            tab: SetupTab::Palettes,
+            title: "Palettes",
+            about: "Sets of four colors to pick from, and the groups that hold them.",
+        },
+        SetupPage {
+            tab: SetupTab::Gradients,
+            title: "Gradients",
+            about: "Saved color ramps that a Gradient Source can start from.",
+        },
+    ]),
 ];
+
+fn page_of(tab: SetupTab) -> &'static SetupPage {
+    SETUP_AREAS
+        .iter()
+        .flat_map(|(_, pages)| pages.iter())
+        .find(|p| p.tab == tab)
+        .unwrap_or(&SETUP_AREAS[0].1[0])
+}
+
+/// The sidebar is a fixed width so that the page always has the rest.
+const SETUP_SIDEBAR_WIDTH: f32 = 150.0;
+
+/// The pages whose content moves on its own (meters, lights, rates).
+fn is_live_page(tab: SetupTab) -> bool {
+    matches!(tab, SetupTab::DmxOutputs | SetupTab::AudioInputs | SetupTab::Controllers | SetupTab::DmxInputs)
+}
 
 /// Payload carried during a node-registry → canvas drag (Add Nodes panel).
 #[derive(Clone)]
@@ -235,38 +316,63 @@ impl LightBeatApp {
         }
     }
 
-    /// Render the consolidated Setup window body: a top tab bar plus the
-    /// active tab's manager UI.
-    pub(crate) fn show_setup_tabs(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            for (tab, label) in SETUP_TABS {
-                ui.selectable_value(&mut self.setup_active_tab, *tab, *label);
-            }
-        });
+    /// The Setup window's body: the sidebar of areas and pages on the left,
+    /// the chosen page on the right.
+    pub(crate) fn show_setup_pages(&mut self, ui: &mut egui::Ui) {
+        egui::SidePanel::left("setup_sidebar")
+            .exact_width(SETUP_SIDEBAR_WIDTH)
+            .resizable(false)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin { right: 6, ..Default::default() }))
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("setup_sidebar_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                        for (k, (caption, pages)) in SETUP_AREAS.iter().enumerate() {
+                            if let Some(caption) = caption {
+                                ui.add_space(if k == 0 { 0.0 } else { 8.0 });
+                                ui.colored_label(theme::TEXT_DIM, egui::RichText::new(*caption).strong().size(11.0));
+                            }
+                            for page in *pages {
+                                ui.selectable_value(&mut self.setup_active_tab, page.tab, page.title);
+                            }
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 8, ..Default::default() }))
+            .show_inside(ui, |ui| self.show_setup_page(ui));
+    }
+
+    fn show_setup_page(&mut self, ui: &mut egui::Ui) {
+        let tab = self.setup_active_tab;
+        let page = page_of(tab);
+        ui.label(egui::RichText::new(page.title).strong().size(16.0));
+        ui.colored_label(theme::TEXT_DIM, page.about);
         ui.separator();
         // The meters, lights and rates only move when the window is redrawn,
         // and the app idles at a low rate: ask for ~20 Hz while one is shown.
-        if matches!(
-            self.setup_active_tab,
-            SetupTab::Interfaces | SetupTab::AudioInputs | SetupTab::InputControllers | SetupTab::DmxInputs
-        ) {
+        if is_live_page(tab) {
             ui.ctx().request_repaint_after(LIVE_TAB_REPAINT);
         }
         let mut rescan = false;
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            match self.setup_active_tab {
-                SetupTab::Interfaces => {
+        // One id per page, so that scrolling one page does not move another.
+        egui::ScrollArea::both().id_salt(("setup_page", tab)).auto_shrink([false, false]).show(ui, |ui| {
+            match tab {
+                SetupTab::Start => {
+                    self.show_start_page(ui);
+                }
+                SetupTab::DmxOutputs => {
                     let refs: Vec<u32> = self.object_manager.objects.iter().map(|o| o.interface_id).collect();
-                    // Only while this tab is on screen is the network asked.
+                    // Only while this page is on screen is the network asked.
                     self.dmx_inputs.discover();
                     let found = self.dmx_inputs.found_nodes();
                     let error = self.dmx_inputs.discovery_error();
                     self.interface_manager.show(ui, &refs, &self.dmx_shared, &found, error.as_deref());
                 }
-                SetupTab::FixtureTemplates => {
+                SetupTab::FixtureTypes => {
                     let refs: Vec<u32> = self.object_manager.objects.iter().map(|o| o.fixture_id).collect();
                     self.fixture_manager.show(ui, &refs);
-                    // Objects own a copy of their template's channels, so template edits must be pushed down.
+                    // Fixtures own a copy of their type's channels, so edits of the type must be pushed down.
                     let fixtures = &self.fixture_manager.fixtures;
                     for obj in &mut self.object_manager.objects {
                         if let Some(f) = fixtures.iter().find(|f| f.id == obj.fixture_id)
@@ -277,7 +383,7 @@ impl LightBeatApp {
                         }
                     }
                 }
-                SetupTab::Objects => {
+                SetupTab::Fixtures => {
                     let interface_names: Vec<(u32, String)> = self.interface_manager.interfaces
                         .iter().map(|e| (e.id, e.name.clone())).collect();
                     self.object_manager.show(
@@ -286,21 +392,32 @@ impl LightBeatApp {
                     );
                 }
                 SetupTab::Groups => {
-                    self.group_manager.show(ui, &self.object_manager.objects, &self.fixture_manager.fixtures);
+                    self.group_manager.show(
+                        ui, &self.object_manager.objects, &self.fixture_manager.fixtures,
+                        &self.dmx_shared, &mut self.identify,
+                    );
                 }
-                SetupTab::ColorPalettes => {
-                    let refs: Vec<u32> = self.color_palette_group_manager.groups.iter().flat_map(|g| g.palette_ids.iter().copied()).collect();
-                    self.color_palette_manager.show(ui, &refs);
-                }
-                SetupTab::ColorPaletteGroups => {
-                    self.color_palette_group_manager.show(ui, &self.color_palette_manager.palettes);
+                SetupTab::Palettes => {
+                    // Both managers number their items from 1, so each gets its own id scope.
+                    ui.push_id("palettes", |ui| {
+                        widgets::setup_ui::section(ui, "Palettes");
+                        let refs: Vec<u32> = self.color_palette_group_manager.groups.iter().flat_map(|g| g.palette_ids.iter().copied()).collect();
+                        self.color_palette_manager.show(ui, &refs);
+                    });
+                    ui.add_space(12.0);
+                    ui.separator();
+                    ui.push_id("palette_groups", |ui| {
+                        widgets::setup_ui::section(ui, "Palette groups");
+                        ui.colored_label(theme::TEXT_DIM, "A group is what the Palette Select node picks a palette from.");
+                        self.color_palette_group_manager.show(ui, &self.color_palette_manager.palettes);
+                    });
                 }
                 SetupTab::Gradients => self.gradient_preset_manager.show(ui),
                 SetupTab::AudioInputs => {
                     let missing = self.missing_hardware();
                     rescan |= widgets::audio_input_list::show(ui, &mut self.audio_inputs, &missing);
                 }
-                SetupTab::InputControllers => {
+                SetupTab::Controllers => {
                     let missing = self.missing_hardware();
                     rescan |= widgets::input_controller_list::show(ui, &mut self.input_controllers, &missing);
                 }

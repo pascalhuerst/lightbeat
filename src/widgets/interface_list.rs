@@ -141,7 +141,7 @@ impl InterfaceManager {
                         row.col(|ui| {
                             if self.has_node(node) {
                                 ui.colored_label(theme::TEXT_DIM, "in the list");
-                            } else if setup_ui::add_button(ui, "Add interface") {
+                            } else if setup_ui::add_button(ui, "Add output") {
                                 add = Some(index);
                             }
                         });
@@ -158,7 +158,7 @@ impl InterfaceManager {
     /// `found` and `discovery_error`: what the search for Art-Net nodes came up with.
     pub fn show(&mut self, ui: &mut Ui, object_interface_ids: &[u32], dmx: &SharedDmxState, found: &[FoundNode], discovery_error: Option<&str>) {
         if self.interfaces.is_empty() {
-            setup_ui::empty_state(ui, "No interfaces yet. Add one below.");
+            setup_ui::empty_state(ui, "No DMX outputs yet. Add one below.");
         } else {
             let mut remove_id = None;
             let mut duplicate_id = None;
@@ -223,10 +223,10 @@ impl InterfaceManager {
                             });
                             row.col(|ui| {
                                 ui.horizontal(|ui| {
-                                    if setup_ui::duplicate_button(ui, "Duplicate interface") {
+                                    if setup_ui::duplicate_button(ui, "Duplicate output") {
                                         duplicate_id = Some(entry.id);
                                     }
-                                    let hover = setup_ui::delete_hover("Delete interface", setup_ui::use_count(entry.id, object_interface_ids), "object");
+                                    let hover = setup_ui::delete_hover("Delete output", setup_ui::use_count(entry.id, object_interface_ids), "fixture");
                                     if setup_ui::delete_button(ui, &hover) {
                                         remove_id = Some(entry.id);
                                     }
@@ -250,7 +250,7 @@ impl InterfaceManager {
 
         ui.separator();
         ui.horizontal(|ui| {
-            if setup_ui::add_button(ui, "Add Art-Net interface") {
+            if setup_ui::add_button(ui, "Add Art-Net output") {
                 let id = self.next_id;
                 self.next_id += 1;
                 self.interfaces.push(InterfaceEntry {
@@ -264,7 +264,7 @@ impl InterfaceManager {
                 });
                 self.needs_sync = true;
             }
-            if setup_ui::add_button(ui, "Add sACN interface") {
+            if setup_ui::add_button(ui, "Add sACN output") {
                 let id = self.next_id;
                 self.next_id += 1;
                 self.interfaces.push(InterfaceEntry {
@@ -293,9 +293,9 @@ enum OutputState {
     Error(String),
 }
 
-const IDLE_UNUSED: &str = "Nothing is sent: no object uses this interface and no test universe is on it (DMX monitor).";
+const IDLE_UNUSED: &str = "Nothing is sent: no fixture uses this output and no test universe is on it (DMX monitor).";
 const IDLE_BYPASS: &str = "Nothing is sent: Bypass is on in the status bar.";
-const IDLE_STALLED: &str = "No packet went out in the last moments. The engine may have stopped, or the interface was only just set up.";
+const IDLE_STALLED: &str = "No packet went out in the last moments. The engine may have stopped, or the output was only just set up.";
 
 /// Pure so the wording can be tested: `report` is None until the engine has
 /// taken the interface over, `fps` is the measured rate of sending passes.

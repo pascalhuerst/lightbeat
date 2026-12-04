@@ -180,9 +180,31 @@ mod tests {
         assert!(c.show_add_nodes);
         assert!(!c.show_setup);
         assert!(!c.show_dmx_monitor);
-        assert_eq!(c.setup_tab, crate::app::panels::SetupTab::Interfaces);
+        assert_eq!(c.setup_tab, crate::app::panels::SetupTab::Start);
         assert_eq!(c.left_tab, crate::app::panels::LeftTab::AddNodes);
         assert_eq!(c.idle_repaint_hz, 30.0);
+    }
+
+    #[test]
+    fn a_setup_page_saved_by_an_older_build_still_loads() {
+        use crate::app::panels::SetupTab;
+        let page = |name: &str| -> AppConfig { serde_json::from_str(&format!(r#"{{"setup_tab": "{name}"}}"#)).unwrap() };
+        assert_eq!(page("Interfaces").setup_tab, SetupTab::DmxOutputs);
+        assert_eq!(page("Objects").setup_tab, SetupTab::Fixtures);
+        assert_eq!(page("FixtureTemplates").setup_tab, SetupTab::FixtureTypes);
+        assert_eq!(page("InputControllers").setup_tab, SetupTab::Controllers);
+        assert_eq!(page("ColorPalettes").setup_tab, SetupTab::Palettes);
+        assert_eq!(page("ColorPaletteGroups").setup_tab, SetupTab::Palettes);
+        assert_eq!(page("Gradients").setup_tab, SetupTab::Gradients);
+        // A page no build has heard of must not cost the user the whole file.
+        assert_eq!(page("SomethingNew").setup_tab, SetupTab::Start);
+    }
+
+    #[test]
+    fn the_saved_page_names_are_the_old_ones() {
+        use crate::app::panels::SetupTab;
+        assert_eq!(serde_json::to_string(&SetupTab::DmxOutputs).unwrap(), "\"Interfaces\"");
+        assert_eq!(serde_json::to_string(&SetupTab::Fixtures).unwrap(), "\"Objects\"");
     }
 
     #[test]
