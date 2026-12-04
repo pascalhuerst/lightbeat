@@ -137,6 +137,36 @@ impl ProcessNode for ColorMixerProcessNode {
         self.out.get(channel).copied().unwrap_or(0.0)
     }
 
+    fn hand_controls(&self) -> Vec<HandControl> {
+        ["hue", "saturation", "value"].into_iter().map(HandControl::level).collect()
+    }
+
+    fn hand_value(&self, index: usize) -> f32 {
+        let hsv = self.mode.to_rgb(self.values).to_hsv();
+        [hsv.h, hsv.s, hsv.v].get(index).copied().unwrap_or(0.0)
+    }
+
+    /// One of hue, saturation and value of the color, whatever the sliders
+    /// stand for. In HSV mode the slider is set directly, so a hue survives
+    /// a saturation of zero.
+    fn set_hand_control(&mut self, index: usize, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        if index >= 3 {
+            return;
+        }
+        if self.mode == MixerMode::Hsv {
+            self.values[index] = value;
+            return;
+        }
+        let mut hsv = self.mode.to_rgb(self.values).to_hsv();
+        match index {
+            0 => hsv.h = value,
+            1 => hsv.s = value,
+            _ => hsv.v = value,
+        }
+        self.values = self.mode.sliders_for(hsv.to_rgb());
+    }
+
     fn save_data(&self) -> Option<serde_json::Value> {
         Some(MixerConfig::new(&self.name, self.mode, self.values).to_value())
     }
@@ -179,6 +209,24 @@ mod tests {
         n.load_data(&serde_json::json!({ "mode": 1, "values": [0.0, 1.0, 1.0] }));
         n.process();
         assert_eq!([n.read_output(0), n.read_output(1), n.read_output(2)], [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn hue_saturation_and_value_are_set_whatever_the_mode() {
+        for mode in [0, 1, 2] {
+            let mut n = ColorMixerProcessNode::new(NodeId(1));
+            n.load_data(&serde_json::json!({ "mode": mode, "values": [1.0, 1.0, 1.0] }));
+            n.set_hand_control(1, 0.0);
+            n.set_hand_control(2, 0.5);
+            n.process();
+            let grey = [n.read_output(0), n.read_output(1), n.read_output(2)];
+            assert!(grey.iter().all(|c| (c - 0.5).abs() < 1e-3), "mode {mode}: {grey:?}");
+            n.set_hand_control(1, 1.0);
+            n.set_hand_control(0, 0.0);
+            n.process();
+            assert!((n.read_output(0) - 0.5).abs() < 1e-3 && n.read_output(1) < 1e-3, "mode {mode}: pure red at half value");
+            assert!((n.hand_value(2) - 0.5).abs() < 1e-3);
+        }
     }
 
     #[test]

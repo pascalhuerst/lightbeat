@@ -139,7 +139,7 @@ impl LightBeatApp {
         // definition ids mean nothing in a file.
         linked::strip_definitions(&mut inner);
         // Where a node sits on this project's Desk means nothing in a file.
-        project::strip_desk(&mut inner);
+        project::strip_placements(&mut inner);
 
         // Capture the subgraph's external port defs so the macro can
         // re-instantiate with the same I/O shape.
@@ -283,6 +283,7 @@ impl LightBeatApp {
             hide_unused_ports: false,
             panel: None,
             desk: None,
+            mappings: Vec::new(),
             def_node: None,
             snapshots: Default::default(),
         };

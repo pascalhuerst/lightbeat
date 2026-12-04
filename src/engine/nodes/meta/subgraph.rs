@@ -3,6 +3,7 @@ use crate::engine::nodes::display::value_display::ValueDisplayProcessNode;
 use crate::engine::types::*;
 use crate::engine::graph::UI_SYNC_EVERY_N_TICKS;
 use crate::engine::lanes::{Lane, changed_params};
+use crate::engine::mappings::NodeMappings;
 use crate::engine::promoted::PromotedInputs;
 use crate::engine::routing::RoutePlan;
 use crate::engine::sync_hint::SaveDataGate;
@@ -174,6 +175,13 @@ pub struct InnerGraph {
     index_stale: bool,
     /// Params the user turned into input ports, parallel to `nodes`.
     promoted: Vec<PromotedInputs>,
+    /// What the user mapped keys, controllers and DMX channels to, parallel to
+    /// `nodes` (`engine::mappings`).
+    mappings: Vec<NodeMappings>,
+    /// How many nodes have mappings: with none, a tick pays one comparison.
+    mapped: usize,
+    /// The root starts each tick's source snapshot.
+    root: bool,
     /// The extra copies of nodes that run as lanes (a bus on one of their
     /// inputs), parallel to `nodes`; empty for the usual node. Everything that
     /// addresses a node (settings, config, connect hooks, promoted lists,
@@ -202,7 +210,7 @@ pub const BRIDGE_OUT_NODE_ID: NodeId = NodeId(u64::MAX);
 
 impl InnerGraph {
     pub fn new() -> Self {
-        Self::with_profiling(None, [
+        Self::with_profiling(false, None, [
             "[inner] 0 take pending",
             "[inner] 1 connected bitmap",
             "[inner] 2 process (nodes)",
@@ -213,7 +221,7 @@ impl InnerGraph {
 
     /// The top level graph: no bridges, its own node profiler.
     pub fn new_root() -> Self {
-        Self::with_profiling(NodeProfiler::from_env(), [
+        Self::with_profiling(true, NodeProfiler::from_env(), [
             "[root] 0 take pending",
             "[root] 1 connected bitmap",
             "[root] 2 process (nodes)",
@@ -222,7 +230,7 @@ impl InnerGraph {
         ])
     }
 
-    fn with_profiling(profiler: Option<NodeProfiler>, laps: [&'static str; 5]) -> Self {
+    fn with_profiling(root: bool, profiler: Option<NodeProfiler>, laps: [&'static str; 5]) -> Self {
         Self {
             nodes: Vec::new(),
             shared_states: Vec::new(),
@@ -232,6 +240,9 @@ impl InnerGraph {
             node_index: HashMap::new(),
             index_stale: false,
             promoted: Vec::new(),
+            mappings: Vec::new(),
+            mapped: 0,
+            root,
             lanes: Vec::new(),
             any_lanes: false,
             plan: RoutePlan::default(),
@@ -257,6 +268,26 @@ impl InnerGraph {
     fn size_lane_slots(&mut self) {
         if self.lanes.len() != self.nodes.len() {
             self.lanes.resize_with(self.nodes.len(), Vec::new);
+        }
+    }
+
+    /// `mappings` is kept the length of `nodes`, like `lanes`.
+    fn size_mapping_slots(&mut self) {
+        if self.mappings.len() != self.nodes.len() {
+            self.mappings.resize_with(self.nodes.len(), NodeMappings::default);
+        }
+    }
+
+    /// Once per tick, before the nodes are processed: every mapping looks at
+    /// its source and acts if it changed. After the UI's own edits of the tick,
+    /// so a mapping is the last hand on a setting; before `process`, so a
+    /// button pressed by a key is seen by this tick's `process`.
+    fn run_mappings(&mut self) {
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            let mappings = &mut self.mappings[i];
+            if !mappings.is_empty() {
+                mappings.step(node.as_mut(), &mut self.lanes[i]);
+            }
         }
     }
 
@@ -298,8 +329,9 @@ impl InnerGraph {
     fn take_pending(&mut self) {
         self.disabled_mask.clear();
         self.size_lane_slots();
+        self.size_mapping_slots();
         for (i, node) in self.nodes.iter_mut().enumerate() {
-            let (disabled, pending, config_update, promoted_update, snapshots_update, recall) = {
+            let (disabled, pending, config_update, promoted_update, snapshots_update, recall, mappings_update) = {
                 let mut shared = self.shared_states[i].lock();
                 (
                     shared.disabled,
@@ -308,6 +340,7 @@ impl InnerGraph {
                     shared.pending_promoted.take(),
                     shared.pending_snapshots.take(),
                     shared.pending_recall.take(),
+                    shared.pending_mappings.take(),
                 )
             };
             self.disabled_mask.push(disabled);
@@ -335,6 +368,10 @@ impl InnerGraph {
                     lane.node.load_data(&config);
                 }
                 node.load_data(&config);
+            }
+            if let Some(list) = mappings_update {
+                self.mappings[i].adopt(&list, node.as_ref());
+                self.mapped = self.mappings.iter().filter(|m| !m.is_empty()).count();
             }
             if let Some(index) = recall {
                 let before = (!copies.is_empty()).then(|| node.params());
@@ -415,9 +452,16 @@ impl InnerGraph {
         if self.index_stale {
             self.rebuild_node_index();
         }
+        if self.root {
+            crate::engine::mappings::sources::begin_tick();
+        }
 
-        // 0. Pending params, config, promoted lists and snapshot recalls.
+        // 0. Pending params, config, promoted lists and snapshot recalls, then
+        //    what the mapped keys, controllers and DMX channels did.
         self.take_pending();
+        if self.mapped > 0 {
+            self.run_mappings();
+        }
         clock.lap(self.laps[0]);
 
         // 1. Re-resolve routing and the per-node "which input ports are
@@ -555,18 +599,23 @@ impl InnerGraph {
             SubgraphInnerCmd::AddNode { node, shared } => {
                 shared.lock().default_params = node.params();
                 self.size_lane_slots();
+                self.size_mapping_slots();
                 self.shared_states.push(shared);
                 self.nodes.push(node);
                 self.promoted.push(PromotedInputs::default());
+                self.mappings.push(NodeMappings::default());
                 self.lanes.push(Vec::new());
                 self.index_stale = true;
             }
             SubgraphInnerCmd::RemoveNode(id) => {
                 if let Some(idx) = self.nodes.iter().position(|n| n.node_id() == id) {
                     self.size_lane_slots();
+                    self.size_mapping_slots();
                     self.nodes.remove(idx);
                     self.shared_states.remove(idx);
                     self.promoted.remove(idx);
+                    self.mappings.remove(idx);
+                    self.mapped = self.mappings.iter().filter(|m| !m.is_empty()).count();
                     self.lanes.remove(idx);
                     self.note_lanes();
                     self.index_stale = true;
@@ -670,6 +719,8 @@ impl InnerGraph {
         self.nodes.clear();
         self.shared_states.clear();
         self.promoted.clear();
+        self.mappings.clear();
+        self.mapped = 0;
         self.lanes.clear();
         self.any_lanes = false;
         self.connections.clear();
@@ -704,11 +755,17 @@ impl InnerGraph {
             let shown: &dyn ProcessNode = if view == 0 { node.as_ref() } else { copies[view - 1].node.as_ref() };
             // One `params()` per node (it allocates), shared by the promoted
             // entries' refresh and the UI copy.
-            let params = (!disabled || self.promoted[i].wants_refresh()).then(|| shown.params());
+            let params = (!disabled || self.promoted[i].wants_refresh() || !self.mappings[i].is_empty()).then(|| shown.params());
             if self.promoted[i].wants_refresh()
                 && let Some(params) = &params
             {
                 self.promoted[i].refresh(params);
+            }
+            let hand = node.hand_controls();
+            if !self.mappings[i].is_empty()
+                && let Some(params) = &params
+            {
+                self.mappings[i].refresh(params, &hand, node.non_promotable_params());
             }
             let (active, fading, progress) = self.promoted[i].snapshot_state();
 
@@ -725,6 +782,12 @@ impl InnerGraph {
             shared.snapshot_fading = fading;
             shared.snapshot_progress = progress;
             shared.lanes = copies.len() + 1;
+            if shared.hand_controls != hand {
+                shared.hand_controls = hand;
+            }
+            if !self.mappings[i].is_empty() || !shared.mapping_live.is_empty() {
+                self.mappings[i].live(&mut shared.mapping_live);
+            }
             if disabled {
                 continue;
             }

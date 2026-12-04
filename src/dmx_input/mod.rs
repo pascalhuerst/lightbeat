@@ -344,6 +344,22 @@ impl DmxInputHub {
         }
     }
 
+    /// A whole universe of input `input_id`, for the mappings: one lock for
+    /// all the channels read from it in a tick. `false` while the input is
+    /// unknown or disabled, does not list the universe, or has not received
+    /// a frame of it yet (a source that has not spoken has no value to follow).
+    pub fn read_universe(&self, input_id: u32, universe: u16, out: &mut [u8; 512]) -> bool {
+        let s = self.lock();
+        let listed = s.inputs.iter().any(|i| i.id == input_id && i.enabled && i.universes().contains(&universe));
+        match s.universes.get(&universe) {
+            Some(u) if listed && u.packets > 0 => {
+                *out = u.data;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn universe_live(&self, universe: u16) -> bool {
         self.lock().universes.get(&universe).is_some_and(Universe::live)
     }

@@ -406,7 +406,7 @@ mod tests {
         let g = loaded();
         let mut inner = crate::project::save_level(&g.levels[inner_level(&g)], &g);
         assert!(inner.nodes.iter().any(|n| n.desk.is_some()));
-        crate::project::strip_desk(&mut inner);
+        crate::project::strip_placements(&mut inner);
         assert!(inner.nodes.iter().all(|n| n.desk.is_none()));
     }
 

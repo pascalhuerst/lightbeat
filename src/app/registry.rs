@@ -858,6 +858,10 @@ impl LightBeatApp {
                     if !s.promoted.is_empty() {
                         s.pending_promoted = Some(s.promoted.clone());
                     }
+                    // The same goes for what drives it (a node moved between levels).
+                    if !s.mappings.is_empty() {
+                        s.pending_mappings = Some(s.mappings.clone());
+                    }
                 }
                 if subgraph_path.is_empty() {
                     // Root level — send directly.

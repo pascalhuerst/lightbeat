@@ -217,10 +217,12 @@ fn fresh_copy(s: &SavedNode, mut alloc: &mut dyn FnMut() -> u64) -> SavedNode {
     let mut n = s.clone();
     n.id = alloc();
     n.def_node = Some(def_key(s));
-    // A new node of this instance is not on the Desk, whatever the source's is.
+    // A new node of this instance is not on the Desk, whatever the source's is,
+    // and nothing drives it yet.
     n.desk = None;
+    n.mappings.clear();
     if let Some(inner) = n.inner_graph.as_mut() {
-        crate::project::strip_desk(inner);
+        crate::project::strip_placements(inner);
         assign_def_nodes(inner);
         remap_ids_inplace(inner, &mut alloc);
     }
@@ -237,6 +239,9 @@ fn merge_node(s: &SavedNode, d: &SavedNode, known: &Known, alloc: &mut dyn FnMut
     // Where a node sits on the Desk is the instance's: two instances of a
     // voice put their faders on different pages.
     n.desk = d.desk.clone();
+    // What drives a node is the instance's too: the keys of one voice are not
+    // the keys of another.
+    n.mappings = d.mappings.clone();
     let placed = |x: &SavedNode| x.desk.as_ref().is_some_and(|i| i.node.is_some() || i.snapshots.is_some());
     if placed(s) || placed(d) {
         // A node on the Desk is played from there, not from inside the
@@ -472,6 +477,7 @@ fn blank_pinned(n: &mut SavedNode, names: &[String], known: &Known) {
 /// two instances must agree on.
 fn mask_node(n: &mut SavedNode, known: &Known) {
     n.snapshots.active = None;
+    n.mappings.clear();
     if let Some(desk) = n.desk.take() {
         if desk.node.is_some() || desk.snapshots.is_some() {
             n.params.clear();
@@ -801,6 +807,7 @@ mod tests {
             hide_unused_ports: false,
             panel: None,
             desk: None,
+            mappings: Vec::new(),
             def_node: None,
             snapshots: Default::default(),
         }

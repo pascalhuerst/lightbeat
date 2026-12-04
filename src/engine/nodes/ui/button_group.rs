@@ -13,6 +13,8 @@ struct CellState {
     trigger_pending: bool,
     /// Last click id received from widget (monotonic).
     last_click_id: u64,
+    /// Whether a hand control's press is down, so only its edge clicks.
+    hand_down: bool,
     /// Input value snapshot.
     input_value: f32,
     prev_input_value: f32,
@@ -165,6 +167,23 @@ impl ProcessNode for ButtonGroupProcessNode {
         }
     }
 
+    fn hand_controls(&self) -> Vec<HandControl> {
+        (1..=self.cell_count()).map(|n| HandControl::press(format!("button {n}"))).collect()
+    }
+
+    /// A click on cell `index` on the way down, if the mouse could click it:
+    /// not in a toggle group whose inputs drive the cells without an override.
+    fn set_hand_control(&mut self, index: usize, value: f32) {
+        let interactive = self.mode == ButtonMode::Trigger || !self.inputs_enabled || self.override_enabled;
+        let down = value >= 0.5;
+        let Some(cell) = self.cells.get_mut(index) else { return };
+        let click = down && !cell.hand_down && interactive;
+        cell.hand_down = down;
+        if click {
+            self.handle_click(index);
+        }
+    }
+
     fn read_output(&self, ch: usize) -> f32 {
         // The bus lanes come first, then one output per cell.
         let bus = bus_lanes(self.cell_count());
@@ -294,6 +313,26 @@ impl ProcessNode for ButtonGroupProcessNode {
             override_enabled: self.override_enabled,
             reset_mode: self.reset_mode,
         }));
+    }
+}
+
+#[cfg(test)]
+mod hand_tests {
+    use super::*;
+
+    #[test]
+    fn each_cell_is_a_press_and_clicks_on_the_way_down() {
+        let mut n = ButtonGroupProcessNode::new(NodeId(1));
+        let names: Vec<_> = n.hand_controls().into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["button 1", "button 2", "button 3", "button 4"]);
+        n.set_hand_control(2, 1.0);
+        n.set_hand_control(2, 1.0);
+        n.process();
+        assert_eq!((0..4).map(|k| n.read_output(1 + k)).collect::<Vec<_>>(), vec![0.0, 0.0, 1.0, 0.0]);
+        n.set_hand_control(2, 0.0);
+        n.process();
+        assert_eq!(n.read_output(3), 0.0);
+        n.set_hand_control(9, 1.0);
     }
 }
 
