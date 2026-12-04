@@ -204,6 +204,21 @@ pub(super) struct PanelPaint<'a> {
     pub clip: Rect,
     pub style: &'a std::sync::Arc<egui::Style>,
     pub zoom: f32,
+    /// Draw the tag of nodes that have mappings (View, Show mapping tags).
+    pub tags: bool,
+}
+
+/// What marks a node (or one of its settings) in a cell of the front panel or
+/// the Desk as a mapping's: the pulsing frame while its source is being
+/// learned, and the tag. Painted over the cell, after its content, so it
+/// takes no room.
+pub(super) fn mapping_overlay(ui: &Ui, painter: &Painter, cell: Rect, node: &crate::engine::types::SharedState, setting: Option<&str>, zoom: f32, tags: bool, salt: &str) {
+    if crate::widgets::mapping_ui::learning(ui.ctx()).is_some_and(|l| l.concerns(node, setting)) {
+        crate::widgets::mapping_ui::paint_pulse(ui.ctx(), painter, cell, NODE_CORNER_RADIUS, zoom);
+    }
+    if tags && Detail::of(zoom) == Detail::Full {
+        crate::widgets::mapping_ui::paint_tag(ui, painter, cell, node, setting, zoom, salt);
+    }
 }
 
 /// The inner level of `node` when it is a Subgraph with something on its panel.
@@ -330,6 +345,7 @@ pub(super) fn draw_cell(
         let body = Rect::from_min_max(cell.min + Vec2::new(0.0, layout.title_h * z), cell.max);
         painter.rect_filled(body, NODE_CORNER_RADIUS, theme::DISABLED_WASH);
     }
+    mapping_overlay(&*paint.ui, &painter, cell, nodes[i].shared_state(), param, z, paint.tags, salt);
 }
 
 #[cfg(test)]

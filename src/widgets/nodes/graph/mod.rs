@@ -18,8 +18,10 @@ mod desk;
 mod desk_view;
 mod help_node;
 mod instances;
+mod mapping_index;
 
 pub use links::LightPath;
+pub use mapping_index::MappingIndex;
 #[cfg(test)]
 mod instances_tests;
 #[cfg(test)]
@@ -325,6 +327,10 @@ pub struct NodeGraph {
     pub show_minimap: bool,
     /// Draw parallel wires as one cable (View menu).
     pub collapse_wires: bool,
+    /// A small tag on nodes that have mappings (View menu).
+    pub show_mapping_tags: bool,
+    /// Every mapping of the project and the fingerprint it was built for.
+    mapping_cache: Option<(u64, MappingIndex)>,
     /// Messages for the user that came up inside the graph; the app shows them.
     notices: Vec<String>,
     /// Ports removed from a linked Subgraph since the last sync, in order, so
@@ -415,6 +421,8 @@ impl NodeGraph {
             fit_pending: false,
             show_minimap: true,
             collapse_wires: true,
+            show_mapping_tags: true,
+            mapping_cache: None,
             notices: Vec::new(),
             port_removals: Vec::new(),
             running: HashMap::new(),
@@ -1181,7 +1189,7 @@ impl NodeGraph {
                     if let Some(w) = self.levels[active].nodes[i].as_any_mut().downcast_mut::<SubgraphWidget>() {
                         w.set_panel_screen(Some(region.intersect(clip_rect)));
                     }
-                    let mut paint = panel::PanelPaint { ui: &mut *ui, clip: clip_rect, style: &zoomed_style, zoom: z };
+                    let mut paint = panel::PanelPaint { ui: &mut *ui, clip: clip_rect, style: &zoomed_style, zoom: z, tags: self.show_mapping_tags };
                     panel::draw_panel(&mut self.levels, k, inner_nodes, region, &mut paint, 0);
                 }
                 if let (Some(k), Some(nodes)) = (inner, taken) {
@@ -1207,6 +1215,17 @@ impl NodeGraph {
                 body_rect, NODE_CORNER_RADIUS,
                 theme::DISABLED_WASH,
             );
+        }
+
+        // -- Mapping marks: the pulse of what waits for its source, and the tag --
+        // Over the content and the wash, painted outside it, so a node's
+        // size and layout are the same with or without them.
+        {
+            let level = self.active();
+            for (i, &node_rect) in node_rects.iter().enumerate() {
+                if !canvas_rect.intersects(node_rect.expand(12.0 + 12.0 * z)) { continue; }
+                panel::mapping_overlay(ui, &painter, node_rect, level.nodes[i].shared_state(), None, z, self.show_mapping_tags, "canvas");
+            }
         }
 
         // -- Draw selection rectangle --

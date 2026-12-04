@@ -180,6 +180,8 @@ pub struct InnerGraph {
     mappings: Vec<NodeMappings>,
     /// How many nodes have mappings: with none, a tick pays one comparison.
     mapped: usize,
+    /// The root's tick this graph last ran its mappings in.
+    mappings_ran_at: u64,
     /// The root starts each tick's source snapshot.
     root: bool,
     /// The extra copies of nodes that run as lanes (a bus on one of their
@@ -242,6 +244,7 @@ impl InnerGraph {
             promoted: Vec::new(),
             mappings: Vec::new(),
             mapped: 0,
+            mappings_ran_at: 0,
             root,
             lanes: Vec::new(),
             any_lanes: false,
@@ -460,6 +463,13 @@ impl InnerGraph {
         //    what the mapped keys, controllers and DMX channels did.
         self.take_pending();
         if self.mapped > 0 {
+            // A disabled subgraph is not ticked, but the keys keep counting.
+            // Coming back is a first reading, not a replay of what happened.
+            let now = crate::engine::mappings::sources::tick_number();
+            if now.wrapping_sub(self.mappings_ran_at) > 1 {
+                self.mappings.iter_mut().for_each(|m| m.forget());
+            }
+            self.mappings_ran_at = now;
             self.run_mappings();
         }
         clock.lap(self.laps[0]);

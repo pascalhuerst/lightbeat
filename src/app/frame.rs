@@ -80,6 +80,8 @@ impl LightBeatApp {
                 });
         }
 
+        self.show_mappings_window(ctx);
+
         self.show_status_bar(ctx);
 
         self.show_canvas(ctx);
@@ -89,6 +91,20 @@ impl LightBeatApp {
         self.show_help(ctx);
 
         self.handle_close_and_dialogs(ctx);
+    }
+
+    fn show_mappings_window(&mut self, ctx: &egui::Context) {
+        if !self.mappings_window.open {
+            return;
+        }
+        // The rows are only built (and cached by the graph) while the window
+        // is open.
+        let rows = &self.graph.mapping_index().rows;
+        if let Some(widgets::mappings_window::WindowRequest::Go(id)) = self.mappings_window.show(ctx, rows)
+            && self.graph.go_to_node(id)
+        {
+            self.view = View::Patch;
+        }
     }
 
     fn frame_bookkeeping(&mut self, ctx: &egui::Context) {
@@ -120,12 +136,14 @@ impl LightBeatApp {
         let panels_changed = self.config.show_add_nodes != self.show_add_nodes
             || self.config.show_setup != self.show_setup
             || self.config.show_dmx_monitor != self.show_dmx_monitor
+            || self.config.show_mappings != self.mappings_window.open
             || self.config.setup_tab != self.setup_active_tab
             || self.config.left_tab != self.left_tab;
         if panels_changed {
             self.config.show_add_nodes = self.show_add_nodes;
             self.config.show_setup = self.show_setup;
             self.config.show_dmx_monitor = self.show_dmx_monitor;
+            self.config.show_mappings = self.mappings_window.open;
             self.config.setup_tab = self.setup_active_tab;
             self.config.left_tab = self.left_tab;
             self.save_settings();
@@ -419,11 +437,18 @@ impl LightBeatApp {
                     if ui.checkbox(&mut self.show_dmx_monitor, "DMX monitor").changed() {
                         ui.close_menu();
                     }
+                    if ui.checkbox(&mut self.mappings_window.open, "Mappings").on_hover_text("Every mapping of the project on one list").changed() {
+                        ui.close_menu();
+                    }
                     if ui.checkbox(&mut self.config.snap_to_grid, "Snap to grid").changed() {
                         self.save_settings();
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut self.config.collapse_parallel_wires, "Collapse parallel wires").changed() {
+                        self.save_settings();
+                        ui.close_menu();
+                    }
+                    if ui.checkbox(&mut self.config.show_mapping_tags, "Show mapping tags").on_hover_text("A small tag on nodes that have a mapping").changed() {
                         self.save_settings();
                         ui.close_menu();
                     }
@@ -605,7 +630,6 @@ impl LightBeatApp {
             InspectorMode::Auto => has_selection,
         };
         let in_subgraph = self.graph.active_level_index() != 0;
-        let mut mapping_request = None;
         if show_inspector {
             egui::SidePanel::right("inspector")
                 .default_width(250.0)
@@ -651,11 +675,8 @@ impl LightBeatApp {
                                 let node = &mut *selected.into_iter().next().unwrap();
                                 widgets::inspector::show_inspector(ui, node.as_mut(), in_subgraph);
                                 let shared = node.shared_state().clone();
-                                let names = engine::mappings::labels::SetupNames::capture(&self.sources);
-                                let learning = self.mapping_learn.as_ref().filter(|l| std::sync::Arc::ptr_eq(l.node(), &shared)).map(|l| l.target().clone());
-                                if let Some(request) = widgets::mappings_section::show(ui, &shared, &names, learning.as_ref()) {
-                                    mapping_request = Some((shared, request));
-                                }
+                                let title = node.display_title().to_string();
+                                widgets::mappings_section::show(ui, &shared, &title);
                             } else {
                                 ui.heading(format!("{} nodes selected", selected.len()));
                                 ui.separator();
@@ -663,11 +684,6 @@ impl LightBeatApp {
                             }
                         });
                 });
-        }
-        match mapping_request {
-            Some((node, widgets::mappings_section::Request::Learn(target))) => self.start_learn(node, target),
-            Some((_, widgets::mappings_section::Request::Cancel)) => self.cancel_learn(),
-            None => {}
         }
     }
 
@@ -846,8 +862,11 @@ impl LightBeatApp {
         // Node graph.
         let graph_started = std::time::Instant::now();
         let mut to_patch = false;
+        let mut canvas_area = ctx.available_rect();
         egui::CentralPanel::default().show(ctx, |ui| {
+            canvas_area = ui.max_rect();
             self.graph.collapse_wires = self.config.collapse_parallel_wires;
+            self.graph.show_mapping_tags = self.config.show_mapping_tags;
             match self.view {
                 // The help shows the selected node itself, so the canvas does
                 // not draw it a second time under the sheet.
@@ -859,6 +878,7 @@ impl LightBeatApp {
         if to_patch {
             self.view = View::Patch;
         }
+        self.show_mapping_banner(ctx, canvas_area);
         self.ui_timers
             .record_graph(&self.perf, graph_started.elapsed().as_micros() as u64);
 

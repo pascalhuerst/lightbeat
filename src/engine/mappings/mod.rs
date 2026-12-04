@@ -22,6 +22,22 @@ pub use model::{BinaryMode, HandControl, Mapping, MappingLive, Source, Takeover,
 pub use runtime::NodeMappings;
 
 use crate::engine::types::NodeSharedState;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Counts every change to any node's mapping list, so a view that lists them
+/// all (the Mappings window, the keys the app keeps from its shortcuts) can
+/// tell that its copy is stale without locking every node.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
+/// Something set a node's `mappings` list; for code that does so without
+/// `push_mappings` (loading a project).
+pub fn note_changed() {
+    REVISION.fetch_add(1, Ordering::Relaxed);
+}
 
 impl NodeSharedState {
     /// Map `target` of this node to `source`, with the options that suit the
@@ -52,6 +68,7 @@ impl NodeSharedState {
 
     /// Hand the list to the engine.
     pub fn push_mappings(&mut self) {
+        note_changed();
         self.pending_mappings = Some(self.mappings.clone());
     }
 }

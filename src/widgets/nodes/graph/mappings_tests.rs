@@ -153,6 +153,33 @@ fn a_mapping_on_a_node_inside_a_subgraph_runs() {
 }
 
 #[test]
+fn keys_pressed_while_a_subgraph_is_disabled_do_not_fire_when_it_comes_back() {
+    let mut w = world();
+    let sub = w.r.subgraph(0, 0);
+    w.r.enter(sub);
+    let fader = w.r.add("Fader", &[]);
+    w.settle();
+    w.map(fader, key("Q"), setting("Bipolar"));
+    let sub_state = {
+        let root = &w.r.g.levels[0];
+        let i = root.states.iter().position(|s| s.id == sub).unwrap();
+        root.nodes[i].shared_state().clone()
+    };
+    sub_state.lock().disabled = true;
+    w.r.tick(3);
+    w.hub.keyboard.press("Q", false);
+    w.r.tick(2);
+    w.hub.keyboard.release("Q");
+    w.r.tick(2);
+    sub_state.lock().disabled = false;
+    w.r.tick(3);
+    assert!(!w.flag(&[sub], fader), "the tap during the pause is not replayed");
+    w.hub.keyboard.press("Q", false);
+    w.r.tick(2);
+    assert!(w.flag(&[sub], fader), "a press after it is back works");
+}
+
+#[test]
 fn a_fader_follows_a_source_through_its_hand_control() {
     let mut w = world();
     let fader = w.r.add("Fader", &[]);

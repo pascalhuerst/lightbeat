@@ -184,6 +184,10 @@ struct LightBeatApp {
     sources: engine::mappings::sources::SourceHub,
     /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
     mapping_learn: Option<app::mappings::LearnSession>,
+    /// What the banner says for a moment after a mapping was made.
+    mapping_note: Option<app::mappings::MappingNote>,
+    /// View, Mappings: every mapping of the project on one list.
+    mappings_window: widgets::mappings_window::MappingsWindow,
     /// Portal Sends publish here by name; Portal Receives read.
     portals: engine::nodes::meta::portal::SharedPortalRegistry,
     library: LibraryManager,
@@ -216,6 +220,7 @@ impl LightBeatApp {
         }
         let (open_add_nodes, open_setup, open_monitor, setup_tab, left_tab) =
             (config.show_add_nodes, config.show_setup, config.show_dmx_monitor, config.setup_tab, config.left_tab);
+        let open_mappings = config.show_mappings;
         let beat_clock = BeatClock::new(4.0);
         let snapshot = beat_clock.snapshot();
         let dmx_shared = dmx_io::new_shared_dmx_state();
@@ -234,6 +239,7 @@ impl LightBeatApp {
         let input_controllers = InputControllerManager::new();
         let dmx_inputs = dmx_input::DmxInputHub::start();
         let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone());
+        widgets::mapping_ui::install_sources(&cc.egui_ctx, sources.clone());
         let engine = EngineHandle::start(dmx_shared.clone(), object_store.clone(), effect_hub.clone(), perf.clone(), sources.clone());
 
         let graph = NodeGraph::new();
@@ -317,6 +323,8 @@ impl LightBeatApp {
             dmx_inputs,
             sources,
             mapping_learn: None,
+            mapping_note: None,
+            mappings_window: widgets::mappings_window::MappingsWindow::new(open_mappings),
             portals: std::sync::Arc::new(parking_lot::Mutex::new(
                 engine::nodes::meta::portal::PortalRegistry::default(),
             )),

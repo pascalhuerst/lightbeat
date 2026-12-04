@@ -290,6 +290,12 @@ pub fn begin_tick() {
     });
 }
 
+/// How many ticks the root has begun. A graph that ran last tick has the
+/// previous number; one that was left out (a disabled subgraph) sees a gap.
+pub fn tick_number() -> u64 {
+    HUB.with(|h| h.borrow().as_ref().map_or(0, |i| i.epoch))
+}
+
 /// The slot of a key in the keyboard, for `read`. `None` for a source that is
 /// not a key, or when no hub is installed.
 pub(super) fn key_slot(source: &Source) -> Option<usize> {
