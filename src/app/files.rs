@@ -441,6 +441,7 @@ impl LightBeatApp {
         let recoverable = autosave.exists() && is_newer(&autosave, path);
         match project::load_from_file(path) {
             Ok((proj, migration)) => {
+                self.identify.stop();
                 self.apply_project(&proj);
                 self.check_links_after_load();
                 self.graph.fit_to_content();
@@ -512,6 +513,8 @@ impl LightBeatApp {
 
     /// Apply an in-memory SetupFile, rebuilding all managers and re-syncing engine state.
     pub(crate) fn apply_setup(&mut self, s: &setup::SetupFile) {
+        // Ids in the new setup may name other things; the next frame's update gives the bytes back.
+        self.identify.stop();
         self.fixture_manager = widgets::fixture_list::FixtureManager::from_fixtures(s.fixtures.clone());
         self.object_manager = widgets::object_list::ObjectManager::from_objects(s.objects.clone());
         self.interface_manager = widgets::interface_list::InterfaceManager::from_saved(s.interfaces.clone());

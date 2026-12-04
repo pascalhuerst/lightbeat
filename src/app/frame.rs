@@ -38,9 +38,11 @@ impl LightBeatApp {
         self.show_preferences_window(ctx);
 
         self.show_setup_window(ctx);
-        // After the window, so that a frame without the Setup window or without
-        // a held button gives the lights back.
-        self.identify.frame_end(&self.dmx_shared);
+        // After the window, so that this frame's click is applied at once, and
+        // outside it, so that identify keeps following the setup with the window
+        // closed.
+        self.identify_esc(ctx);
+        self.identify.update(&self.dmx_shared, &self.object_manager.objects, &self.group_manager.groups);
 
         self.input_controllers.reap_lost_sessions();
 
@@ -500,6 +502,24 @@ impl LightBeatApp {
         });
     }
 
+    /// Esc in the Setup window stops identify, when nothing else is waiting for
+    /// that key: a text field, the help overlay, a learn or a Map mode.
+    fn identify_esc(&mut self, ctx: &egui::Context) {
+        let setup_layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("setup_window_areas"));
+        let in_setup = self.show_setup && ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)) == Some(setup_layer);
+        if self.identify.active()
+            && in_setup
+            && self.help.is_none()
+            && !self.map_mode
+            && self.mapping_learn.is_none()
+            && !crate::widgets::mapping_led::popover_open(ctx)
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.identify.stop();
+        }
+    }
+
     fn show_setup_window(&mut self, ctx: &egui::Context) {
         // One floating window for everything about the setup: a sidebar of
         // areas (Devices, Rig, Library) and the page chosen in it.
@@ -738,6 +758,15 @@ impl LightBeatApp {
                     let map_btn = egui::Button::new(map_text).fill(if self.map_mode { theme::MAPPING } else { theme::CLEAR });
                     if ui.add(map_btn).on_hover_text("Show a ring on every control without a mapping and click one to map it").clicked() {
                         toggle_map_mode = true;
+                    }
+
+                    // Identify: only there while it is on, so the Setup window
+                    // may be closed or behind something and it is still found.
+                    if self.identify.active() {
+                        ui.separator();
+                        if self.identify.show_status(ui) {
+                            self.identify.stop();
+                        }
                     }
 
                     ui.separator();

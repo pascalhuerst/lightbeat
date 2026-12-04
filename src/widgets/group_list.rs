@@ -7,7 +7,7 @@ use crate::objects::object::Object;
 use crate::theme;
 use crate::dmx_io::SharedDmxState;
 use crate::widgets::group_space::{self as space, IdentifyAsk};
-use crate::widgets::identify::Identify;
+use crate::widgets::identify::{Identify, Target};
 use crate::widgets::setup_ui::{self, ItemHeader, Move};
 
 /// Manages groups of objects.
@@ -65,16 +65,18 @@ fn members_list(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
 }
 
 /// Identify for the whole group: lights every member that is sent somewhere
-/// while the button is held.
-fn group_identify(ui: &mut Ui, group: &Group, objects: &[Object], blocked: Option<&str>, held: &mut Vec<u32>) {
+/// until it is clicked again; members added or removed meanwhile are followed.
+fn group_identify(ui: &mut Ui, group: &Group, objects: &[Object], blocked: Option<&str>, identify: &mut Identify) {
     let sends = objects.iter().any(|o| group.object_ids.contains(&o.id) && o.interface_id != 0);
+    let target = Target::Group(group.id);
+    let on = identify.is_on(&target);
     let hover = if sends {
-        format!("Identify: lights every fixture of the group while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+        setup_ui::identify_hover("every fixture of the group", on, blocked)
     } else {
         "Identify needs a DMX output: no member of this group is sent anywhere".to_string()
     };
-    if setup_ui::identify_button_captioned(ui, "Identify group", sends, &hover) {
-        held.extend(group.object_ids.iter().copied());
+    if setup_ui::identify_toggle_captioned(ui, "Identify group", on, sends, &hover) {
+        identify.toggle(target);
     }
 }
 
@@ -186,7 +188,6 @@ impl GroupManager {
         identify: &mut Identify,
     ) {
         let blocked = Identify::blocked_by(dmx);
-        let mut held: Vec<u32> = Vec::new();
         if self.groups.is_empty() {
             setup_ui::empty_state(ui, "No groups yet. Add one below.");
         }
@@ -211,7 +212,7 @@ impl GroupManager {
                 if !caps_str.is_empty() {
                     setup_ui::info_row(ui, "Capabilities", &caps_str);
                 }
-                group_identify(ui, group, objects, blocked, &mut held);
+                group_identify(ui, group, objects, blocked, identify);
 
                 let mut changed = false;
                 if !group.object_ids.is_empty() {
@@ -220,7 +221,7 @@ impl GroupManager {
                         theme::TEXT_DIM,
                         "Space: drag strips and fixtures to place them. Effects measure distances here.",
                     );
-                    changed |= space::show(ui, group, objects, &mut IdentifyAsk { blocked, held: &mut held });
+                    changed |= space::show(ui, group, objects, &mut IdentifyAsk { blocked, identify });
                     changed |= space::actions(ui, group, objects);
                 }
 
@@ -239,10 +240,6 @@ impl GroupManager {
             if actions.duplicate {
                 duplicate_id = Some(group.id);
             }
-        }
-
-        if !held.is_empty() {
-            identify.hold(dmx, objects, &held);
         }
 
         if let Some(id) = remove_id {
