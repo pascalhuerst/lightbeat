@@ -323,6 +323,10 @@ impl LightBeatApp {
         // Load hardware setup (fixtures + interfaces).
         app.load_setup();
         app.setup_baseline = app.current_setup();
+        // Nothing patched yet: the window opens on its checklist.
+        if app.interface_manager.interfaces.is_empty() && app.object_manager.objects.is_empty() {
+            app.setup_active_tab = SetupTab::Start;
+        }
 
         app.register_node_factories();
         app.sync_group_context();
