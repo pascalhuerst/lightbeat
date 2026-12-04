@@ -1,0 +1,190 @@
+# Node: Peak Level Meter
+A level bar for an audio signal, with a decibel scale, a held peak and a clip warning.
+
+## Why
+When you work with sound, you need to see how loud it is: is the input too quiet to drive the beat tracker, or clipping? Wire the peak and the RMS level of an Audio Input here and watch them. It only shows. It has no outputs.
+
+## How
+- Wire the peak output of an Audio Input (set up with the Peak level analyzer) into peak. Wire its rms output into rms if you want the average level drawn on top.
+- The scale runs from -60 dB at the bottom to 0 dB at the top, with green, yellow and red zones. A level of 1 is 0 dB.
+- The peak marker stays for about a second and a half and then falls. The clip lamp lights when the peak reaches 1, and stays lit for a while. Click the top of the meter, or use Reset clip in the inspector, to clear it.
+- The values are not limited at 1, so a level above 1 still shows as a clip. Below 0 is read as 0.
+- To read a level as a number, use a Value Display. To look at its movement, use a Scope. To see any other value on a bar, use a Level Meter.
+- The meter is a node you can place on the Desk or on the front panel of a Subgraph.
+
+## Inputs
+- peak: The peak level, 0 to 1 (above 1 clips). It drives the bar and the held marker.
+- rms: The average level, 0 to 1. It is drawn as a see-through bar over the level bar. You can leave it unwired.
+
+## Settings
+- Name: A label shown with the meter.
+- Orientation: Vertical or Horizontal.
+
+## See
+- Audio Input
+- Level Meter
+- Value Display
+- desk
+
+# Node: Scope
+Draws up to eight signals as lines over time, like an oscilloscope.
+
+## Why
+A signal you cannot see is hard to tune. The Scope shows how a value moves: whether an LFO is fast enough, how long an envelope takes, whether a trigger arrives when you think it does, how two signals line up. Wire the signals in and watch them side by side.
+
+## How
+- Each of the eight inputs draws its own line, in its own color. Only wired inputs are drawn. The port takes its color from the line, so you can tell which is which.
+- The first signal you wire sets the vertical range: 0 to 1 for logic, phase, color and position, -1 to 1 for a plain number. Change it with Range Min and Max if the signal is bigger or smaller. Later signals are drawn on the same range, so mix signals of the same kind.
+- One point is drawn for each millisecond, about 200 of them across: a fifth of a second. Width makes the window longer, up to 512 points. Time/Div below 1 slows it down: at 0.5 a point is drawn every 2 ms, at 0.125 every 8 ms. That is the setting for slow movements such as an LFO at 0.1 Hz.
+- A short pulse is not lost when the scope runs slower: the largest value of each step is the one drawn.
+- Open the inspector for a bigger picture of the same traces.
+- Hovering over a port in the patch also shows its signal over time, without a Scope. Use a Scope for what you want to keep in view.
+- Disconnecting an input clears its line.
+
+## Inputs
+- in N: A signal to draw. It can be of any type.
+
+## Settings
+- Time/Div: How fast the line sweeps. 1 draws a point every millisecond. Smaller values draw fewer points, so the same width covers a longer time: 0.5 is twice as long, 0.125 eight times. Values above 1 do not draw any faster.
+- Width: How many points are shown, from 50 to 512. At 1 point a millisecond, it is the time in milliseconds.
+- Range Min: The value at the bottom of the picture, from -2 to 2.
+- Range Max: The value at the top of the picture, from -2 to 2.
+
+## See
+- Value Display
+- Level Meter
+- LFO
+- time-and-tempo
+
+# Node: Color Display
+Shows a color, a palette or a gradient as a swatch.
+
+## Why
+The color wires of a patch are invisible until you look at them. Wire any of them into a Color Display and you see what it carries: the color an LFO and a Components to Color make, the four colors of a Palette Select, the gradient an effect will use. It only shows, it has no outputs.
+
+## How
+- A new node has one white-ringed port. The first wire you connect decides what it shows: a color is one swatch, a palette is four, a gradient is a bar with its stops. Set Type in the inspector to change it by hand. Wires that no longer fit are removed.
+- A gradient is drawn as it is, with its alpha. Stops that are not used are left out.
+- A color is shown as it is on the screen. What a fixture makes of it, with its white LED or its own color curve, is not shown.
+- Put it on the front panel of a Subgraph or the Desk to see the current color while you play.
+
+## Inputs
+- ?: The port of a node that has no type yet. It takes any signal. Wire in a color, a palette or a gradient and the node takes that type.
+- color: The color to show.
+- palette: The palette to show, its four colors.
+- gradient: The gradient to show.
+
+## Settings
+- Type: Auto, Color, Palette or Gradient. Auto takes the type of the first wire you connect.
+
+## See
+- Color to Components
+- Palette Select
+- Gradient Source
+- palettes-and-gradients
+
+# Node: Value Display
+Shows a number.
+
+## Why
+The simplest way to see what a wire carries. Use it to check a value you are not sure about, to read a Counter's step while you play, or to put a number on the front panel of a Subgraph or on the Desk. It only shows, it has no outputs.
+
+## How
+- It shows the value with three decimals. A trigger is 0 or 1. A phase is between 0 and 1.
+- The name goes above the number. Give it one in the inspector: it is also the label on the Subgraph that holds the display, if the Subgraph has no front panel of its own.
+- The number is scaled to the size of the node. Make the node bigger to read it from further away.
+- For a color, a palette or a gradient, use a Color Display.
+- To see how a value moves, use a Scope. To see where it is between two limits, use a Level Meter or a Gauge.
+
+## Inputs
+- in: The value to show.
+
+## Settings
+- Name: A label shown above the number.
+
+## See
+- Scope
+- Level Meter
+- LED Display
+- front-panels
+
+# Node: Level Meter
+A bar that fills up as the value rises from a minimum to a maximum.
+
+## Why
+A number is hard to read at a glance, a bar is not. Use it for levels: a master fader, an audio level, how far a sweep has gone. Set the range to what the signal does, and the bar shows how far along it is. It only shows, it has no outputs.
+
+## How
+- Set Min and Max to the values at an empty and a full bar. A new node shows 0 to 1. For a signal of -1 to 1, set Min to -1. The bar stops at the ends if the signal goes beyond them.
+- A marker holds the highest recent value for about a second, then falls.
+- The value is written below the bar (beside it when the bar is horizontal), with the unit if you gave one, such as "dB" or "%".
+- Vertical turns the bar on its side.
+- Style turns the node into a Gauge, which shows the same value as a dial. The settings stay.
+- Give it a name in the inspector to caption the bar.
+
+## Inputs
+- in: The value to show.
+
+## Settings
+- Min: The value at an empty bar, from -100000 to 100000.
+- Max: The value at a full bar, from -100000 to 100000.
+- Vertical: On fills the bar from the bottom, off fills it from the left.
+- Style: Level Meter or Gauge. Changing it turns the node into the other one and keeps the other settings.
+
+## See
+- Gauge
+- Value Display
+- Scope
+- Peak Level Meter
+
+# Node: Gauge
+A dial with a needle, like a speedometer, that shows where a value is between a minimum and a maximum.
+
+## Why
+The same as a Level Meter, in another shape. A dial reads well for things that swing around a middle, such as a tempo or a level. The last part of the range is marked red, so you see when it gets near its top. It only shows, it has no outputs.
+
+## How
+- Set Min and Max to the values at the two ends of the dial. A new node shows 0 to 1. The needle stops at the ends if the signal goes beyond them.
+- The top 15 percent of the range is red, and the needle turns red there.
+- The dial has a scale, and the value is written below it, with the unit if you gave one. Give it a name and a unit in the inspector.
+- Vertical does nothing for a Gauge. It is kept for when you switch the Style back to a Level Meter.
+- Style turns the node into a Level Meter and keeps the other settings.
+
+## Inputs
+- in: The value to show.
+
+## Settings
+- Min: The value at the start of the dial, from -100000 to 100000.
+- Max: The value at the end of the dial, from -100000 to 100000.
+- Vertical: Not used by the dial. It applies when the node is switched to a Level Meter.
+- Style: Level Meter or Gauge. Changing it turns the node into the other one and keeps the other settings.
+
+## See
+- Level Meter
+- Value Display
+- Scope
+- LED Display
+
+# Node: LED Display
+A lamp that glows brighter as the value goes up from 0 to 1.
+
+## Why
+For a signal that is on or off, a gate, a trigger or a beat, a lamp is easier to read than a number. Wire a trigger in and it flashes with every pulse. Use it to see whether a clock is running, a gate is held, or a condition is true. It only shows, it has no outputs.
+
+## How
+- Below 0 it is dark, at 1 and above it is at full brightness. In between it glows by the amount.
+- A single trigger lasts a very short time, and the screen is drawn about sixty times a second, so a pulse can pass between two pictures and not be seen. To catch a fast pulse, put a Trigger Hold in front of it or hover over the wire to see it on the scope.
+- A name above the lamp tells which is which. Give it one in the inspector. The lamp also appears on the face of the Subgraph that holds it, if the Subgraph has no front panel of its own.
+- To see a number, use a Value Display. To see a level, use a Level Meter.
+
+## Inputs
+- in: The value to show, 0 to 1.
+
+## Settings
+- Name: A label shown above the lamp.
+
+## See
+- Value Display
+- Trigger Hold
+- Level Meter
+- triggers-and-gates
