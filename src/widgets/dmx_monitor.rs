@@ -68,7 +68,7 @@ impl DmxMonitor {
             ui.selectable_value(&mut self.view, View::Channels, "Channels")
                 .on_hover_text("The 512 channels of one universe");
             ui.selectable_value(&mut self.view, View::Fixtures, "Fixtures")
-                .on_hover_text("Every object with the values it sends");
+                .on_hover_text("Every fixture with the values it sends");
         });
         ui.separator();
         match self.view {
@@ -135,12 +135,12 @@ impl DmxMonitor {
                     .unwrap_or_else(|| setup_ui::MISSING.into())
             }).unwrap_or_else(|| "(none)".into());
 
-            ui.label("Interface");
+            ui.label("Output");
             egui::ComboBox::from_id_salt("dmx_monitor_iface")
                 .selected_text(&cur_iface_name)
                 .show_ui(ui, |ui| {
                     if interface_names.is_empty() {
-                        setup_ui::empty_state(ui, "No interfaces yet");
+                        setup_ui::empty_state(ui, "No DMX outputs yet");
                     }
                     for (id, name) in interface_names {
                         let is_selected = self.selected_key.map(|k| k.interface_id) == Some(*id);
@@ -162,9 +162,9 @@ impl DmxMonitor {
             // Whether objects write to this universe or it only exists for testing.
             if let Some(key) = self.selected_key {
                 if available_keys.contains(&key) {
-                    setup_ui::status_badge(ui, Status::Connected).on_hover_text("Objects write to this universe");
+                    setup_ui::status_badge(ui, Status::Connected).on_hover_text("Fixtures write to this universe");
                 } else {
-                    setup_ui::status_badge(ui, Status::NoMapping).on_hover_text("Test universe: no object writes to it");
+                    setup_ui::status_badge(ui, Status::NoMapping).on_hover_text("Test universe: no fixture writes to it");
                 }
             }
 
@@ -178,8 +178,8 @@ impl DmxMonitor {
                     }
                 }
 
-            ui.checkbox(&mut self.show_objects, "Objects")
-                .on_hover_text("Frame the channels of every object and show under them what they add up to: a colour, a level, a position");
+            ui.checkbox(&mut self.show_objects, "Fixtures")
+                .on_hover_text("Frame the channels of every fixture and show under them what they add up to: a colour, a level, a position");
 
             ui.separator();
 
@@ -618,7 +618,7 @@ impl DmxMonitor {
         ui.separator();
 
         if objects.is_empty() {
-            setup_ui::empty_state(ui, "No objects yet. Add one in Setup, Objects.");
+            setup_ui::empty_state(ui, "No fixtures yet. Add one in Setup, Fixtures.");
             return;
         }
 
@@ -646,13 +646,13 @@ impl DmxMonitor {
                     .default_open(open)
                     .show(ui, |ui| {
                         let Some(sent) = sent.get(&key) else {
-                            ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the object's interface is missing or switched off.");
+                            ui.colored_label(theme::SEM_WARNING, "Nothing is sent: the fixture's output is missing or switched off.");
                             return;
                         };
                         let universe = Universe { shared, key, sent };
                         let footprint = object.address.base_offset() as usize..(object.address.base_offset() as usize + object.dmx_footprint()).min(CHANNEL_COUNT);
                         if universe.any_overridden(footprint.clone())
-                            && setup_ui::release_button(ui, "Hand every overridden byte of this object back")
+                            && setup_ui::release_button(ui, "Hand every overridden byte of this fixture back")
                         {
                             universe.release(footprint);
                         }

@@ -341,7 +341,7 @@ impl LightBeatApp {
                         self.save_project_as(ctx);
                     }
                     ui.separator();
-                    if ui.button("Export setup...").on_hover_text("Fixtures, objects, groups, interfaces, palettes, controllers and audio inputs, as one file").clicked() {
+                    if ui.button("Export setup...").on_hover_text("Fixture types, fixtures, groups, DMX outputs, palettes, gradients, controllers and audio inputs, as one file").clicked() {
                         ui.close_menu();
                         self.export_setup_dialog(ctx);
                     }

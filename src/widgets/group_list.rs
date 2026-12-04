@@ -95,14 +95,14 @@ fn add_members(ui: &mut Ui, group: &mut Group, objects: &[Object], fixtures: &[F
 
     if !st.open {
         let button = ui.add_enabled(!candidates.is_empty(), egui::Button::new(format!("{} Add members...", icon::PLUS)));
-        if button.on_disabled_hover_text("Every object is in this group already").clicked() {
+        if button.on_disabled_hover_text("Every fixture is in this group already").clicked() {
             st = AddPanel { open: true, ..Default::default() };
         }
     } else {
         ui.group(|ui| {
             ui.horizontal(|ui| {
                 ui.label("Filter");
-                ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(160.0).hint_text("name or template"));
+                ui.add(egui::TextEdit::singleline(&mut st.filter).desired_width(160.0).hint_text("name or type"));
                 if ui.small_button("Close").clicked() {
                     st.open = false;
                 }
