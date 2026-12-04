@@ -2,7 +2,6 @@
 //! Art-Net are described, and a live view of what arrives.
 
 use std::net::Ipv4Addr;
-use std::time::Duration;
 
 use egui::{self, Sense, Stroke, Ui, Vec2};
 
@@ -65,7 +64,6 @@ pub fn show(ui: &mut Ui, hub: &DmxInputHub) {
          patch the desk's output to it (or to this computer's address). DMX Input nodes read the channels.",
     );
     ui.separator();
-    ui.ctx().request_repaint_after(Duration::from_millis(100));
 
     let mut inputs = hub.export();
     let mut changed = false;
@@ -136,10 +134,13 @@ pub fn show(ui: &mut Ui, hub: &DmxInputHub) {
                         match (data.live(), data.from) {
                             (true, Some(from)) => {
                                 setup_ui::status_badge(ui, Status::Connected);
+                                let since = data.last_rx.map(|t| t.elapsed().as_secs_f64());
+                                setup_ui::activity_light(ui, since).on_hover_text(setup_ui::last_event_text(since, "packet"));
                                 ui.colored_label(theme::TEXT, format!("{:.0} packets/s from {from}", data.rate));
                             }
                             _ => {
                                 setup_ui::status_badge(ui, Status::Waiting);
+                                setup_ui::activity_light(ui, None).on_hover_text("No packet yet");
                                 ui.colored_label(theme::TEXT_DIM, "no data");
                             }
                         }
