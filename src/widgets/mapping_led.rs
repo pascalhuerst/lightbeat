@@ -191,8 +191,20 @@ pub fn begin_frame(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(Id::new(HITS_ID), Vec::<Rect>::new()));
 }
 
+/// The hit areas of this frame's LEDs, for tests of where they sit.
+#[cfg(test)]
+pub fn hit_areas(ctx: &Context) -> Vec<Rect> {
+    ctx.data(|d| d.get_temp::<Vec<Rect>>(Id::new(HITS_ID))).unwrap_or_default()
+}
+
 fn note_hit(ctx: &Context, rect: Rect) {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<Vec<Rect>>(Id::new(HITS_ID)).push(rect));
+    ctx.data_mut(|d| {
+        let hits = d.get_temp_mut_or_default::<Vec<Rect>>(Id::new(HITS_ID));
+        // Frames that never call `begin_frame` (the help sheet) must not make it grow.
+        if hits.len() < 4096 {
+            hits.push(rect);
+        }
+    });
 }
 
 /// Whether `pos` is on an LED that takes clicks this frame. The canvas does its

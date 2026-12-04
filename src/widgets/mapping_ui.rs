@@ -468,4 +468,63 @@ mod tests {
         assert!(l.concerns(&node, None));
         assert!(!l.concerns(&node, Some("value")), "a pinned setting cell is not a control");
     }
+
+    fn group_node() -> SharedState {
+        let node = crate::engine::types::new_shared_state(0, 0);
+        node.lock().hand_controls = vec![HandControl::level("fader 1").in_cell(), HandControl::level("fader 2").in_cell()];
+        node
+    }
+
+    #[test]
+    fn a_cell_is_the_obvious_target_of_its_own_scope_where_the_whole_group_must_choose() {
+        let offered = [setting("Rows"), hand("fader 1"), hand("fader 2")];
+        let second = Target::Hand { name: "fader 2".into() };
+        assert_eq!(plan(&offered, Scope::Hand("fader 2")), LearnEntries::Direct { target: second, others: Vec::new() });
+        assert_eq!(plan(&offered, Scope::Hand("fader 9")), LearnEntries::Nothing);
+        assert!(matches!(plan(&offered, Scope::Node), LearnEntries::Choose { .. }));
+    }
+
+    #[test]
+    fn the_corner_stands_for_settings_and_plain_controls_but_not_for_cells() {
+        let node = group_node();
+        node.lock().current_params = vec![crate::engine::types::ParamDef::Int { name: "Rows".into(), value: 1, min: 1, max: 4 }];
+        let hands = node.lock().hand_controls.clone();
+        let rows = Target::Setting { name: "Rows".into() };
+        let cell = Target::Hand { name: "fader 1".into() };
+        assert!(Scope::Corner.covers_target(&rows, &hands) && !Scope::Corner.covers_target(&cell, &hands));
+        assert!(Scope::Node.covers_target(&cell, &hands) && Scope::Hand("fader 1").covers_target(&cell, &hands));
+        assert!(!Scope::Hand("fader 2").covers_target(&cell, &hands));
+        let names: Vec<String> = offered_for(&node.lock(), Scope::Corner).into_iter().map(|t| t.target.name().to_string()).collect();
+        assert_eq!(names, ["Rows"]);
+        assert_eq!(offered_for(&node.lock(), Scope::Node).len(), 3);
+    }
+
+    /// Click at  in a panel holding the popover entries of the cell "fader 2"
+    /// of a group whose two cells are mapped; the request that left, if any.
+    fn click_popover_at(at: egui::Pos2) -> Option<LearnRequest> {
+        let ctx = Context::default();
+        let node = group_node();
+        let q = crate::engine::mappings::Source::Key { key: "Q".into(), shift: false };
+        node.lock().add_mapping(q.clone(), Target::Hand { name: "fader 1".into() });
+        node.lock().add_mapping(q, Target::Hand { name: "fader 2".into() });
+        let screen = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 300.0));
+        let event = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        for events in [vec![egui::Event::PointerMoved(at)], vec![event(true)], vec![event(false)], vec![]] {
+            let _ = ctx.run(egui::RawInput { events, screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    popover_entries(ui, &node, "Faders", Scope::Hand("fader 2"));
+                });
+            });
+        }
+        take_learn_request(&ctx)
+    }
+
+    #[test]
+    fn the_popover_of_a_cell_re_learns_the_mapping_of_that_cell_and_not_the_other() {
+        // The row's buttons sit somewhere along the first line: find what a click there does.
+        let requests: Vec<LearnRequest> = (0..120).filter_map(|x| click_popover_at(egui::pos2(8.0 + 2.0 * x as f32, 14.0))).collect();
+        assert!(!requests.is_empty(), "a button of the row asked for something");
+        assert!(requests.iter().all(|r| r.target.name() == "fader 2"), "only the cell's own mapping is in the popover");
+        assert!(requests.iter().any(|r| r.replace == Some(2)), "Learn again keeps the mapping's id");
+    }
 }

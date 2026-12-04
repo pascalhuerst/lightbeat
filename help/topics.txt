@@ -352,7 +352,7 @@ Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does 
 - Right-click a node and choose Show on Desk, or tick Show on Desk in its inspector. Controls and displays can go on whole. Nodes from any level of the project can be placed.
 - The pin next to a setting in the inspector puts that single setting on the Desk as a control.
 - The snapshots of a node can be shown as a row of buttons.
-- Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk, and for Learn mapping, which makes a key, a controller or a DMX channel play it.
+- Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk, and for Learn mapping, which makes a key, a controller or a DMX channel play it. A mapped item has a small LED in its corner; see Mappings.
 
 ## Pages
 The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.
@@ -384,8 +384,22 @@ A mapping makes a key, a control of a hardware controller or a channel of a DMX 
 - Right-click the control and choose Learn mapping: a node in the patch, an item on the Desk, or the name of a setting in the inspector. A fader, a button and other controls with a single obvious control ask for nothing more. A node with several controls or settings, such as a fader group, offers them in a list.
 - The canvas shows a banner and the node pulses. Press a key, move a control of a controller, or move a channel on your DMX desk. The first one that moves is taken. Esc or Cancel stops.
 - The banner then says what was mapped, and tells you when the same source already drives something else (both keep working) or when the key took over a shortcut. The node is selected so its inspector shows the new mapping.
-- A control that is mapped has a small tag in its corner and a marker next to the setting. Hover it for the list. View, Show mapping tags turns the tags off.
 - Learning again with the arrows button of a mapping replaces its source and keeps its range and options.
+
+## The LED
+Everything that is mapped has a tiny LED in its top right corner, like the activity light of a MIDI interface: a node on the canvas, an item on the Desk, a cell of a front panel, each fader of a fader group and each button of a button group, the name of a setting in the inspector, and the first column of the lists of mappings. They all look and behave the same.
+- Dim: it is mapped and nothing is happening. It lights up and fades back over about a third of a second when the source does something, so you see which key or fader drives what.
+- A hollow orange ring: the controller, input or DMX channel of a mapping, or the setting or control it drives, is not there. The mapping is kept.
+- A pulsing ring: a learn waits for this control.
+- A thin ring: Map mode is on and this control has no mapping yet.
+- Hover the LED to read what drives what. Click it for a small window with the mappings of that one thing: Learn again, Remove, and Add another mapping. It closes on a click outside or Esc. On a locked Desk, and in the Desk's full screen, hovering works and clicking does nothing.
+- View, Show mapping LEDs hides the LEDs on the canvas and the Desk. The inspector and the lists always show them, and so does Map mode.
+
+## Map mode
+Map mode, in the View menu and as a button in the status bar, puts a thin ring on every control without a mapping: control nodes on the canvas and the Desk, each cell of a group, and every setting in the inspector that can be mapped. Click a ring, then press a key or move a controller or a DMX channel: that is it, and Map mode stays on for the next one. A node with several controls, such as an XY pad, asks which one in a small window.
+- Switching it on opens the Mappings window, to see what you are making. Switching it off leaves it open.
+- Esc leaves Map mode when nothing is waiting; while a learn waits, Esc cancels only the learn.
+- A locked Desk shows the rings but says so in the banner: unlock the Desk to map.
 
 ## Options
 - Range: the part of the setting's range the source covers, in the setting's own units. Swapping the ends inverts it.
@@ -401,7 +415,7 @@ A key that is the source of a mapping in the open project does not do its usual 
 
 ## What commonly goes wrong
 - A mapping acts when its source changes. When the project loads, a controller is plugged in or a subgraph is enabled again, the first value is only remembered, so nothing jumps.
-- A mapping to a controller that is not plugged in, or to a setting a node no longer has, is shown in orange and kept. It works again when the thing is back.
+- A mapping to a controller that is not plugged in, or to a setting a node no longer has, shows an orange ring and is kept. It works again when the thing is back.
 - A fader with Input enabled on and Mouse override off ignores mappings, like the mouse.
 
 ## See
