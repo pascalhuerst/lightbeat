@@ -537,6 +537,7 @@ impl Library {
         (lib, errors)
     }
 
+    #[cfg(test)]
     pub fn nodes(&self) -> &[NodeHelp] {
         &self.nodes
     }

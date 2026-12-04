@@ -55,3 +55,32 @@ pub fn facts_of(node: &dyn NodeWidget, category: &str, params: &[ParamDef], all:
         settings,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::registry::{help_facts, test_context};
+    use crate::engine::types::{NodeId, PromotedParam, new_shared_state};
+
+    #[test]
+    fn promoted_settings_and_snapshot_inputs_say_where_they_came_from() {
+        let ctx = test_context();
+        let facts = help_facts(&ctx, "Range to Unit").unwrap();
+        let sources: Vec<_> = facts.inputs.iter().map(|p| (p.name.as_str(), p.source.clone())).collect();
+        assert_eq!(sources[0], ("in", PortSource::Own));
+        assert_eq!(sources[1], ("In Min", PortSource::Setting("In Min".into())));
+        assert_eq!(sources[2], ("In Max", PortSource::Setting("In Max".into())));
+        assert!(facts.settings.contains(&"In Min".to_string()));
+
+        let desc = crate::app::registry::node_table().into_iter().find(|d| d.name == "LFO").unwrap();
+        let widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
+        {
+            let mut shared = widget.shared_state().lock();
+            shared.promoted.push(PromotedParam { name: "Rate".into(), kind: PromotedKind::Float });
+            shared.promoted.push(PromotedParam { name: crate::engine::snapshots::SELECT_NAME.into(), kind: PromotedKind::SnapshotSelect });
+        }
+        let facts = facts_of(widget.as_ref(), "Signal", &[], false);
+        let sources: Vec<_> = facts.inputs.iter().map(|p| p.source.clone()).collect();
+        assert_eq!(sources, vec![PortSource::Own, PortSource::Setting("Rate".into()), PortSource::SnapshotSelect]);
+    }
+}

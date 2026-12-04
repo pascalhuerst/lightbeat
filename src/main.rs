@@ -109,6 +109,8 @@ struct LightBeatApp {
     show_update_window: bool,
     show_about: bool,
     show_shortcuts: bool,
+    /// The interactive help overlay, while it is open.
+    help: Option<app::help::HelpState>,
     /// The bookmark being renamed (slot, text so far).
     bookmark_rename: Option<(usize, String)>,
     show_preferences: bool,
@@ -261,6 +263,7 @@ impl LightBeatApp {
             show_update_window: false,
             show_about: false,
             show_shortcuts: false,
+            help: None,
             bookmark_rename: None,
             show_preferences: false,
             last_saved_project_json: None,
@@ -519,7 +522,9 @@ impl eframe::App for LightBeatApp {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         // Focus is still last frame's here: nothing has been drawn yet.
-        if app::view::take_view_switch(&mut raw_input.events, ctx.wants_keyboard_input()) {
+        // Taken out either way, or egui would move the focus; the help view
+        // is not a place to switch views from.
+        if app::view::take_view_switch(&mut raw_input.events, ctx.wants_keyboard_input()) && self.help.is_none() {
             self.toggle_view();
         }
     }

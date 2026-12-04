@@ -54,6 +54,7 @@ fn sections() -> Vec<(&'static str, Vec<(Keys, &'static str)>)> {
                 (Shortcut(REDO_Y), "Redo"),
                 (Shortcut(FIND), "Find a node, frame, portal or stack on any level and jump to it"),
                 (Text("Tab"), "Switch between the Patch and the Desk (not while typing)"),
+                (Text("F1"), "Help for the selected node, live, with every port and setting explained; the topic index when no node is selected. F1 or Esc closes it"),
                 (Text("F11"), "Full screen on or off"),
             ],
         ),

@@ -770,7 +770,7 @@ pub(crate) fn help_facts(ctx: &NodeContext, type_name: &str) -> Option<crate::he
 }
 
 impl LightBeatApp {
-    fn node_context(&self) -> NodeContext {
+    pub(crate) fn node_context(&self) -> NodeContext {
         NodeContext {
             snapshot: Arc::clone(&self.snapshot),
             input_controllers: self.input_controllers.shared.clone(),

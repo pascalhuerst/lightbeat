@@ -16,6 +16,7 @@ mod outline;
 mod panel;
 mod desk;
 mod desk_view;
+mod help_node;
 mod instances;
 #[cfg(test)]
 mod instances_tests;
