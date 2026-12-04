@@ -27,3 +27,216 @@ When a row of things should be handled the same way, a bus lets you draw one wir
 - port-types
 - Bus Split
 - Bus Pick
+
+# Node: Bus Split
+Takes a bus apart into single wires, one for each lane.
+
+## Why
+Bus Split is where a bus ends, when you want every lane for itself: the first lane to one thing, the second to another. It is the reverse of Bus Merge. If you only need one lane, Bus Pick is smaller.
+
+## How
+- Set Lanes to the width of the bus you wire in. A new node has 4. Lane 1 comes out of "out 1", lane 2 out of "out 2", and so on.
+- The type of the signal is the same for all lanes. Leave Type on Auto and the node takes the type of the first wire you connect.
+- It does nothing to the values, it only changes how they are wired. A bus of colors comes out as colors.
+- Changing the type or the number of lanes rebuilds the ports. Wires that no longer fit are removed.
+
+## Inputs
+- bus: The bus to take apart.
+
+## Outputs
+- out N: Lane N of the bus, as a single wire of the node's type.
+
+## Settings
+- Type: The type of the signals, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Lanes: How many single outputs the node has, from 1 to 64.
+
+## See
+- Bus Merge
+- Bus Pick
+- bus
+- port-types
+
+# Node: Bus Pick
+Takes one lane out of a bus.
+
+## Why
+When you have a bus and need only one of its signals, Bus Pick gives you that lane as a single wire. The lane is a setting, so you can change it by hand, or promote it to an input and let a counter or a fader choose.
+
+## How
+- Set Lanes to the width of the bus you wire in. A new node has 4. Index says which lane comes out, counted from 0: Index 0 is the first lane.
+- An Index past the last lane gives the last lane.
+- To choose the lane from the graph, tick the box next to Index in the inspector to make it an input. Wire a Counter in, and the output steps through the lanes with the beat.
+- To get every lane, use Bus Split. To make a bus, use Bus Merge.
+- Leave Type on Auto and the node takes the type of the first wire you connect.
+
+## Inputs
+- bus: The bus to pick from.
+
+## Outputs
+- out: The picked lane, as a single wire of the node's type.
+
+## Settings
+- Type: The type of the signals, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Lanes: How wide the bus is that comes in, from 1 to 64.
+- Index: Which lane to give, counted from 0, up to 63. A number past the last lane gives the last lane.
+
+## See
+- Bus Split
+- Bus Merge
+- Counter
+- promoted-params
+
+# Node: Port Hub
+Passes several signals straight through, one in for each out, so a bundle of wires can cross the graph in one tidy place.
+
+## Why
+It does nothing to the values. It is for the layout of a big patch: a place where a bundle of wires comes in on one side and goes out on the other, a handle that you can move or copy as one piece. Use it when many wires of one type go the same way and you want them to line up.
+
+## How
+- A new node has 4 pairs, "in 1" to "out 1" and so on. Set Slots from 2 to 16.
+- All pairs are of one type. Leave Type on Auto and the node takes the type of the first wire you connect, on either side.
+- Each pair is independent. What goes into "in 3" comes out of "out 3" and nothing else.
+- Changing the type or the number of slots rebuilds the ports. Wires that no longer fit are removed.
+- To send signals to a far part of the graph without wires, use a Portal Send and Receive. To send many signals as one wire, use a bus.
+
+## Inputs
+- in N: The signal for slot N.
+
+## Outputs
+- out N: The same signal as "in N", unchanged.
+
+## Settings
+- Type: The type of all the slots, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Slots: How many in and out pairs the node has, from 2 to 16.
+
+## See
+- Portal Send
+- Bus Merge
+- Multiplexer
+- port-types
+
+# Node: Multiplexer
+Picks one of several inputs and passes it on.
+
+## Why
+This is a switch. Wire several signals in, choose which one gets through. Use it to change between looks: which color or gradient goes to the effects, which clock drives the chase, which of four LFOs moves the position. The choice can come from a counter that steps on the beat, from a fader, or from a phase.
+
+## How
+- Leave Type on Auto and the node takes the type of the first wire you connect, on either side. It then works for numbers, logic, phases, colors, positions, palettes and gradients alike.
+- With Select by set to Index, the select input is a slot number: 0 gives "in 1", 1 gives "in 2". The number is rounded. A number below 0 gives the first slot and a number past the last gives the last slot.
+- With Select by set to Phase, select is a phase: 0 to 1 is spread over all slots. A slow phase then goes through the inputs in turn.
+- A Counter into select changes the input on every beat.
+- Unconnected inputs are 0 (black for a color).
+- There is no fade between inputs. To cross-fade whole looks, use an effect stack in Scenes mode.
+- To do the opposite, send one signal to one of several outputs, use Demultiplexer.
+
+## Inputs
+- select: Which input to pass on. A slot number in Index mode, a phase over all the slots in Phase mode.
+- in N: One of the signals to choose from. All are of the one type set by Type.
+
+## Outputs
+- out: The selected input, unchanged.
+
+## Settings
+- Type: The type of the signals, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Slots: How many inputs there are, from 2 to 16. A new node has 8.
+- Select by: Index takes a slot number (rounded, held at the ends). Phase takes 0 to 1 spread over the slots. It also changes the type of the select input.
+
+## See
+- Demultiplexer
+- Counter
+- Lookup Table
+- port-types
+
+# Node: Demultiplexer
+Sends its input to one of several outputs. The others are 0.
+
+## Why
+The reverse of a switch: one signal, many places it can go. Use it to send a trigger to one of four effects in turn, or to route a color to one of several stacks, chosen by a counter, a fader or a phase.
+
+## How
+- Leave Type on Auto and the node takes the type of the first wire you connect, on either side.
+- With Select by set to Index, select is a slot number: 0 gives "out 1", 1 gives "out 2". The number is rounded. A number below 0 gives the first slot and a number past the last gives the last slot.
+- With Select by set to Phase, select is a phase: 0 to 1 is spread over all slots.
+- The outputs that are not selected are 0, they do not hold their last value. For a trigger this is what you want: a Counter into select and a trigger into in make the pulses go round the outputs.
+- To pick one of several signals instead, use Multiplexer.
+
+## Inputs
+- select: Which output gets the signal. A slot number in Index mode, a phase over all the slots in Phase mode.
+- in: The signal to send on.
+
+## Outputs
+- out N: The input while slot N is selected, otherwise 0.
+
+## Settings
+- Type: The type of the signals, Auto, Logic, Phase, Number, Color, Position, Palette or Gradient. Auto takes the type of the first wire you connect. Changing it rebuilds the ports.
+- Slots: How many outputs there are, from 2 to 16. A new node has 8.
+- Select by: Index takes a slot number (rounded, held at the ends). Phase takes 0 to 1 spread over the slots. It also changes the type of the select input.
+
+## See
+- Multiplexer
+- Counter
+- Trigger Bank
+- triggers-and-gates
+
+# Node: Lookup Table
+A table of rows that you fill in yourself. The input picks a row, and each column comes out of its own output.
+
+## Why
+When a pattern is not a formula, write it down. A table of colors for each step of a chase, a list of brightness values for sixteen steps, positions for a moving head, or which lights are on in each scene. A clock's step counter walks the rows and every column gives its value at that row, so one node can drive several things in step.
+
+## How
+- The table is made in the inspector. Under Columns, Add column makes a column, with a name and a type: Number, Logic, Phase, Color, Position, Palette or Gradient. Under Rows, Add row makes a row (up to 64 rows and 8 columns), and you set the value of each cell. A new node has one Number column called "value" and four rows.
+- Every column is an output named like the column, of the type of the column. The output "rows" is always first and gives the number of rows. Wire it to the Max of a Counter to count exactly as far as the table goes.
+- Select by Index: the input is a row number, 0 for the first. A Counter or a step counter goes here. Select by Phase: 0 to 1 is spread over the whole table, so a phase or fader walks through it.
+- Edge says what happens past the ends: Wrap around goes on from the other end, Hold the ends stays on the first or last row.
+- Blend Step gives the nearest row. Blend Linear mixes two rows when the input is between them, so a table can be a smooth curve you draw. A Logic column does not blend: it switches at the halfway point.
+- Removing a column moves the wires of the columns after it.
+
+## Inputs
+- index: Which row to give. A row number in Index mode, a phase over the table in Phase mode. Nothing wired is row 0.
+
+## Outputs
+- rows: How many rows the table has.
+- value: The cell of the current row in the first column. Every column you add has its own output, with the name and type you give it. A new node has this one.
+
+## Settings
+- Select by: Index reads the input as a row number, Phase reads 0 to 1 as a position over the whole table.
+- Edge: Wrap around goes on from the other end past the first and last row. Hold the ends stays on them.
+- Blend: Step gives the nearest row. Linear mixes the two rows around the input. Logic columns switch at the halfway point.
+
+## See
+- Multiplexer
+- Counter
+- Step Sequencer
+- port-types
+
+# Node: Subgraph
+A node that holds a whole patch of its own, with inputs and outputs that you define. A module.
+
+## Why
+A big patch gets hard to read. Put a part of it in a Subgraph and it becomes one node with the ports you need: a chase with a clock in and a color out, a strobe section with a trigger in, the control surface of a whole stage. You can name it, copy it, save it for other projects as a macro and put its controls on its face, so the details are out of the way until you want them.
+
+## How
+- The quick way to make one is to select nodes and use Move to Subgraph in the right-click menu. The nodes move inside, and the wires that crossed the border become the ports. A Subgraph added from the panel is empty and has no ports.
+- Double-click the node, or use the open button on it, to go in. Double-click empty canvas inside to come out.
+- Inside are two nodes you do not add yourself: Graph Input and Graph Output. Graph Input has one output for each input of the Subgraph, Graph Output one input for each output. Wire them like any other node. Add, rename or retype the ports in the inspector with Add input and Add output. A bus passes through the ports unchanged.
+- Controls and displays inside can be shown on the face of the Subgraph. Select a node inside and use Show on parent, or pin a single setting in its inspector. That is a front panel: the Subgraph becomes a small control surface you can play without opening it.
+- Ctrl+D makes an instance: a copy that is linked to the original. Change one and all change. Front panel values and the place on the canvas stay per instance. Ctrl+Shift+D makes a copy of its own. "Make unique" in the menu cuts an instance loose.
+- Save as macro puts the Subgraph in the macro library, from where you can place it in any project. A placed macro is locked: Embed unlocks it and cuts the link to the library.
+- Unpack puts the inside back into the patch and reconnects the wires.
+
+## Inputs
+- in N: The inputs of the Subgraph, as many as you add in the inspector, with the names and types you give them. A new Subgraph has none.
+
+## Outputs
+- out N: The outputs of the Subgraph, as many as you add in the inspector, with the names and types you give them. A new Subgraph has none.
+
+## Settings
+- Name: A label for you. It is the title of the node.
+
+## See
+- subgraphs
+- linked-subgraphs
+- front-panels
+- portals
