@@ -7,6 +7,8 @@
 //! of a universe starts at channel 1 of the next one, and a footprint above
 //! 512 cannot be patched whole at all.
 
+use std::collections::HashMap;
+
 use super::fixture::DmxAddress;
 use super::object::Object;
 
@@ -148,6 +150,87 @@ pub fn default_output(objects: &[Object], interface_ids: &[u32], last_used: Opti
         .rev()
         .max_by_key(|id| objects.iter().filter(|o| o.interface_id == *id).count())
         .unwrap_or(0)
+}
+
+/// The channels an object sends in its universe, first to last (1-based,
+/// inclusive), cut at channel 512 like the output cuts them. None when it has
+/// no channels.
+pub fn span(object: &Object) -> Option<(usize, usize)> {
+    let footprint = object.dmx_footprint();
+    let first = usize::from(object.address.start_channel).max(1);
+    (footprint > 0 && first <= UNIVERSE_CHANNELS).then(|| (first, (first + footprint - 1).min(UNIVERSE_CHANNELS)))
+}
+
+/// Every pair of inclusive ranges that share a channel, as
+/// (index a, index b, first shared, last shared) with a before b in start order.
+pub fn intersecting(spans: &[(usize, usize)]) -> Vec<(usize, usize, usize, usize)> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by_key(|&i| spans[i]);
+    let mut pairs = Vec::new();
+    for (n, &a) in order.iter().enumerate() {
+        let (a_first, a_last) = spans[a];
+        for &b in order[n + 1..].iter().take_while(|&&b| spans[b].0 <= a_last) {
+            let (b_first, b_last) = spans[b];
+            pairs.push((a, b, a_first.max(b_first), a_last.min(b_last)));
+        }
+    }
+    pairs
+}
+
+/// Another object on the same channels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overlap {
+    pub id: u32,
+    /// The channels of the other object (1-based, inclusive).
+    pub first: usize,
+    pub last: usize,
+}
+
+/// What is wrong with the patch of one object.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Conflict {
+    pub overlaps: Vec<Overlap>,
+    /// Channels past 512 that are not sent.
+    pub truncated: usize,
+}
+
+/// The objects that collide with another on the same interface and universe
+/// (an object without an interface counts as being on interface 0, so those
+/// are compared among themselves) and the ones that run past channel 512.
+/// Objects without a conflict are not in the result.
+pub fn conflicts(objects: &[Object]) -> HashMap<u32, Conflict> {
+    let mut found: HashMap<u32, Conflict> = HashMap::new();
+    let mut by_universe: HashMap<(u32, u8, u8, u8), Vec<&Object>> = HashMap::new();
+    for obj in objects {
+        let a = &obj.address;
+        by_universe.entry((obj.interface_id, a.net, a.subnet, a.universe)).or_default().push(obj);
+        let end = usize::from(a.start_channel).max(1) + obj.dmx_footprint();
+        if obj.dmx_footprint() > 0 && end > UNIVERSE_CHANNELS + 1 {
+            found.entry(obj.id).or_default().truncated = end - UNIVERSE_CHANNELS - 1;
+        }
+    }
+    for group in by_universe.values().filter(|g| g.len() > 1) {
+        let spans: Vec<(usize, usize)> = group.iter().map(|o| span(o).unwrap_or((1, 0))).collect();
+        // An empty span (first > last) never intersects anything.
+        let usable: Vec<usize> = (0..group.len()).filter(|&i| spans[i].0 <= spans[i].1).collect();
+        let kept: Vec<(usize, usize)> = usable.iter().map(|&i| spans[i]).collect();
+        for (a, b, _, _) in intersecting(&kept) {
+            let (ia, ib) = (usable[a], usable[b]);
+            let mut note = |me: usize, other: usize| {
+                found.entry(group[me].id).or_default().overlaps.push(Overlap {
+                    id: group[other].id,
+                    first: spans[other].0,
+                    last: spans[other].1,
+                });
+            };
+            note(ia, ib);
+            note(ib, ia);
+        }
+    }
+    for c in found.values_mut() {
+        c.overlaps.sort_by_key(|o| (o.first, o.id));
+    }
+    found
 }
 
 /// Applies a click on the checkbox of row `id`, turning it `on` or off. With
@@ -330,5 +413,63 @@ mod tests {
         assert_eq!(sel, [2, 3, 4]);
         click_select(&mut sel, &order, &mut last, 2, false, true);
         assert!(sel.is_empty());
+    }
+
+    #[test]
+    fn overlapping_objects_name_each_other() {
+        let objs = [obj(1, 1, 0, 1, 3), obj(2, 1, 0, 3, 3), obj(3, 1, 0, 6, 3)];
+        let c = conflicts(&objs);
+        assert_eq!(c[&1].overlaps, [Overlap { id: 2, first: 3, last: 5 }]);
+        assert_eq!(c[&2].overlaps, [Overlap { id: 1, first: 1, last: 3 }]);
+        assert!(!c.contains_key(&3));
+    }
+
+    #[test]
+    fn objects_that_only_touch_do_not_overlap() {
+        let objs = [obj(1, 1, 0, 1, 3), obj(2, 1, 0, 4, 3)];
+        assert!(conflicts(&objs).is_empty());
+    }
+
+    #[test]
+    fn other_universes_and_interfaces_do_not_collide() {
+        let objs = [obj(1, 1, 0, 1, 3), obj(2, 1, 1, 1, 3), obj(3, 2, 0, 1, 3)];
+        assert!(conflicts(&objs).is_empty());
+    }
+
+    #[test]
+    fn objects_without_an_interface_collide_among_themselves() {
+        let objs = [obj(1, 0, 0, 1, 3), obj(2, 0, 0, 2, 3), obj(3, 1, 0, 1, 3)];
+        let c = conflicts(&objs);
+        assert_eq!(c.len(), 2);
+        assert!(!c.contains_key(&3));
+    }
+
+    #[test]
+    fn a_long_object_collides_with_all_it_covers() {
+        let objs = [obj(1, 1, 0, 1, 20), obj(2, 1, 0, 5, 1), obj(3, 1, 0, 9, 1)];
+        let c = conflicts(&objs);
+        assert_eq!(c[&1].overlaps.len(), 2);
+        assert_eq!(c[&2].overlaps.len(), 1);
+    }
+
+    #[test]
+    fn an_object_past_512_is_truncated_and_the_cut_part_overlaps_nothing() {
+        let objs = [obj(1, 1, 0, 510, 6), obj(2, 1, 0, 3, 1)];
+        let c = conflicts(&objs);
+        assert_eq!(c[&1].truncated, 3);
+        assert!(c[&1].overlaps.is_empty());
+        assert!(!c.contains_key(&2));
+        assert_eq!(span(&objs[0]), Some((510, 512)));
+    }
+
+    #[test]
+    fn an_object_ending_on_512_is_fine() {
+        assert!(conflicts(&[obj(1, 1, 0, 510, 3)]).is_empty());
+    }
+
+    #[test]
+    fn intersections_give_the_shared_channels() {
+        let pairs = intersecting(&[(10, 20), (1, 12), (30, 31)]);
+        assert_eq!(pairs, [(1, 0, 10, 12)]);
     }
 }

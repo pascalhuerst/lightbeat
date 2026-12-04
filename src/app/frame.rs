@@ -37,6 +37,9 @@ impl LightBeatApp {
         self.show_preferences_window(ctx);
 
         self.show_setup_window(ctx);
+        // After the window, so that a frame without the Setup window or without
+        // a held button gives the lights back.
+        self.identify.frame_end(&self.dmx_shared);
 
         self.input_controllers.reap_lost_sessions();
 

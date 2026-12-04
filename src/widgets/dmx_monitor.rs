@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::color::Rgb;
 use crate::color::convert::cmy_to_rgb;
 use crate::dmx_io::{SharedDmxState, SharedObjectStore, UniverseKey};
+use crate::widgets::identify::encode_value;
 use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel};
 use std::ops::Range;
 use crate::objects::object::Object;
@@ -513,40 +514,16 @@ struct Universe<'a> {
 impl Universe<'_> {
     /// Overrides the bytes from `start` on, one per value.
     fn set_bytes(&self, start: usize, bytes: &[u8]) {
-        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
-            for (ch, byte) in (start..).zip(bytes) {
-                uni.overrides.set(ch, *byte);
-            }
-        }
+        self.shared.lock().set_override_bytes(&self.key, start, bytes);
     }
 
     fn release(&self, range: Range<usize>) {
-        if let Some(uni) = self.shared.lock().universes.get_mut(&self.key) {
-            for ch in range {
-                uni.overrides.clear(ch);
-            }
-        }
+        self.shared.lock().release_override(&self.key, range);
     }
 
     fn any_overridden(&self, range: Range<usize>) -> bool {
         self.sent.overridden.get(range).is_some_and(|run| run.contains(&true))
     }
-}
-
-/// The bytes a channel would send for `values` (its own meaning: RGB for a
-/// colour or one strip pixel, a level for a dimmer, pan and tilt), made by the
-/// same `Channel::write_dmx` the live output uses, so white modes, CMY, 16 bit
-/// and the white level of a Separate layout come out exactly as on the wire.
-/// A strip yields the bytes of ONE pixel.
-fn encode_value(channel: &Channel, values: &[f32]) -> Vec<u8> {
-    let kind = match &channel.kind {
-        ChannelKind::LedStrip { format, .. } => ChannelKind::LedStrip { count: 1, format: format.clone() },
-        other => other.clone(),
-    };
-    let probe = Channel { name: String::new(), kind, offset: 0, values: values.to_vec(), white_level: channel.white_level };
-    let mut buf = [0u8; 512];
-    probe.write_dmx(&mut buf, 0);
-    buf[..probe.kind.dmx_channel_count().min(512)].to_vec()
 }
 
 /// Pan and tilt (0..1) as the bytes sent for them, 8 or 16 bit.
