@@ -100,9 +100,13 @@ src/
 │   │                             # buttons, item_header, status_badge,
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
+│   ├── identify.rs               # Identify (hold to light a fixture) through
+│   │                             # the DMX overrides; encode_value lives here.
+│   ├── universe_map.rs           # The universe map of the Objects tab.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
 │   ├── object_list.rs            # Fixture instances: table with row selection
 │   │                             # and bulk edits, and the one "Add fixtures" step.
+│   │                             # Conflict marks, universe map and Identify.
 │   ├── group_list.rs             # Groups: header summary, member list and the
 │   │                             # "Add members" panel. group_context.rs shares
 │   │                             # the groups with the node widgets.
@@ -145,7 +149,8 @@ src/
 │   ├── object.rs                 # Object: instance with DMX address + iface.
 │   ├── fixture_presets.rs        # Built-in templates (RGB, moving head, strip...).
 │   ├── patch.rs                  # Pure patching: next free channel, runs over
-│   │                             # universes, renumber, bulk output/address.
+│   │                             # universes, renumber, bulk output/address,
+│   │                             # `conflicts` (overlaps, runs past 512).
 │   ├── group.rs                  # Group + StripLayout (logical_start/end, y)
 │   │                             # + FixturePlacement.
 │   ├── color_palette.rs          # ColorPalette (4 colors), ColorPaletteGroup.
@@ -438,7 +443,7 @@ import; the project only when saved.
   Besides single bytes it controls whole values: a colour picker per colour
   channel and per strip (every pixel), a slider for a dimmer, Pan/Tilt drags
   (coarse and fine bytes together). They set byte overrides through
-  `encode_value`, which runs `Channel::write_dmx` (the live encoder: white
+  `identify::encode_value`, which runs `Channel::write_dmx` (the live encoder: white
   modes, the Separate white level, 16 bit), so a wrong white is found by asking
   for a known colour. A channel with an overridden byte shows its name in the
   override colour and a Release button; each object has one for all its bytes.
@@ -447,6 +452,36 @@ import; the project only when saved.
   of channels that make one value, that value: the colour sent (per pixel on
   a strip), a dimmer's grey, a marker for pan and for tilt (coarse + fine
   together). The header names the hovered channel (object / channel / byte).
+
+### Objects tab: conflicts, universe map, Identify
+- `patch::conflicts` lists, per object, the objects on the same interface +
+  net/subnet/universe whose channels intersect (interface 0 objects among
+  themselves) and the channels past 512 that are cut off. The table shows such
+  an object's Ch cell in `SEM_DANGER` with the reason on hover, and one line
+  above the table counts them.
+- The **universe map** (`widgets/universe_map.rs`, collapsible, between the
+  table and Add fixtures) has one bar per used (interface, universe), each a
+  single rect painted by hand. A block is an object in the colour the DMX
+  monitor's overlay uses (`theme::link_color(name)`); overlaps are filled in
+  `SEM_DANGER`. A click selects (the table's selection; Ctrl toggles, Shift
+  ranges), a drag changes the start channel (whole channels, snaps to a
+  neighbour's end or start within a few pixels, a selected group in the same
+  universe moves together, never past 1..=512). The pending Add shows as ghost
+  blocks (`AddForm::preview`, set while the form is drawn, so it is a frame
+  late; a repaint is requested when it changes). Geometry is pure functions at
+  the top of the file, tested.
+- **Identify** (`widgets/identify.rs`, `setup_ui::identify_button`): while the
+  button is held, `Identify::hold(shared, objects, ids)` overrides the bytes of
+  those objects to full (colours white through `Channel::write_dmx` with the
+  white level at 1.0, dimmers 1.0, every strip pixel white; pan/tilt and raw
+  untouched) in `DmxSharedState::universes[..].overrides` on the UI thread; the
+  engine's DMX tick merges them as it does any override. It remembers per byte
+  what override was there before and restores that, so a monitor override
+  survives. `Identify::frame_end` runs every frame from `update_frame`, also
+  with the Setup window closed, and ends it in any frame where nothing called
+  `hold`. An object with no interface is not identified; Blackout and Bypass
+  still win (the hover text says so). The Groups tab is meant to call `hold`
+  with a group's member ids.
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one

@@ -58,6 +58,15 @@ pub struct UniverseKey {
 }
 
 impl UniverseKey {
+    /// The universe an object sends to.
+    pub fn of(object: &Object) -> Self {
+        Self {
+            interface_id: object.interface_id,
+            net: object.address.net,
+            subnet: object.address.subnet,
+            universe: object.address.universe,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +165,27 @@ impl DmxSharedState {
             blackout: false,
             interface_stats: HashMap::new(),
             interface_errors: HashMap::new(),
+        }
+    }
+}
+
+impl DmxSharedState {
+    /// Overrides the bytes from `start` on, one per value. A universe the
+    /// engine has not made (yet) is left alone.
+    pub fn set_override_bytes(&mut self, key: &UniverseKey, start: usize, bytes: &[u8]) {
+        if let Some(uni) = self.universes.get_mut(key) {
+            for (ch, byte) in (start..).zip(bytes) {
+                uni.overrides.set(ch, *byte);
+            }
+        }
+    }
+
+    /// Hands the channels of `range` back to the show.
+    pub fn release_override(&mut self, key: &UniverseKey, range: std::ops::Range<usize>) {
+        if let Some(uni) = self.universes.get_mut(key) {
+            for ch in range {
+                uni.overrides.clear(ch);
+            }
         }
     }
 }

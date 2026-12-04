@@ -5,11 +5,16 @@ use crate::objects::fixture::{DmxAddress, Fixture};
 use crate::objects::fixture_presets::{self, DEFAULT_PIXELS};
 use crate::objects::group::Group;
 use crate::objects::object::Object;
-use crate::objects::patch::{self, UNIVERSE_CHANNELS};
+use std::collections::HashMap;
+
+use crate::dmx_io::{SharedDmxState, UniverseKey};
+use crate::objects::patch::{self, Conflict, UNIVERSE_CHANNELS};
 use crate::theme;
 use crate::widgets::fixture_list::FixtureManager;
 use crate::widgets::group_list::GroupManager;
+use crate::widgets::identify::Identify;
 use crate::widgets::setup_ui;
+use crate::widgets::universe_map::{self, Ghost, MapInput};
 
 const NOT_SENT: &str = "This fixture is not sent anywhere";
 
@@ -47,6 +52,8 @@ struct AddForm {
     layout: usize,
     group: GroupChoice,
     new_group_name: String,
+    /// Where Add would put the fixtures right now, for the universe map.
+    preview: Vec<Ghost>,
 }
 
 impl AddForm {
@@ -64,6 +71,7 @@ impl AddForm {
             layout: 0,
             group: GroupChoice::NoGroup,
             new_group_name: String::new(),
+            preview: Vec::new(),
         }
     }
 }
@@ -139,23 +147,95 @@ impl ObjectManager {
         fixtures: &mut FixtureManager,
         groups: &mut GroupManager,
         interface_names: &[(u32, String)],
+        dmx: &SharedDmxState,
+        identify: &mut Identify,
     ) {
         self.selected.retain(|id| self.objects.iter().any(|o| o.id == *id));
+
+        let conflicts = patch::conflicts(&self.objects);
+        let conflict_texts: HashMap<u32, String> = conflicts.iter()
+            .map(|(id, c)| (*id, conflict_text(c, &self.objects)))
+            .collect();
+        let blocked = Identify::blocked_by(dmx);
+        let mut held: Vec<u32> = Vec::new();
 
         if self.objects.is_empty() {
             setup_ui::empty_state(ui, "No objects yet. Add some below.");
         } else {
-            if !self.selected().is_empty() {
-                self.show_bulk_bar(ui, groups, interface_names);
+            if let Some(summary) = conflict_summary(&conflicts) {
+                ui.colored_label(theme::SEM_DANGER, summary);
             }
-            self.show_table(ui, &fixtures.fixtures, &groups.groups, interface_names);
+            if !self.selected().is_empty() {
+                self.show_bulk_bar(ui, groups, interface_names, blocked, &mut held);
+            }
+            self.show_table(ui, &fixtures.fixtures, &groups.groups, interface_names, &conflict_texts, blocked, &mut held);
         }
+
+        self.show_map(ui, &fixtures.fixtures, interface_names);
 
         ui.separator();
         self.show_add(ui, fixtures, groups, interface_names);
+
+        if !held.is_empty() {
+            identify.hold(dmx, &self.objects, &held);
+        }
     }
 
-    fn show_table(&mut self, ui: &mut Ui, fixtures: &[Fixture], groups: &[Group], interface_names: &[(u32, String)]) {
+    /// The universe map, and what a click or a drag in it does to the table's
+    /// selection and the objects.
+    fn show_map(&mut self, ui: &mut Ui, fixtures: &[Fixture], interface_names: &[(u32, String)]) {
+        if self.objects.is_empty() && self.add.preview.is_empty() {
+            return;
+        }
+        ui.add_space(6.0);
+        let mut out = None;
+        egui::CollapsingHeader::new(RichText::new("Universe map").strong())
+            .id_salt("universe_map")
+            .default_open(true)
+            .show(ui, |ui| {
+                out = Some(universe_map::show(ui, MapInput {
+                    objects: &mut self.objects,
+                    fixtures,
+                    interface_names,
+                    selected: &self.selected,
+                    ghosts: &self.add.preview,
+                }));
+            });
+        let Some(out) = out else { return };
+        if out.moved {
+            self.needs_sync = true;
+        }
+        if let Some(id) = out.select_only {
+            self.selected = vec![id];
+            self.last_clicked = Some(id);
+        }
+        match out.click {
+            Some(click) if click.id.is_some() => {
+                let Some(id) = click.id else { return };
+                if click.ctrl || click.shift {
+                    let order: Vec<u32> = self.objects.iter().map(|o| o.id).collect();
+                    let on = click.shift || !self.selected.contains(&id);
+                    patch::click_select(&mut self.selected, &order, &mut self.last_clicked, id, on, click.shift);
+                } else {
+                    self.selected = vec![id];
+                    self.last_clicked = Some(id);
+                }
+            }
+            Some(click) if !click.ctrl && !click.shift => self.selected.clear(),
+            _ => {}
+        }
+    }
+
+    fn show_table(
+        &mut self,
+        ui: &mut Ui,
+        fixtures: &[Fixture],
+        groups: &[Group],
+        interface_names: &[(u32, String)],
+        conflict_texts: &HashMap<u32, String>,
+        blocked: Option<&str>,
+        held: &mut Vec<u32>,
+    ) {
         let group_object_ids: Vec<u32> = groups.iter().flat_map(|g| g.object_ids.iter().copied()).collect();
         let mut remove_id = None;
         let mut duplicate_id = None;
@@ -174,7 +254,7 @@ impl ObjectManager {
             .column(Column::exact(150.0))  // Address
             .column(Column::initial(140.0).at_least(100.0).clip(true)) // Interface
             .column(Column::exact(50.0))   // Foot
-            .column(Column::exact(52.0))   // duplicate and delete
+            .column(Column::exact(78.0))   // identify, duplicate and delete
             .header(20.0, |mut header| {
                 header.col(|ui| {
                     let mut on = all_selected;
@@ -193,6 +273,7 @@ impl ObjectManager {
             .body(|mut body| {
                 for obj in &mut self.objects {
                     let is_selected = selected.contains(&obj.id);
+                    let sends = interface_names.iter().any(|(id, _)| *id == obj.interface_id);
                     body.row(22.0, |mut row| {
                         row.set_selected(is_selected);
                         row.col(|ui| {
@@ -220,10 +301,18 @@ impl ObjectManager {
                         });
                         row.col(|ui| {
                             ui.push_id(("channel", obj.id), |ui| {
+                                let problem = conflict_texts.get(&obj.id);
+                                if problem.is_some() {
+                                    danger_text(ui);
+                                }
                                 let mut addr = obj.address.start_channel as i32;
-                                if ui.add(egui::DragValue::new(&mut addr).range(1..=UNIVERSE_CHANNELS as i32)).changed() {
+                                let drag = ui.add(egui::DragValue::new(&mut addr).range(1..=UNIVERSE_CHANNELS as i32));
+                                if drag.changed() {
                                     obj.address.start_channel = addr as u16;
                                     dirty = true;
+                                }
+                                if let Some(text) = problem {
+                                    drag.on_hover_text(text);
                                 }
                             });
                         });
@@ -271,6 +360,14 @@ impl ObjectManager {
                         });
                         row.col(|ui| {
                             ui.horizontal(|ui| {
+                                let hover = if sends {
+                                    format!("Identify: lights this fixture while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+                                } else {
+                                    "Identify needs an interface: this fixture is not sent anywhere".to_string()
+                                };
+                                if setup_ui::identify_button(ui, sends, &hover) {
+                                    held.push(obj.id);
+                                }
                                 if setup_ui::duplicate_button(ui, "Duplicate object") {
                                     duplicate_id = Some(obj.id);
                                 }
@@ -305,8 +402,17 @@ impl ObjectManager {
 
     /// The bar above the table while rows are ticked. Every edit is a pure
     /// function of `objects::patch`, applied to the selection in table order.
-    fn show_bulk_bar(&mut self, ui: &mut Ui, groups: &mut GroupManager, interface_names: &[(u32, String)]) {
+    fn show_bulk_bar(
+        &mut self,
+        ui: &mut Ui,
+        groups: &mut GroupManager,
+        interface_names: &[(u32, String)],
+        blocked: Option<&str>,
+        held: &mut Vec<u32>,
+    ) {
         let ids = self.selected_in_order();
+        let can_identify = self.objects.iter()
+            .any(|o| ids.contains(&o.id) && interface_names.iter().any(|(id, _)| *id == o.interface_id));
         let mut delete = false;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(format!("{} selected", ids.len())).strong());
@@ -360,6 +466,16 @@ impl ObjectManager {
                         groups.add_group_with(&name, &ids);
                     }
                 }
+            }
+
+            ui.separator();
+            let hover = if can_identify {
+                format!("Identify: lights the selected fixtures while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+            } else {
+                "Identify needs an interface: none of the selected is sent anywhere".to_string()
+            };
+            if setup_ui::identify_button_captioned(ui, "Identify", can_identify, &hover) {
+                held.extend(ids.iter().copied());
             }
 
             ui.separator();
@@ -577,6 +693,18 @@ impl ObjectManager {
             );
         }
 
+        let preview: Vec<Ghost> = if can_add {
+            let key = |a: &DmxAddress| UniverseKey { interface_id: output, net: a.net, subnet: a.subnet, universe: a.universe };
+            placed.iter().map(|a| Ghost { key: key(a), first: usize::from(a.start_channel), len: footprint }).collect()
+        } else {
+            Vec::new()
+        };
+        // The map above was drawn before this frame's form was known.
+        if form.preview != preview {
+            form.preview = preview;
+            ui.ctx().request_repaint();
+        }
+
         let add = ui.add_enabled_ui(can_add, |ui| setup_ui::add_button(ui, "Add fixtures")).inner;
         if add {
             let template_id = match form.kind {
@@ -611,6 +739,50 @@ impl ObjectManager {
             form.start_manual = false;
             self.needs_sync = true;
         }
+    }
+}
+
+/// What a row's Ch cell says when its object collides with others or runs
+/// past the universe.
+fn conflict_text(conflict: &Conflict, objects: &[Object]) -> String {
+    let mut lines: Vec<String> = conflict.overlaps.iter()
+        .map(|o| {
+            let name = objects.iter().find(|x| x.id == o.id).map_or(setup_ui::MISSING, |x| x.name.as_str());
+            format!("Overlaps {} (ch {}-{})", name, o.first, o.last)
+        })
+        .collect();
+    if conflict.truncated > 0 {
+        lines.push(format!(
+            "Runs past channel {}: the last {} channel{} not sent",
+            UNIVERSE_CHANNELS,
+            conflict.truncated,
+            if conflict.truncated == 1 { " is" } else { "s are" },
+        ));
+    }
+    lines.join("\n")
+}
+
+/// The line above the table: how many fixtures collide, how many are cut off.
+fn conflict_summary(conflicts: &HashMap<u32, Conflict>) -> Option<String> {
+    let noun = |n: usize| if n == 1 { "fixture" } else { "fixtures" };
+    let overlapping = conflicts.values().filter(|c| !c.overlaps.is_empty()).count();
+    let cut = conflicts.values().filter(|c| c.truncated > 0).count();
+    let mut parts = Vec::new();
+    if overlapping > 0 {
+        parts.push(format!("{} {} overlap", overlapping, noun(overlapping)));
+    }
+    if cut > 0 {
+        parts.push(format!("{} {} run past channel {}", cut, noun(cut), UNIVERSE_CHANNELS));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// Text of the widgets in this ui in the danger colour.
+fn danger_text(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    visuals.override_text_color = Some(theme::SEM_DANGER);
+    for state in [&mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active] {
+        state.fg_stroke.color = theme::SEM_DANGER;
     }
 }
 

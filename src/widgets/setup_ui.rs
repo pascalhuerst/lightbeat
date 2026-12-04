@@ -33,6 +33,28 @@ pub fn release_button(ui: &mut Ui, hover: &str) -> bool {
     ui.small_button(icon::ARROW_COUNTER_CLOCKWISE).on_hover_text(hover).clicked()
 }
 
+/// The desk's highlight button: true for as long as the pointer is held on it.
+/// `hover` says what it does, or why it cannot while `enabled` is false.
+pub fn identify_button(ui: &mut Ui, enabled: bool, hover: &str) -> bool {
+    hold_button(ui, egui::Button::new(icon::LIGHTBULB).small(), enabled, hover)
+}
+
+/// The same with a caption, for a bar of bulk actions.
+pub fn identify_button_captioned(ui: &mut Ui, caption: &str, enabled: bool, hover: &str) -> bool {
+    hold_button(ui, egui::Button::new(format!("{} {}", icon::LIGHTBULB, caption)), enabled, hover)
+}
+
+fn hold_button(ui: &mut Ui, button: egui::Button, enabled: bool, hover: &str) -> bool {
+    let response = ui.add_enabled(enabled, button);
+    let held = enabled && response.is_pointer_button_down_on();
+    if enabled {
+        response.on_hover_text(hover);
+    } else {
+        response.on_disabled_hover_text(hover);
+    }
+    held
+}
+
 pub fn duplicate_button(ui: &mut Ui, hover: &str) -> bool {
     ui.small_button(icon::COPY).on_hover_text(hover).clicked()
 }

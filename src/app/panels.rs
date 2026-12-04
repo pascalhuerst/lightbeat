@@ -280,7 +280,10 @@ impl LightBeatApp {
                 SetupTab::Objects => {
                     let interface_names: Vec<(u32, String)> = self.interface_manager.interfaces
                         .iter().map(|e| (e.id, e.name.clone())).collect();
-                    self.object_manager.show(ui, &mut self.fixture_manager, &mut self.group_manager, &interface_names);
+                    self.object_manager.show(
+                        ui, &mut self.fixture_manager, &mut self.group_manager, &interface_names,
+                        &self.dmx_shared, &mut self.identify,
+                    );
                 }
                 SetupTab::Groups => {
                     self.group_manager.show(ui, &self.object_manager.objects, &self.fixture_manager.fixtures);
