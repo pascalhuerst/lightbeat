@@ -392,7 +392,10 @@ impl LightBeatApp {
                     );
                 }
                 SetupTab::Groups => {
-                    self.group_manager.show(ui, &self.object_manager.objects, &self.fixture_manager.fixtures);
+                    self.group_manager.show(
+                        ui, &self.object_manager.objects, &self.fixture_manager.fixtures,
+                        &self.dmx_shared, &mut self.identify,
+                    );
                 }
                 SetupTab::Palettes => {
                     // Both managers number their items from 1, so each gets its own id scope.

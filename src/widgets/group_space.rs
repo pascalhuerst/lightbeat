@@ -350,9 +350,16 @@ fn picture_height(ui: &Ui) -> f32 {
     (ui.clip_rect().height() * 0.5).clamp(260.0, 560.0)
 }
 
+/// What the picture's Identify button needs from its caller: why it would
+/// show nothing (Blackout, Bypass) and where to put the ids that are held.
+pub struct IdentifyAsk<'a> {
+    pub blocked: Option<&'a str>,
+    pub held: &'a mut Vec<u32>,
+}
+
 /// Draws and edits the picture and the row of numbers of the selected item.
 /// True when the group changed.
-pub fn show(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
+pub fn show(ui: &mut Ui, group: &mut Group, objects: &[Object], identify: &mut IdentifyAsk) -> bool {
     let mut changed = false;
     let mut items = collect_items(group, objects);
     if selected(ui, group.id).is_some_and(|s| !items.iter().any(|i| i.id == s)) {
@@ -445,7 +452,7 @@ pub fn show(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
     let sel = selected(ui, group.id);
     paint(ui, rect, inner, &items, hovered.map(|(k, _)| k), sel);
 
-    changed |= selected_row(ui, group, &items, sel);
+    changed |= selected_row(ui, group, &items, objects, sel, identify);
     changed
 }
 
@@ -516,7 +523,7 @@ fn unit_drag(v: &mut f32) -> egui::DragValue<'_> {
 }
 
 /// The numbers of the selected item, under the picture. True when changed.
-fn selected_row(ui: &mut Ui, group: &mut Group, items: &[Item], sel: Option<u32>) -> bool {
+fn selected_row(ui: &mut Ui, group: &mut Group, items: &[Item], objects: &[Object], sel: Option<u32>, identify: &mut IdentifyAsk) -> bool {
     let mut changed = false;
     let Some(item) = sel.and_then(|s| items.iter().find(|i| i.id == s)) else {
         ui.colored_label(
@@ -576,6 +583,15 @@ fn selected_row(ui: &mut Ui, group: &mut Group, items: &[Item], sel: Option<u32>
                     changed = true;
                 }
             }
+        }
+        let sends = objects.iter().any(|o| o.id == item.id && o.interface_id != 0);
+        let hover = if sends {
+            format!("Identify: lights {} while held{}", item.name, identify.blocked.map_or(String::new(), |b| format!("\n{b}")))
+        } else {
+            "Identify needs a DMX output: this one is not sent anywhere".to_string()
+        };
+        if setup_ui::identify_button_captioned(ui, "Identify", sends, &hover) {
+            identify.held.push(item.id);
         }
         if ui.button("Remove from group").clicked() {
             group.object_ids.retain(|id| *id != item.id);
