@@ -49,6 +49,7 @@ src/
 │   ├── macros.rs                 # macro library actions and dialogs.
 │   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
+│   ├── mappings.rs               # Keys published to the engine, the Learn session (3g).
 │   └── update_ui.rs              # Software update and About windows.
 ├── engine/
 │   ├── mod.rs                    # EngineHandle, ringbuf wiring, thread spawn.
@@ -64,6 +65,8 @@ src/
 │   ├── routing.rs                # RoutePlan: cached wire routing (section 3b).
 │   ├── promoted.rs               # Params as inputs + snapshot Player (3c).
 │   ├── snapshots.rs              # Per-node snapshots (recall, fades).
+│   ├── mappings/                 # Keys, controller inputs and DMX channels driving
+│   │                             # settings and controls (section 3g).
 │   ├── probe.rs                  # Full-rate recording for the hover scope.
 │   ├── sync_hint.rs              # "User is interacting" hint for save_data.
 │   ├── nodes/                    # ProcessNode implementations by directory.
@@ -94,6 +97,10 @@ src/
 │   ├── inspector.rs              # show_inspector(node) — generic params/ports
 │   │                             # view, plus the multi-selection variant.
 │   ├── snapshots.rs              # Snapshot list at the bottom of the inspector.
+│   ├── mappings_section.rs       # The "Mappings" section of a node's inspector.
+│   ├── mapping_ui.rs             # Learn requests, menu/popover entries, pulse (3g).
+│   ├── mapping_led.rs            # The mapping LED: state, paint, hover, click, popover (3g).
+│   ├── mappings_window.rs        # View, Mappings: all mappings in one table.
 │   ├── fader.rs                  # The shared fader control (drag, Shift = fine,
 │   │                             # double-click = reset).
 │   ├── setup_ui.rs               # Shared building blocks of the Setup pages and
@@ -986,6 +993,193 @@ declarations named below.
 - **A new node needs its help entry** in its category's file (see the
   checklist); write it from the engine code, not from memory: intention and
   use, plain short sentences, second person.
+
+---
+
+## 3g. Mappings
+
+- **What it is**: "Learn mapping". The user picks a target on a node, presses
+  a key, moves a control of a controller or moves a channel on a DMX desk, and
+  from then on that source drives that target. Code: `engine/mappings/`
+  (`model` the saved data, `sources` the keyboard and the per-tick snapshot,
+  `runtime` the evaluation, `learn` the detector, `labels` the words and the
+  list of targets); the app side is `app/mappings.rs` (publishing keys, the
+  learn session) and `widgets/mappings_section.rs` (the inspector section).
+- **Model**: a `Mapping` is `{ id, source, target, min, max, takeover, binary }`,
+  owned by one node: `NodeSharedState::mappings` (UI-owned, like `promoted`),
+  handed to the engine as `pending_mappings`, saved as `SavedNode.mappings`
+  (omitted when empty, so no upgrade step). Edit through `add_mapping`,
+  `remove_mapping`, `edit_mapping` (they push the list).
+  - `Source`: `Key { key, shift }` (egui's `Key::name()`), `Controller
+    { controller_id, input_id }` (a learned input of a setup controller; the
+    Launchpad, Push 1 and X1 are controllers too), `Dmx { input_id, universe,
+    channel }` (1 to 512). Keys and controller buttons are *binary*, faders
+    and DMX *continuous*.
+  - `Target`: `Setting { name }` (a `params()` entry, never one of
+    `non_promotable_params()`) or `Hand { name }`: what the mouse does on a
+    control, from `ProcessNode::hand_controls` / `hand_value` /
+    `set_hand_control`, "exactly what the mouse would do" (the Fader's value
+    obeys Input enabled and Mouse override, a Button click obeys its mode).
+    Fader "value", Button "press", Fader Group "fader N", Button Group "button
+    N", XY Pad "x" / "y", Color Picker "hue" / "saturation" / "value". A new
+    control node adds its names to `HAND_CONTROLS` in the registry test.
+  - `min` / `max` are 0..1 of the target's range (`max < min` inverts).
+    `Takeover::Pickup` (continuous source on a value target) waits until the
+    source crosses the target's value, and starts over when something else
+    moved the target. `BinaryMode` (binary source on a value target): `Hold`
+    (max while down, min up), `Toggle` (flip from where the target is now),
+    `Step` (next option of a Choice, else Toggle). On a `Press` hand control
+    the source is passed through; a continuous source on a Bool or a Press is on
+    above one half (with 0.05 hysteresis). `TargetKind::applicable` says which
+    options make sense for a target and a source.
+  - Values land on a setting through `promoted::Spec` (`value_at` / `to_unit`:
+    Float and Int over the range, Bool at one half, Choice spread), the same
+    conversion promoted inputs use.
+- **Where it runs**: on the engine thread, in `InnerGraph::tick_with` right
+  after `take_pending` and before `process`, at any subgraph depth
+  (`NodeMappings::step`). A mapping acts **on change of its source** only, so
+  the inspector, a promoted wire, a snapshot recall and a mapping can all touch
+  one setting and the last one wins. The first value a source shows (load,
+  controller plugged in, desk starting) is only remembered. A press and a
+  release inside one tick (a tap shorter than 1 ms, kept by the keyboard's
+  press and release counters) are delivered a tick apart. A missing source or
+  target does nothing and the mapping is kept.
+- **Sources are global**: `sources::SourceHub { keyboard, controllers, dmx }`
+  is installed on the engine thread (`EngineGraph::new`; tests call
+  `sources::install`), like `engine::time`. The root graph calls `begin_tick`;
+  the first mapping to need a kind of source takes one snapshot of it (one lock
+  for all controllers, one per DMX universe, none for the keys unless one
+  changed), the others read it. With no mapping a tick pays one flag check, and
+  a node with none an `Option::take` inside the lock `take_pending` already
+  holds. `KeyboardState` is fed by the UI each frame (`app::mappings::publish_keys`):
+  `press(key, shift)`, `release`, `release_all` (focus lost, text field
+  typing). Keys with Ctrl, Alt or Command are shortcuts and not mappings.
+- **Not copied, per instance**: like Desk placement, mappings are not carried
+  by duplicate, paste, macros (`project::strip_placements`) or a node new to a
+  linked instance, and each instance of a linked subgraph keeps its own
+  (`linked.rs`: `merge_node`, `mask_node`). A node that arrives in a new level
+  (paste, move to subgraph) has its list resent (`registry::resend_lists`).
+- **For the UI**: the engine publishes, every 16th tick,
+  `NodeSharedState::mapping_live` (per mapping the last source value, whether
+  source and target exist) and `hand_controls`. `labels::targets_of(&shared)`
+  lists what a node offers; `labels::source_label` / `target_label_in` give
+  the words ("Key Q", "BCF2000: Fader 3", "Desk 0.0.1 ch 14", "(missing)
+  ..."), from a `SetupNames::capture(&hub)` taken once per frame.
+- **Learn** (`learn::Learn`): `start`, then `poll(keys, &mut controllers, &dmx)`
+  each frame until it returns a `Learned { source, setup_changed }`; dropping it
+  cancels. Keys: the first press. Controllers: read from the activity log
+  every controller keeps (`ControllerRuntime::event_seq` counts events), not
+  from `learning` / `learn_buffer`, because a controller in learning mode routes
+  nothing and would silence its other mappings; a known input counts when a
+  button is pressed or a fader travelled 10%, an unknown control is added to
+  its controller as a learned input (`InputControllerManager::add_input`,
+  `setup_changed`). DMX: the lowest channel that changed since the start,
+  after 250 ms settling.
+
+- **The UI half** (`widgets/mapping_ui.rs`, `widgets/mappings_section.rs`,
+  `widgets/mappings_window.rs`, `widgets/nodes/graph/mapping_index.rs`,
+  `app/mappings.rs`):
+  - *Requests out of the graph*: the canvas, the Desk and the inspector do not
+    know the app, so a menu entry leaves a `LearnRequest` (node state, title,
+    target, optionally the id of a mapping to re-learn) in egui's memory
+    (`mapping_ui::request_learn`, like `help::request`) and
+    `update_mappings` takes it at the start of the next frame. The reverse
+    way: the app publishes `Learning { node, target }` every frame
+    (`publish_learning`) for the drawing code, and the setup names (hub put in
+    memory once by `install_sources`; `mapping_ui::names(ctx)` captures them at
+    most once per pass). A menu uses `mapping_ui::learn_entries(ui, node,
+    title, Scope)`: `plan` decides the entries (a node with exactly one hand
+    control: a direct "Learn mapping"; several, as in the groups, hands first
+    then settings in an inline collapsing list, never a pop-up, because the
+    canvas's own menus close on a click outside them; `Scope::Setting` for a
+    setting's row or a pinned Desk item); existing mappings are listed with a
+    Remove. Places: the node menu of the canvas (one node selected), the Desk
+    item menu (not while locked), a setting's name in the inspector. A front
+    panel cell has no menu of its own; its LED has the popover.
+  - *While learning* (`app/mappings.rs`): a banner (`show_mapping_banner`, an
+    `Area` at the top of the canvas, so the first click on Cancel does not
+    reach the canvas), the node pulses in `theme::MAPPING` (`mapping_ui::
+    paint_pulse`, called through `panel::learning_pulse` on the canvas, in
+    every `draw_cell` and in a Desk setting cell), Esc or Cancel stops, a new
+    request replaces the session, and a session whose node has left the graph
+    (open, new, undo) is dropped. While it waits every plain key event is
+    taken out of the frame's input (so no shortcut also fires); Ctrl, Alt and
+    Command combinations stay shortcuts and are named in the banner as
+    rejected, F1 and Tab likewise. On success the banner shows "Mapped ..."
+    for 2.5 s, says what else the source drives and, for a key that is one of
+    the app's plain shortcuts (`shortcuts::plain_shortcut`), which one it took
+    over; the node is selected when it is on the open level.
+  - *Mapped keys beat shortcuts*: `NodeGraph::mapping_index()` keeps every
+    mapping of every level (`MappingRow`) and the set of keys that are
+    sources, cached against a fingerprint (`engine::mappings::revision()`,
+    bumped by `push_mappings` and by project load, plus node ids and titles of
+    all levels, which is a walk without locks). `update_mappings` removes the
+    key events whose (key, Shift) is in the set from egui's input before
+    anything reads it (`hold_back_keys`), so the shortcuts in `frame.rs`, the
+    graph and egui's own widgets need no check of their own. A new plain-key
+    shortcut should be added to `PLAIN_KEYS` in `app/shortcuts.rs` so the
+    learn can name it. Nothing is held back while a text field has the
+    keyboard (the mappings do not see keys then either).
+  - *Window* (View, Mappings; `AppConfig::show_mappings`): one `TableBuilder`
+    in a plain `egui::Window`, no panels inside it. Rows come from
+    `mapping_index` (built only while it is open), filter words must all match
+    source, node, type, target or place, sort by source or node, Go is
+    `go_to_node` (records history and switches to the Patch), Remove is
+    `remove_mapping`.
+  - *Section*: "Mappings (n)" in a collapsing header (open when the node has
+    some), range in the setting's own units (`mappings_section::Units`), Invert
+    swaps the ends, re-learn keeps options; each block starts with its LED.
+  - *The LED* (`widgets/mapping_led.rs`): the one indicator of a mapping, a
+    7 px dot (scaled with zoom on the canvas, a 14 px hit area) used by every
+    place: a node on the canvas (corner left of the enable switch), a Desk item
+    (whole or a pinned setting), a front-panel cell, each cell of a Fader Group
+    / Button Group (`mapping_led::cell`, called from the widget's
+    `show_content`), a setting's row in the inspector, and the first column of
+    each row in the Mappings window and each block of the inspector section
+    (`inline`). `state(&Situation)` is the pure decision: *learning*
+    (pulsing ring) beats *missing* (hollow `SEM_WARNING` ring: the source or
+    target of any of its mappings is missing, from `MappingLive`) beats *idle*
+    (dim `MAPPING` dot, glowing over `FADE_SECS` = 0.3 s after the source
+    acted) beats *mappable* (thin ring, Map mode, no mapping). A `Spot` says what
+    it is about with a `mapping_ui::Scope`: `Corner` (settings and the hand
+    controls that have no cell of their own; `HandControl::cell` marks the
+    group cells), `Setting(name)`, `Hand(name)` (one cell), `One(id)` (one
+    mapping, for the lists). A node whose mappings are only on cells shows no
+    corner LED. **Activity**: the engine counts what each source did
+    (`MappingLive::events`, so a tap between two UI frames still blinks); the
+    UI keeps the counter last seen and the time it changed per (node, mapping
+    id) in egui memory (`observe`), so every place blinks together. **Rule:**
+    an LED is painted over the content with the painter and never changes a
+    node's size or layout; the registry zoom tests include a mapped group.
+    **Cost**: the app publishes `mapping_led::Global` every frame (LEDs on or
+    off, Map mode, the set of nodes with a mapping from `mapping_index().mapped`,
+    the node being learned); `Global::wants(node)` is a set lookup, so a node
+    with no mapping costs nothing outside Map mode. **Click**: hover lists
+    "source -> target" (with "(missing)"), a click opens a popover
+    (`show_popover`, one `Area` drawn after everything, closed by a click
+    outside or Esc) made by `mapping_ui::popover_entries`, the same code as the
+    context menus (learn again, remove, add another). The LED is registered
+    after the content's own widgets with `Sense::click_and_drag`, so egui gives
+    it the press and the control under it never sees one; the canvas hit-tests
+    nodes itself, so the LED rects of the frame are noted (`over_led`) and
+    `handle_interactions` ignores a press on one. The Desk draws its LEDs after
+    its move/resize handles. On a locked Desk and in its full screen the LED
+    only hovers (`set_interactive`). View, "Show mapping LEDs"
+    (`AppConfig::show_mapping_tags`, the field kept its name) hides the ones on
+    the canvas and the Desk, not in the inspector or lists.
+  - *Map mode* (`LightBeatApp::map_mode`, not saved; View menu and a status
+    bar button): every mappable control without a mapping shows the ring
+    (control nodes on the canvas and Desk, each group cell, each mappable
+    setting row in the inspector); a click on a ring starts the learn for its
+    target at once (`activate`), or opens the popover when the node has
+    several controls. Switching it on opens the Mappings window; Esc leaves it
+    when no learn waits and no popover is open; the banner says "Map mode" and
+    the mode stays on after a mapping is made. A locked Desk shows the rings and
+    the banner says to unlock it.
+  - *Disabled subgraphs*: an `InnerGraph` that was not ticked for more than
+    one root tick starts its mappings over (`NodeMappings::forget`, using
+    `sources::tick_number`), so a key tapped while it was disabled does not
+    fire when it is enabled again.
 
 ---
 

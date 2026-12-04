@@ -262,6 +262,10 @@ pub struct ControllerRuntime {
     /// input. The activity light of the Setup tab reads it; the log above is
     /// capped, so its length cannot say this.
     pub last_event: Option<std::time::Instant>,
+    /// How many events the device has sent, ever. The log is capped and has
+    /// no numbers, so this is how a reader (the mappings' learn) knows how
+    /// many of its entries are new.
+    pub event_seq: u64,
 }
 
 /// Keep the log small so UI rendering stays cheap on Push-class devices that
@@ -276,6 +280,7 @@ impl ControllerRuntime {
             self.activity_log.pop_front();
         }
         self.last_event = Some(std::time::Instant::now());
+        self.event_seq += 1;
     }
 
     pub fn from_persistent(c: &InputController) -> Self {
@@ -311,6 +316,7 @@ impl ControllerRuntime {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         }
     }
 
@@ -687,6 +693,7 @@ impl InputControllerManager {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         });
         drop(state);
         self.reconcile_sessions();
@@ -725,6 +732,7 @@ impl InputControllerManager {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         });
         drop(state);
         self.reconcile_sessions();
@@ -764,6 +772,7 @@ impl InputControllerManager {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         });
         drop(state);
         self.reconcile_sessions();
@@ -804,6 +813,7 @@ impl InputControllerManager {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         });
         drop(state);
         self.reconcile_sessions();
@@ -840,6 +850,7 @@ impl InputControllerManager {
             last_match_instant: None,
             relearn_input_id: None,
             last_event: None,
+            event_seq: 0,
         });
         drop(state);
         self.reconcile_sessions();
@@ -914,7 +925,7 @@ impl InputControllerManager {
             let c = state.iter_mut().find(|c| c.id == id)?;
             c.learn_buffer.pop_front()?
         };
-        // Check for a duplicate source — don't add twice.
+        // Check for a duplicate source - don't add twice.
         {
             let state = self.shared.lock();
             let c = state.iter().find(|c| c.id == id)?;
@@ -922,17 +933,23 @@ impl InputControllerManager {
                 return None;
             }
         }
+        self.add_input(id, source)
+    }
 
+    /// Add `source` to a controller as a learned input of its own and return
+    /// the new input's id; the id of the one it already is when the controller
+    /// has it. `None` for a controller that does not exist.
+    pub fn add_input(&mut self, controller_id: u32, source: InputSource) -> Option<u32> {
+        let mut state = self.shared.lock();
+        let c = state.iter_mut().find(|c| c.id == controller_id)?;
+        if let Some(i) = c.inputs.iter().find(|i| i.source == source) {
+            return Some(i.id);
+        }
         let new_id = self.next_input_id;
         self.next_input_id += 1;
         let name = source.label();
-        let input = LearnedInput { id: new_id, name, source, mode: InputBindingMode::Value, disable_feedback: false };
-
-        let mut state = self.shared.lock();
-        if let Some(c) = state.iter_mut().find(|c| c.id == id) {
-            c.inputs.push(input);
-            c.resize_values();
-        }
+        c.inputs.push(LearnedInput { id: new_id, name, source, mode: InputBindingMode::Value, disable_feedback: false });
+        c.resize_values();
         Some(new_id)
     }
 

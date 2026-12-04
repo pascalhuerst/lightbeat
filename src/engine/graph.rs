@@ -38,7 +38,11 @@ impl EngineGraph {
         object_store: SharedObjectStore,
         effect_hub: EffectHub,
         perf: SharedPerfStats,
+        sources: super::mappings::sources::SourceHub,
     ) -> Self {
+        // The engine thread is the one that reads keys, controllers and desks
+        // for the mappings, at any depth of subgraph.
+        super::mappings::sources::install(sources);
         Self {
             core: InnerGraph::new_root(),
             effect_hub,

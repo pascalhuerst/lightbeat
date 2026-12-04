@@ -184,6 +184,7 @@ fn a_wrapper_holding_an_instance_is_refused_inside_that_definition_too() {
         hide_unused_ports: false,
         panel: None,
         desk: None,
+        mappings: Vec::new(),
         def_node: None,
         snapshots: Default::default(),
     };

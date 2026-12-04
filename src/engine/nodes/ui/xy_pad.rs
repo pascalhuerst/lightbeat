@@ -86,6 +86,24 @@ impl ProcessNode for XyPadProcessNode {
         &["X", "Y"]
     }
 
+    /// X and Y are not settings a wire or a mapping may drive (they are what
+    /// the pad is), but the mouse moves them, and so can a mapping.
+    fn hand_controls(&self) -> Vec<HandControl> {
+        vec![HandControl::level("x"), HandControl::level("y")]
+    }
+
+    fn hand_value(&self, index: usize) -> f32 {
+        if index == 0 { self.x } else { self.y }
+    }
+
+    fn set_hand_control(&mut self, index: usize, value: f32) {
+        match index {
+            0 => self.x = X.apply(&ParamValue::Float(value)),
+            1 => self.y = Y.apply(&ParamValue::Float(value)),
+            _ => {}
+        }
+    }
+
     fn params(&self) -> Vec<ParamDef> {
         vec![X.def(self.x), Y.def(self.y)]
     }
@@ -104,5 +122,21 @@ impl ProcessNode for XyPadProcessNode {
             x: self.x,
             y: self.y,
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn x_and_y_follow_their_hand_controls_inside_the_square() {
+        let mut p = XyPadProcessNode::new(NodeId(1));
+        let names: Vec<_> = p.hand_controls().into_iter().map(|h| h.name).collect();
+        assert_eq!(names, ["x", "y"]);
+        p.set_hand_control(0, 0.25);
+        p.set_hand_control(1, 4.0);
+        assert_eq!((p.read_output(0), p.read_output(1)), (0.25, 1.0));
+        assert_eq!((p.hand_value(0), p.hand_value(1)), (0.25, 1.0));
     }
 }

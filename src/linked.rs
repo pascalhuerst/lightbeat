@@ -217,10 +217,12 @@ fn fresh_copy(s: &SavedNode, mut alloc: &mut dyn FnMut() -> u64) -> SavedNode {
     let mut n = s.clone();
     n.id = alloc();
     n.def_node = Some(def_key(s));
-    // A new node of this instance is not on the Desk, whatever the source's is.
+    // A new node of this instance is not on the Desk, whatever the source's is,
+    // and nothing drives it yet.
     n.desk = None;
+    n.mappings.clear();
     if let Some(inner) = n.inner_graph.as_mut() {
-        crate::project::strip_desk(inner);
+        crate::project::strip_placements(inner);
         assign_def_nodes(inner);
         remap_ids_inplace(inner, &mut alloc);
     }
@@ -237,6 +239,9 @@ fn merge_node(s: &SavedNode, d: &SavedNode, known: &Known, alloc: &mut dyn FnMut
     // Where a node sits on the Desk is the instance's: two instances of a
     // voice put their faders on different pages.
     n.desk = d.desk.clone();
+    // What drives a node is the instance's too: the keys of one voice are not
+    // the keys of another.
+    n.mappings = d.mappings.clone();
     let placed = |x: &SavedNode| x.desk.as_ref().is_some_and(|i| i.node.is_some() || i.snapshots.is_some());
     if placed(s) || placed(d) {
         // A node on the Desk is played from there, not from inside the
@@ -472,6 +477,7 @@ fn blank_pinned(n: &mut SavedNode, names: &[String], known: &Known) {
 /// two instances must agree on.
 fn mask_node(n: &mut SavedNode, known: &Known) {
     n.snapshots.active = None;
+    n.mappings.clear();
     if let Some(desk) = n.desk.take() {
         if desk.node.is_some() || desk.snapshots.is_some() {
             n.params.clear();
@@ -801,6 +807,7 @@ mod tests {
             hide_unused_ports: false,
             panel: None,
             desk: None,
+            mappings: Vec::new(),
             def_node: None,
             snapshots: Default::default(),
         }
@@ -1119,6 +1126,44 @@ mod tests {
             canonical_level(s.inner_graph.as_ref().unwrap(), &Known::new())
         };
         assert_eq!(canon(0.1), canon(0.9));
+    }
+
+    fn driven_by_q() -> Vec<crate::engine::types::Mapping> {
+        use crate::engine::mappings::model::TargetKind;
+        use crate::engine::mappings::{Source, Target};
+        vec![crate::engine::types::Mapping::new(
+            1,
+            Source::Key { key: "Q".into(), shift: false },
+            Target::Setting { name: "Level".into() },
+            TargetKind::Float,
+        )]
+    }
+
+    #[test]
+    fn what_drives_a_node_belongs_to_its_instance() {
+        let mut base = pair();
+        base.nodes[0].inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        // Mapping a key is no edit of the definition: nothing is synced.
+        let mut cur = base.clone();
+        cur.nodes[1].inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        assert!(plan(Some(&base), &cur).is_empty());
+        // An edit in instance 2 reaches instance 1, which keeps its own mappings...
+        set_param(&mut cur.nodes[1].inner_graph.as_mut().unwrap().nodes[0], 0, 0.3);
+        let steps = plan_sync(&cur, &[vec![2]], &Known::new(), &mut counter(1000));
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].result.inner_graph.as_ref().unwrap().nodes[0].mappings, driven_by_q());
+        // ...and an instance with none does not get the source's.
+        cur.nodes[0].inner_graph.as_mut().unwrap().nodes[0].mappings.clear();
+        let steps = plan_sync(&cur, &[vec![2]], &Known::new(), &mut counter(1000));
+        assert!(steps[0].result.inner_graph.as_ref().unwrap().nodes[0].mappings.is_empty());
+    }
+
+    #[test]
+    fn a_node_new_to_an_instance_starts_with_no_mappings() {
+        let mut s = plain(1, 2, 0.5);
+        s.inner_graph.as_mut().unwrap().nodes[0].mappings = driven_by_q();
+        let copy = fresh_copy(s.inner_graph.as_ref().unwrap().nodes.first().unwrap(), &mut counter(500));
+        assert!(copy.mappings.is_empty());
     }
 
     #[test]

@@ -76,6 +76,10 @@ pub struct AppConfig {
     /// Draw wires that run between the same two nodes as one cable.
     #[serde(default = "default_true")]
     pub collapse_parallel_wires: bool,
+    /// The LEDs of mapped nodes on the canvas and the Desk (the field kept its
+    /// old name so that the saved choice still counts).
+    #[serde(default = "default_true")]
+    pub show_mapping_tags: bool,
     /// Which panels and windows are open, so the next start looks the same.
     #[serde(default = "default_true")]
     pub show_add_nodes: bool,
@@ -83,6 +87,8 @@ pub struct AppConfig {
     pub show_setup: bool,
     #[serde(default)]
     pub show_dmx_monitor: bool,
+    #[serde(default)]
+    pub show_mappings: bool,
     #[serde(default)]
     pub setup_tab: crate::app::panels::SetupTab,
     /// Which tab the left panel shows.
@@ -115,9 +121,11 @@ impl Default for AppConfig {
             update_channel: crate::update::Channel::default(),
             latency_ms: 0.0,
             collapse_parallel_wires: true,
+            show_mapping_tags: true,
             show_add_nodes: true,
             show_setup: false,
             show_dmx_monitor: false,
+            show_mappings: false,
             setup_tab: crate::app::panels::SetupTab::default(),
             left_tab: crate::app::panels::LeftTab::default(),
         }

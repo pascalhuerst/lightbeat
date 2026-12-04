@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::nodes::meta::subgraph::{BRIDGE_IN_NODE_ID, BRIDGE_OUT_NODE_ID};
-use crate::engine::types::{DeskItem, NodeId, PanelItem, ParamDef, ParamValue, PortDir, PortId, PromotedParam, SnapshotSet};
+use crate::engine::types::{DeskItem, Mapping, NodeId, PanelItem, ParamDef, ParamValue, PortDir, PortId, PromotedParam, SnapshotSet};
 use crate::migrate::project::SCHEMA;
 use crate::migrate::Migration;
 use crate::widgets::nodes::bookmarks::{Bookmark, Bookmarks};
@@ -107,6 +107,11 @@ pub struct SavedNode {
     /// Where the node sits on the Desk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desk: Option<DeskItem>,
+    /// What drives the node's settings and controls: keys, controller inputs,
+    /// DMX channels (`engine::mappings`). Per place, like the Desk: copies
+    /// and macros do not carry them, and linked instances keep their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mappings: Vec<Mapping>,
     /// Identity of the node inside a linked subgraph definition: instances
     /// carry the same value for "the same" node (`linked.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +258,7 @@ pub fn save_level(level: &GraphLevel, graph: &NodeGraph) -> ProjectFile {
         let hide_unused_ports = shared.hide_unused_ports;
         let panel = shared.panel.clone();
         let desk = shared.desk.clone();
+        let mappings = shared.mappings.clone();
         let def_node = shared.def_node;
         let mut snapshots = shared.snapshots.clone();
         snapshots.active = shared.snapshot_active.or(snapshots.active);
@@ -281,6 +287,7 @@ pub fn save_level(level: &GraphLevel, graph: &NodeGraph) -> ProjectFile {
             hide_unused_ports,
             panel,
             desk,
+            mappings,
             def_node,
             snapshots,
         });
@@ -345,14 +352,16 @@ pub fn save_graph(graph: &NodeGraph) -> ProjectFile {
     project
 }
 
-/// Take the Desk placements out of a level and everything below it: a copy of
-/// a node (duplicate, paste, a macro) is not on the Desk, or two items would
-/// sit on top of each other.
-pub fn strip_desk(project: &mut ProjectFile) {
+/// Take what belongs to a place out of a level and everything below it: a
+/// copy of a node (duplicate, paste, a macro) is not on the Desk, or two items
+/// would sit on top of each other, and is not driven by the keys and controls
+/// of the original, or one key would move two things the user meant as one.
+pub fn strip_placements(project: &mut ProjectFile) {
     for n in &mut project.nodes {
         n.desk = None;
+        n.mappings.clear();
         if let Some(inner) = n.inner_graph.as_mut() {
-            strip_desk(inner);
+            strip_placements(inner);
         }
     }
 }
@@ -400,6 +409,11 @@ pub fn load_graph(graph: &mut NodeGraph, project: &ProjectFile) -> Vec<usize> {
                 shared.hide_unused_ports = saved.hide_unused_ports;
                 shared.panel = saved.panel.clone();
                 shared.desk = saved.desk.clone();
+                if !saved.mappings.is_empty() {
+                    shared.mappings = saved.mappings.clone();
+                    crate::engine::mappings::note_changed();
+                    shared.pending_mappings = Some(saved.mappings.clone());
+                }
                 shared.def_node = saved.def_node;
                 // Set before connections are restored so the extra ports exist.
                 let promoted = saved.promoted.clone();

@@ -179,6 +179,17 @@ struct LightBeatApp {
     audio_inputs: AudioInputManager,
     /// DMX from other lighting desks (Art-Net).
     dmx_inputs: dmx_input::DmxInputHub,
+    /// What the mappings read: the keyboard (published by the UI each frame),
+    /// the controllers and the DMX inputs. The engine thread has its own clone.
+    sources: engine::mappings::sources::SourceHub,
+    /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
+    mapping_learn: Option<app::mappings::LearnSession>,
+    /// Map mode: every control without a mapping shows a ring to click. Not saved.
+    map_mode: bool,
+    /// What the banner says for a moment after a mapping was made.
+    mapping_note: Option<app::mappings::MappingNote>,
+    /// View, Mappings: every mapping of the project on one list.
+    mappings_window: widgets::mappings_window::MappingsWindow,
     /// Portal Sends publish here by name; Portal Receives read.
     portals: engine::nodes::meta::portal::SharedPortalRegistry,
     library: LibraryManager,
@@ -211,6 +222,7 @@ impl LightBeatApp {
         }
         let (open_add_nodes, open_setup, open_monitor, setup_tab, left_tab) =
             (config.show_add_nodes, config.show_setup, config.show_dmx_monitor, config.setup_tab, config.left_tab);
+        let open_mappings = config.show_mappings;
         let beat_clock = BeatClock::new(4.0);
         let snapshot = beat_clock.snapshot();
         let dmx_shared = dmx_io::new_shared_dmx_state();
@@ -226,7 +238,11 @@ impl LightBeatApp {
         let perf = perf::new_shared_perf_stats();
         let effect_hub = engine::effects::EffectHub::new();
         let stack_names = widgets::nodes::output::effect::new_shared_stack_names();
-        let engine = EngineHandle::start(dmx_shared.clone(), object_store.clone(), effect_hub.clone(), perf.clone());
+        let input_controllers = InputControllerManager::new();
+        let dmx_inputs = dmx_input::DmxInputHub::start();
+        let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone());
+        widgets::mapping_ui::install_sources(&cc.egui_ctx, sources.clone());
+        let engine = EngineHandle::start(dmx_shared.clone(), object_store.clone(), effect_hub.clone(), perf.clone(), sources.clone());
 
         let graph = NodeGraph::new();
         let mut app = Self {
@@ -302,11 +318,16 @@ impl LightBeatApp {
             palette_ctx: new_shared_palette_context(),
             gradient_preset_manager: widgets::gradient_preset_list::GradientPresetManager::new(),
             gradient_library: widgets::nodes::math::gradient_source::new_shared_gradient_library(),
-            input_controllers: InputControllerManager::new(),
+            input_controllers,
             midi_hub: midi_io::MidiHub::start(),
             midi_learned: widgets::nodes::io::midi_common::new_shared_learned(),
             audio_inputs: AudioInputManager::new(),
-            dmx_inputs: dmx_input::DmxInputHub::start(),
+            dmx_inputs,
+            sources,
+            mapping_learn: None,
+            map_mode: false,
+            mapping_note: None,
+            mappings_window: widgets::mappings_window::MappingsWindow::new(open_mappings),
             portals: std::sync::Arc::new(parking_lot::Mutex::new(
                 engine::nodes::meta::portal::PortalRegistry::default(),
             )),

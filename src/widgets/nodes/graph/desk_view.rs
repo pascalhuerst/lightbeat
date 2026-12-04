@@ -60,6 +60,11 @@ impl NodeGraph {
     /// (`NodeGraph::maintain`), so the graph and the engine stay in step.
     pub fn show_desk(&mut self, ui: &mut Ui) -> DeskOutcome {
         self.maintain();
+        // Locked, or in full screen, the Desk is for playing: an LED shows what
+        // drives a control but its click does nothing.
+        let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+        crate::widgets::mapping_led::set_interactive(ui.ctx(), !self.desk.locked && !fullscreen);
+        crate::widgets::mapping_led::begin_frame(ui.ctx());
         // The canvas is not drawn, so nothing there would ever switch the
         // hover scope off; the engine would keep recording the port.
         self.hover_port = None;
@@ -142,7 +147,7 @@ impl NodeGraph {
                     draw_strip(&painter, strip, nodes[e.index].display_title());
                 }
                 let style = zoomed_style(ui.style(), 1.0);
-                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &style, zoom: 1.0 };
+                let mut paint = PanelPaint { ui: &mut *ui, clip: view, style: &style, zoom: 1.0, leds: false };
                 draw_cell(&mut self.levels, &mut nodes, e.index, None, cell, "desk", &mut paint, 0);
                 (min, strip)
             }
@@ -150,6 +155,7 @@ impl NodeGraph {
                 let (strip, body) = geometry::strip_and_cell(item, 0.0);
                 let title = format!("{}: {}", nodes[e.index].display_title(), nodes[e.index].param_display(name).1);
                 draw_param_item(ui, nodes[e.index].as_ref(), name, item, strip, body, &title, view);
+                super::panel::learning_pulse(ui, &ui.painter().with_clip_rect(view), item, nodes[e.index].shared_state(), Some(name), 1.0);
                 (geometry::item_min(PARAM_CELL, 0.0), strip)
             }
             DeskKind::Snapshots => {
@@ -196,6 +202,13 @@ impl NodeGraph {
                     e.kind.put(d, Some(geometry::desk_rect(e.page, r)));
                 });
             }
+        }
+        // After the handles, which lie over the item's top right corner: the
+        // one registered last takes the click.
+        match &e.kind {
+            DeskKind::Node => super::panel::cell_led(ui, &ui.painter().with_clip_rect(view), item, nodes[e.index].as_ref(), None, 1.0, "desk"),
+            DeskKind::Param(name) => super::panel::cell_led(ui, &ui.painter().with_clip_rect(view), item, nodes[e.index].as_ref(), Some(name), 1.0, "desk"),
+            DeskKind::Snapshots => {}
         }
         self.levels[e.level].nodes = nodes;
     }
@@ -369,6 +382,14 @@ impl NodeGraph {
         let mut show_in_patch = false;
         let mut remove = false;
         let mut fit = false;
+        let mut learn_chosen = false;
+        // Learn mapping: for the whole node, or for the one setting a pinned
+        // item shows. A snapshot row is not something to map.
+        let learnable = match &kind {
+            DeskKind::Node => self.node_state_by_id(id).map(|(s, t)| (s, t, crate::widgets::mapping_ui::Scope::Node)),
+            DeskKind::Param(name) => self.node_state_by_id(id).map(|(s, t)| (s, t, crate::widgets::mapping_ui::Scope::Setting(name.as_str()))),
+            DeskKind::Snapshots => None,
+        };
         let area = egui::Area::new(egui::Id::new("desk_item_menu"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
@@ -378,6 +399,9 @@ impl NodeGraph {
                     if ui.button("Show in patch").on_hover_text("Open the level the node is on and select it").clicked() {
                         show_in_patch = true;
                     }
+                    if let Some((shared, title, scope)) = &learnable {
+                        learn_chosen |= crate::widgets::mapping_ui::learn_entries(ui, shared, title, *scope);
+                    }
                     if ui.button("Fit to content").on_hover_text("Set the item back to the size of what it shows").clicked() {
                         fit = true;
                     }
@@ -386,7 +410,9 @@ impl NodeGraph {
                     }
                 });
             });
-        if show_in_patch {
+        if learn_chosen {
+            self.desk_ui.menu = None;
+        } else if show_in_patch {
             self.desk_ui.menu = None;
             if self.go_to_node(id) {
                 outcome.to_patch = true;

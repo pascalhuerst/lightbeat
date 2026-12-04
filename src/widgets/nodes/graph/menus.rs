@@ -234,6 +234,13 @@ impl NodeGraph {
         let mut do_unpack: Option<usize> = None;
         let mut do_jump: Option<NodeId> = None;
         let mut do_help = false;
+        let mut learn_chosen = false;
+        // Learn mapping is for one node at a time: the control the user means
+        // is the one they right-clicked.
+        let learnable = match self.selected_nodes[..] {
+            [i] => self.active().nodes.get(i).map(|n| (n.shared_state().clone(), n.display_title().to_string())),
+            _ => None,
+        };
         let peers = match self.selected_nodes[..] {
             [i] => self.link_peers_of(self.active_level, i),
             _ => Vec::new(),
@@ -257,6 +264,9 @@ impl NodeGraph {
                     }
                     if self.selected_nodes.len() == 1 && ui.button("Help (F1)").on_hover_text("What this node is for, with the node in front of you").clicked() {
                         do_help = true;
+                    }
+                    if let Some((shared, title)) = &learnable {
+                        learn_chosen |= crate::widgets::mapping_ui::learn_entries(ui, shared, title, crate::widgets::mapping_ui::Scope::Node);
                     }
                     if ui.button(hide_label).on_hover_text("Show only the ports that have a wire (H)").clicked() {
                         toggle_hide = true;
@@ -322,6 +332,11 @@ impl NodeGraph {
                     self.add_connection(from, to);
                 }
             }
+            self.context_menu_pos = None;
+            return;
+        }
+        if learn_chosen {
+            // The request is in egui's memory for the app to take.
             self.context_menu_pos = None;
             return;
         }

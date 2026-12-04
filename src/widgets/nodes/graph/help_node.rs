@@ -138,7 +138,7 @@ impl NodeGraph {
                 if let Some(w) = self.levels[active].nodes[i].as_any_mut().downcast_mut::<SubgraphWidget>() {
                     w.set_panel_screen(Some(region.intersect(clip)));
                 }
-                let mut paint = panel::PanelPaint { ui: &mut *ui, clip, style: &style, zoom };
+                let mut paint = panel::PanelPaint { ui: &mut *ui, clip, style: &style, zoom, leds: false };
                 panel::draw_panel(&mut self.levels, k, inner_nodes, region, &mut paint, 0);
             }
             if let (Some(k), Some(nodes)) = (inner, taken) {

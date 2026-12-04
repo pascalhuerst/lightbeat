@@ -54,8 +54,10 @@ pub struct PromotedParam {
     pub kind: PromotedKind,
 }
 
+/// The shape of a param's values: what a signal is converted to, and the
+/// range it lands in. Promoted inputs and mappings share it.
 #[derive(Debug, Clone, Copy)]
-enum Spec {
+pub(crate) enum Spec {
     Float { min: f32, max: f32 },
     Int { min: i64, max: i64 },
     Bool,
@@ -63,7 +65,7 @@ enum Spec {
 }
 
 impl Spec {
-    fn of(def: &ParamDef, unclamped: &[&str]) -> Self {
+    pub(crate) fn of(def: &ParamDef, unclamped: &[&str]) -> Self {
         match def {
             ParamDef::Float { name, .. } if unclamped.contains(&name.as_ref()) => {
                 Spec::Float { min: f32::NEG_INFINITY, max: f32::INFINITY }
@@ -75,7 +77,7 @@ impl Spec {
         }
     }
 
-    fn convert(self, v: f32) -> ParamValue {
+    pub(crate) fn convert(self, v: f32) -> ParamValue {
         match self {
             Spec::Float { min, max } => ParamValue::Float(v.clamp(min, max)),
             Spec::Int { min, max } => ParamValue::Int((v.round() as i64).clamp(min, max)),
@@ -85,6 +87,50 @@ impl Spec {
                 ParamValue::Choice(((v.clamp(0.0, 1.0) * options as f32) as usize).min(last))
             }
         }
+    }
+
+    /// A position from 0 to 1 over the whole range, as a param value: a
+    /// Float or Int spans its range, a Bool switches at one half, a Choice
+    /// spreads over its options.
+    pub(crate) fn value_at(self, x: f32) -> ParamValue {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            Spec::Float { min, max } => self.convert(min + x * (max - min)),
+            Spec::Int { min, max } => self.convert(min as f32 + x * (max - min) as f32),
+            Spec::Bool | Spec::Choice { .. } => self.convert(x),
+        }
+    }
+
+    /// Where `value` sits from 0 to 1: the inverse of `from_unit` (the middle
+    /// of its band for a Choice).
+    pub(crate) fn to_unit(self, value: &ParamValue) -> f32 {
+        let over = |v: f32, min: f32, max: f32| if max > min { ((v - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
+        match self {
+            Spec::Float { min, max } => over(value.as_f32(), min, max),
+            Spec::Int { min, max } => over(value.as_i64() as f32, min as f32, max as f32),
+            Spec::Bool => f32::from(value.as_f32() >= 0.5),
+            Spec::Choice { options } => (value.as_usize() as f32 + 0.5) / options.max(1) as f32,
+        }
+    }
+
+    /// The option after `value`, wrapping, for a Choice; `None` for any
+    /// other shape.
+    pub(crate) fn next_choice(self, value: &ParamValue) -> Option<ParamValue> {
+        match self {
+            Spec::Choice { options } if options > 0 => Some(ParamValue::Choice((value.as_usize() + 1) % options)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether two values of a param are the same one.
+pub(crate) fn same_value(a: &ParamValue, b: &ParamValue) -> bool {
+    match (a, b) {
+        (ParamValue::Float(a), ParamValue::Float(b)) => a == b,
+        (ParamValue::Int(a), ParamValue::Int(b)) => a == b,
+        (ParamValue::Bool(a), ParamValue::Bool(b)) => a == b,
+        (ParamValue::Choice(a), ParamValue::Choice(b)) => a == b,
+        _ => false,
     }
 }
 
@@ -184,13 +230,7 @@ impl PromotedInputs {
             Role::Param => {}
         }
         let converted = entry.spec.convert(value);
-        let unchanged = match (&entry.last, &converted) {
-            (Some(ParamValue::Float(a)), ParamValue::Float(b)) => a == b,
-            (Some(ParamValue::Int(a)), ParamValue::Int(b)) => a == b,
-            (Some(ParamValue::Bool(a)), ParamValue::Bool(b)) => a == b,
-            (Some(ParamValue::Choice(a)), ParamValue::Choice(b)) => a == b,
-            _ => false,
-        };
+        let unchanged = entry.last.as_ref().is_some_and(|last| same_value(last, &converted));
         if !unchanged {
             entry.last = Some(converted.clone());
             node.set_param(entry.param_idx, converted);
@@ -295,6 +335,27 @@ mod tests {
         // The top of the range must not run past the last option.
         assert_eq!(pick(1.0), 4);
         assert_eq!(pick(3.0), 4);
+    }
+
+    #[test]
+    fn a_unit_position_lands_on_the_whole_range_and_reads_back() {
+        let float = Spec::Float { min: 10.0, max: 20.0 };
+        assert!(matches!(float.value_at(0.5), ParamValue::Float(v) if v == 15.0));
+        assert!(matches!(float.value_at(7.0), ParamValue::Float(v) if v == 20.0));
+        assert_eq!(float.to_unit(&ParamValue::Float(12.5)), 0.25);
+        let int = Spec::Int { min: -6, max: 6 };
+        assert!(matches!(int.value_at(1.0), ParamValue::Int(6)));
+        assert!(matches!(int.value_at(0.5), ParamValue::Int(0)));
+        assert_eq!(int.to_unit(&ParamValue::Int(0)), 0.5);
+        assert!(matches!(Spec::Bool.value_at(0.49), ParamValue::Bool(false)));
+        assert!(matches!(Spec::Bool.value_at(0.5), ParamValue::Bool(true)));
+        let choice = Spec::Choice { options: 4 };
+        assert!(matches!(choice.value_at(1.0), ParamValue::Choice(3)));
+        assert!(matches!(choice.value_at(0.3), ParamValue::Choice(1)));
+        let mid = choice.to_unit(&ParamValue::Choice(1));
+        assert!(matches!(choice.value_at(mid), ParamValue::Choice(1)), "an option reads back as itself");
+        assert!(matches!(choice.next_choice(&ParamValue::Choice(3)), Some(ParamValue::Choice(0))));
+        assert!(float.next_choice(&ParamValue::Float(1.0)).is_none());
     }
 
     #[test]

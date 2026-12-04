@@ -204,6 +204,38 @@ pub(super) struct PanelPaint<'a> {
     pub clip: Rect,
     pub style: &'a std::sync::Arc<egui::Style>,
     pub zoom: f32,
+    /// Draw each cell's mapping LED at the end of `draw_cell`. The Desk says
+    /// no: it draws its own after its move and resize handles, which would
+    /// otherwise lie over the LED and take its clicks.
+    pub leds: bool,
+}
+
+/// The pulsing frame around a node (or one of its settings) in a cell of the
+/// front panel or the Desk while its source is being learned. Painted over
+/// the cell, after its content, so it takes no room.
+pub(super) fn learning_pulse(ui: &Ui, painter: &Painter, cell: Rect, node: &crate::engine::types::SharedState, setting: Option<&str>, zoom: f32) {
+    if crate::widgets::mapping_ui::learning(ui.ctx()).is_some_and(|l| l.concerns(node, setting)) {
+        crate::widgets::mapping_ui::paint_pulse(ui.ctx(), painter, cell, NODE_CORNER_RADIUS, zoom);
+    }
+}
+
+/// The mapping LED in the top right corner of a cell of the front panel or the
+/// Desk: of the whole node, or of the one setting it shows. Painted over the
+/// cell, after its content, so it takes no room.
+pub(super) fn cell_led(ui: &Ui, painter: &Painter, cell: Rect, node: &dyn NodeWidget, setting: Option<&str>, zoom: f32, salt: &str) {
+    use crate::widgets::mapping_led as led;
+    let ctx = ui.ctx();
+    if Detail::of(zoom) == Detail::Minimal || !led::global(ctx).wants(node.shared_state()) {
+        return;
+    }
+    let spot = led::Spot {
+        node: node.shared_state(),
+        title: node.display_title(),
+        scope: setting.map_or(crate::widgets::mapping_ui::Scope::Corner, crate::widgets::mapping_ui::Scope::Setting),
+        salt,
+    };
+    let place = led::Place { center: led::corner(cell, 0.0, false, zoom), zoom, bounds: cell, interactive: led::interactive(ctx) };
+    led::show(ui, painter, &spot, place);
 }
 
 /// The inner level of `node` when it is a Subgraph with something on its panel.
@@ -329,6 +361,10 @@ pub(super) fn draw_cell(
     if disabled {
         let body = Rect::from_min_max(cell.min + Vec2::new(0.0, layout.title_h * z), cell.max);
         painter.rect_filled(body, NODE_CORNER_RADIUS, theme::DISABLED_WASH);
+    }
+    learning_pulse(&*paint.ui, &painter, cell, nodes[i].shared_state(), param, z);
+    if paint.leds {
+        cell_led(&*paint.ui, &painter, cell, nodes[i].as_ref(), param, z, salt);
     }
 }
 

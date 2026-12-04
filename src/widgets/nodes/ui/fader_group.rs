@@ -4,7 +4,7 @@ use crate::engine::nodes::ui::common::MouseOverrideMode;
 use crate::engine::nodes::ui::fader_group::{ports_for, FaderGroupDisplay};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::setup_ui;
+use crate::widgets::{mapping_led, setup_ui};
 use crate::widgets::fader::{self, highlight_alpha, FaderStyle, Orientation};
 use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
@@ -233,6 +233,7 @@ impl NodeWidget for FaderGroupWidget {
             .collect();
         let mut mouse_changed = false;
         let mut override_changed = false;
+        let cell_leds = mapping_led::cells_wanted(ui.ctx(), &self.shared, zoom);
 
         for r in 0..rows {
             for c in 0..cols {
@@ -310,6 +311,9 @@ impl NodeWidget for FaderGroupWidget {
                             mouse_changed = true;
                         }
                     }
+                }
+                if cell_leds {
+                    mapping_led::cell(ui, &self.shared, self.display_title(), &format!("fader {}", idx + 1), cell_rect, zoom);
                 }
             }
         }
