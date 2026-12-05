@@ -15,11 +15,12 @@ use crate::engine::effects::chase::Chase;
 use crate::engine::effects::comet::Comet;
 use crate::engine::effects::fill::Fill;
 use crate::engine::effects::flash::Flash;
-use crate::engine::effects::node::{EffectDisplay, EffectKind};
+use crate::engine::effects::node::{EffectDisplay, EffectKind, EffectStatus};
 use crate::engine::effects::ripple::Ripple;
 use crate::engine::effects::spark::SparkBurst;
 use crate::engine::effects::wave::Wave;
 use crate::engine::types::*;
+use crate::net::layer::hub::LayerHub;
 use crate::theme;
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
@@ -147,6 +148,20 @@ pub const CHASE_LOOP: EffectSpec = EffectSpec {
     inputs: || Chase::default().inputs(),
 };
 
+pub const REMOTE_LAYER: EffectSpec = EffectSpec {
+    type_name: "Remote Layer",
+    kind: "Remote",
+    description: "The image another LightBeat on the network sends from one of its Effect Stacks, as a layer of a stack here. Both computers need the same setup and groups.",
+    inputs: Vec::new,
+};
+
+/// Where a Remote Layer takes its picture from, by name.
+#[derive(Clone, Default, PartialEq)]
+struct RemoteSource {
+    guest: String,
+    layer: String,
+}
+
 pub struct EffectWidget {
     id: NodeId,
     shared: SharedState,
@@ -157,11 +172,31 @@ pub struct EffectWidget {
     /// stack's list; empty means the type name stands.
     name: String,
     links: LinkJump,
+    /// What guests send, for a Remote Layer; None for every other effect.
+    layers: Option<Arc<LayerHub>>,
+    source: RemoteSource,
 }
 
 impl EffectWidget {
     pub fn new(id: NodeId, shared: SharedState, spec: EffectSpec, names: SharedStackNames) -> Self {
-        Self { id, shared, spec, names, stack: String::new(), name: String::new(), links: LinkJump::default() }
+        Self {
+            id,
+            shared,
+            spec,
+            names,
+            stack: String::new(),
+            name: String::new(),
+            links: LinkJump::default(),
+            layers: None,
+            source: RemoteSource::default(),
+        }
+    }
+
+    /// Make this a Remote Layer's widget: its inspector picks from what
+    /// the guests in `layers` send.
+    pub fn with_layers(mut self, layers: Arc<LayerHub>) -> Self {
+        self.layers = Some(layers);
+        self
     }
 
     #[cfg(test)]
@@ -180,16 +215,73 @@ impl EffectWidget {
     }
 
     fn push_config(&self) {
-        self.shared.lock().pending_config = Some(serde_json::json!({ "stack": self.stack, "name": self.name }));
+        let mut config = serde_json::json!({ "stack": self.stack, "name": self.name });
+        if self.layers.is_some() {
+            config["guest"] = self.source.guest.clone().into();
+            config["layer"] = self.source.layer.clone().into();
+        }
+        self.shared.lock().pending_config = Some(config);
     }
 
-    fn display(&self) -> Option<(bool, f32)> {
+    fn set_source(&mut self, guest: &str, layer: &str) {
+        self.source = RemoteSource { guest: guest.to_string(), layer: layer.to_string() };
+        self.push_config();
+    }
+
+    fn display(&self) -> Option<(bool, f32, Option<EffectStatus>)> {
         let shared = self.shared.lock();
         shared
             .display
             .as_ref()
             .and_then(|d| d.downcast_ref::<EffectDisplay>())
-            .map(|d| (d.linked, d.level))
+            .map(|d| (d.linked, d.level, d.status.clone()))
+    }
+
+    /// The guest and layer pickers of a Remote Layer.
+    fn show_source(&mut self, ui: &mut Ui, layers: &LayerHub, status: Option<&EffectStatus>) {
+        let guests = layers.guests(std::time::Instant::now());
+        let mut picked: Option<(String, String)> = None;
+        ui.horizontal(|ui| {
+            ui.label("Guest");
+            let current = if self.source.guest.is_empty() { "(none)".to_string() } else { self.source.guest.clone() };
+            egui::ComboBox::from_id_salt(("remote_guest", self.id.0)).selected_text(current).show_ui(ui, |ui| {
+                for g in &guests {
+                    if ui.selectable_label(self.source.guest == g.name, &g.name).clicked() {
+                        // A new guest has other layer names.
+                        picked = Some((g.name.clone(), String::new()));
+                    }
+                }
+                if !self.source.guest.is_empty() && !guests.iter().any(|g| g.name == self.source.guest) {
+                    ui.colored_label(theme::TEXT_DIM, format!("{} (not connected)", self.source.guest));
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.label("Layer");
+            let current = if self.source.layer.is_empty() { "(none)".to_string() } else { self.source.layer.clone() };
+            egui::ComboBox::from_id_salt(("remote_layer", self.id.0)).selected_text(current).show_ui(ui, |ui| {
+                let sent: Vec<&str> =
+                    guests.iter().filter(|g| g.name == self.source.guest).flat_map(|g| g.layers.iter().map(|l| l.name.as_str())).collect();
+                for name in &sent {
+                    if ui.selectable_label(self.source.layer == *name, *name).clicked() {
+                        picked = Some((self.source.guest.clone(), name.to_string()));
+                    }
+                }
+                if !self.source.layer.is_empty() && !sent.contains(&self.source.layer.as_str()) {
+                    ui.colored_label(theme::TEXT_DIM, format!("{} (not connected)", self.source.layer));
+                }
+            });
+        });
+        if let Some(status) = status {
+            ui.colored_label(if status.warning { theme::SEM_WARNING } else { theme::TEXT_DIM }, &status.text);
+        }
+        ui.colored_label(
+            theme::TEXT_DIM,
+            "The guest sets one of its root Effect Stacks to Output: Network and sends layers to this computer from View, Network.",
+        );
+        if let Some((guest, layer)) = picked {
+            self.set_source(&guest, &layer);
+        }
     }
 }
 
@@ -198,6 +290,9 @@ impl NodeWidget for EffectWidget {
         let text = |key: &str| data.and_then(|d| d.get(key)).and_then(|v| v.as_str()).map(str::to_string);
         if let Some(name) = text("name") {
             self.name = name;
+        }
+        if self.layers.is_some() {
+            self.source = RemoteSource { guest: text("guest").unwrap_or_default(), layer: text("layer").unwrap_or_default() };
         }
         if let Some(stack) = text("stack") {
             self.set_stack(&stack);
@@ -215,7 +310,9 @@ impl NodeWidget for EffectWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> { vec![] }
 
     fn min_width(&self) -> f32 { 150.0 }
-    fn min_content_height(&self) -> f32 { 24.0 }
+    // A Remote Layer has a second line for what it is waiting for or
+    // complaining about.
+    fn min_content_height(&self) -> f32 { if self.layers.is_some() { 42.0 } else { 24.0 } }
 
     fn accent_color(&self) -> Option<Color32> {
         (!self.stack.is_empty()).then(|| theme::link_color(&self.stack))
@@ -237,11 +334,15 @@ impl NodeWidget for EffectWidget {
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let detail = Detail::of(zoom);
-        let (linked, level) = self.display().unwrap_or((false, 0.0));
+        let (linked, level, status) = self.display().unwrap_or((false, 0.0, None));
         ui.horizontal(|ui| {
             // A named effect shows its type as text below, which leaves no room for the icon.
             if detail >= Detail::Reduced && (self.name.is_empty() || detail != Detail::Full) {
-                let icon = if self.spec.kind == "Burst" { egui_phosphor::regular::LIGHTNING } else { egui_phosphor::regular::WAVE_SINE };
+                let icon = match self.spec.kind {
+                    "Burst" => egui_phosphor::regular::LIGHTNING,
+                    "Remote" => egui_phosphor::regular::BROADCAST,
+                    _ => egui_phosphor::regular::WAVE_SINE,
+                };
                 ui.colored_label(theme::TEXT_DIM, icon);
             }
             if detail == Detail::Full {
@@ -264,6 +365,12 @@ impl NodeWidget for EffectWidget {
             bar.set_width(r.rect.width() * level.clamp(0.0, 1.0));
             p.rect_filled(bar, zoom, theme::SEM_SUCCESS);
         });
+        if self.layers.is_some() && detail == Detail::Full {
+            match &status {
+                Some(s) => ui.colored_label(if s.warning { theme::SEM_WARNING } else { theme::TEXT_DIM }, &s.text),
+                None => ui.colored_label(theme::TEXT_DIM, "waiting"),
+            };
+        }
     }
 
     fn show_inspector(&mut self, ui: &mut Ui) {
@@ -301,6 +408,10 @@ impl NodeWidget for EffectWidget {
                 self.set_stack(&name);
             }
         });
+        if let Some(layers) = self.layers.clone() {
+            let status = self.display().and_then(|d| d.2);
+            self.show_source(ui, &layers, status.as_ref());
+        }
         if !self.stack.is_empty() {
             ui.colored_label(theme::TEXT_DIM, "Blend, opacity, order, mute and solo are set in the stack.");
         }

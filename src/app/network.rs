@@ -16,6 +16,7 @@ use crate::app::files::{PendingAction, RemoteProject};
 use crate::migrate;
 use crate::net::bridge::UiRequest;
 use crate::net::config::{DEFAULT_PORT, LinkedSetup};
+use crate::net::layer::sender::{SenderState, Target};
 use crate::net::peers::{self, Peer};
 use crate::net::{Info, JobDone, JobKind, Wanted, ids};
 use crate::project;
@@ -35,6 +36,8 @@ struct PinPrompt {
     peer_id: String,
     kind: JobKind,
     text: String,
+    /// The PIN is for "Send layers here" and not for a download.
+    layers: bool,
 }
 
 /// UI state of the Network window and the cache behind the published info.
@@ -44,6 +47,8 @@ pub(crate) struct NetworkUi {
     port_buf: u16,
     manual: String,
     pin_prompt: Option<PinPrompt>,
+    /// The peer this computer streams its Network stacks to, for this session.
+    send_to: Option<String>,
     /// PINs of other instances, for this session only.
     pins: HashMap<String, String>,
     error: Option<String>,
@@ -67,6 +72,7 @@ impl NetworkUi {
             port_buf: port,
             manual: String::new(),
             pin_prompt: None,
+            send_to: None,
             pins: HashMap::new(),
             error: None,
             addresses: Vec::new(),
@@ -111,6 +117,7 @@ impl LightBeatApp {
         }
 
         self.update_web_desk(ctx);
+        self.update_layer_sender();
         self.show_network_window(ctx);
 
         // The lists and the results are polled, so a frame is needed now and
@@ -134,6 +141,59 @@ impl LightBeatApp {
             self.network_ui.web_built_at = Some(now);
         }
         ctx.request_repaint_after(WEB_DESK_EVERY);
+    }
+
+    /// Point the layer sender at the peer the user chose, with the PIN asked
+    /// for it. A wrong PIN ends the sending and is forgotten.
+    fn update_layer_sender(&mut self) {
+        self.net.sender.set_identity(&self.config.network.name, &self.config.network.instance_id);
+        if let SenderState::Failed { message, bad_pin: true } = self.net.sender.status().state {
+            if let Some(id) = self.network_ui.send_to.take() {
+                self.network_ui.pins.remove(&id);
+            }
+            self.network_ui.error = Some(message);
+        }
+        let target = self.network_ui.send_to.as_ref().and_then(|id| {
+            let peer = self.net.peers.get(id)?;
+            let pin = self.network_ui.pins.get(id)?;
+            Some(Target {
+                instance_id: peer.instance_id.clone(),
+                name: peer.name.clone(),
+                addresses: peer.addresses.clone(),
+                port: peer.port,
+                pin: pin.clone(),
+            })
+        });
+        self.net.sender.set_target(target);
+    }
+
+    /// "Send layers here" was clicked for a peer.
+    fn toggle_layers_to(&mut self, peer_id: &str) {
+        if self.network_ui.send_to.as_deref() == Some(peer_id) {
+            self.network_ui.send_to = None;
+            return;
+        }
+        // The host knows this computer by its name and id, which exist
+        // even when this computer shares nothing itself.
+        if self.config.network.ensure_identity() {
+            self.save_settings();
+        }
+        self.network_ui.error = None;
+        if self.network_ui.pins.contains_key(peer_id) {
+            self.network_ui.send_to = Some(peer_id.to_string());
+        } else {
+            self.network_ui.pin_prompt =
+                Some(PinPrompt { peer_id: peer_id.to_string(), kind: JobKind::Setup, text: String::new(), layers: true });
+        }
+    }
+
+    /// The warning of the window while layers are on their way: this
+    /// computer's own outputs would send the same devices the host does.
+    fn layers_warning(&self) -> Option<&'static str> {
+        let live = !self.dmx_shared.lock().bypass && self.interface_manager.interfaces.iter().any(|i| i.enabled);
+        (self.net.sender.is_sending() && live).then_some(
+            "This computer's DMX outputs are on. Its other stacks (Output: Fixtures) send to the same devices as the host, and the two of you will fight over them. Switch Bypass on in the status bar, or turn the outputs off in Setup.",
+        )
     }
 
     fn answer_network_requests(&mut self) {
@@ -183,7 +243,7 @@ impl LightBeatApp {
         self.network_ui.error = None;
         match self.network_ui.pins.get(peer_id).cloned() {
             Some(pin) => self.net.start_job(kind, peer_id, &pin),
-            None => self.network_ui.pin_prompt = Some(PinPrompt { peer_id: peer_id.to_string(), kind, text: String::new() }),
+            None => self.network_ui.pin_prompt = Some(PinPrompt { peer_id: peer_id.to_string(), kind, text: String::new(), layers: false }),
         }
     }
 
@@ -357,6 +417,27 @@ impl LightBeatApp {
             };
             ui.colored_label(color, text);
         }
+        self.guests_section(ui);
+    }
+
+    /// Who streams layers here, with the names and rates a Remote Layer can pick.
+    fn guests_section(&self, ui: &mut egui::Ui) {
+        let guests = self.net.layers().guests(Instant::now());
+        if guests.is_empty() {
+            ui.colored_label(theme::TEXT_DIM, "No layers coming in");
+            return;
+        }
+        ui.add_space(4.0);
+        ui.colored_label(theme::TEXT_DIM, "Layers coming in (shown by a Remote Layer):");
+        for guest in &guests {
+            if guest.layers.is_empty() {
+                ui.colored_label(theme::TEXT_DIM, format!("{}: connected, no layer yet", guest.name));
+            }
+            for layer in &guest.layers {
+                let color = if layer.live { theme::SEM_SUCCESS } else { theme::TEXT_DIM };
+                ui.colored_label(color, format!("{} / {}: {} px, {:.0} per second", guest.name, layer.name, layer.pixels, layer.per_second));
+            }
+        }
     }
 
     fn peers_section(&mut self, ui: &mut egui::Ui) {
@@ -367,15 +448,23 @@ impl LightBeatApp {
 
         let peers: Vec<Peer> = self.net.peers.peers.clone();
         let mut action: Option<(JobKind, String)> = None;
+        let mut layers_toggle: Option<String> = None;
         if peers.is_empty() {
             setup_ui::empty_state(ui, "No other LightBeat found yet.");
         }
         for peer in &peers {
             ui.add_space(2.0);
-            self.peer_row(ui, peer, &mut action);
+            self.peer_row(ui, peer, &mut action, &mut layers_toggle);
         }
         if let Some((kind, id)) = action {
             self.begin_download(kind, &id);
+        }
+        if let Some(id) = layers_toggle {
+            self.toggle_layers_to(&id);
+        }
+        if let Some(warning) = self.layers_warning() {
+            ui.add_space(4.0);
+            ui.colored_label(theme::SEM_WARNING, warning);
         }
         self.pin_prompt_row(ui);
 
@@ -399,7 +488,7 @@ impl LightBeatApp {
         self.linked_row(ui);
     }
 
-    fn peer_row(&self, ui: &mut egui::Ui, peer: &Peer, action: &mut Option<(JobKind, String)>) {
+    fn peer_row(&self, ui: &mut egui::Ui, peer: &Peer, action: &mut Option<(JobKind, String)>, layers_toggle: &mut Option<String>) {
         let project_schema = migrate::project::SCHEMA.current();
         let setup_schema = migrate::setup::SCHEMA.current();
         let fits = peer.info.as_ref().is_none_or(|i| peers::versions_fit(i, project_schema, setup_schema));
@@ -427,7 +516,29 @@ impl LightBeatApp {
             if ui.button("Open project").on_hover_text("Open their project here as an untitled project").clicked() {
                 *action = Some((JobKind::Project, peer.instance_id.clone()));
             }
+            let mut sending = self.network_ui.send_to.as_deref() == Some(peer.instance_id.as_str());
+            if ui
+                .checkbox(&mut sending, "Send layers here")
+                .on_hover_text("Stream the image of every root Effect Stack whose Output is Network to this computer, where a Remote Layer shows it")
+                .clicked()
+            {
+                *layers_toggle = Some(peer.instance_id.clone());
+            }
         });
+        if self.network_ui.send_to.as_deref() == Some(peer.instance_id.as_str()) {
+            let (color, text) = match self.net.sender.status().state {
+                SenderState::Idle | SenderState::Connecting => (theme::TEXT_DIM, "Connecting...".to_string()),
+                SenderState::Sending { layers: 0 } => {
+                    (theme::TEXT_DIM, "Connected. No stack has Output: Network yet.".to_string())
+                }
+                SenderState::Sending { layers } => {
+                    let word = if layers == 1 { "layer" } else { "layers" };
+                    (theme::SEM_SUCCESS, format!("Sending {layers} {word} to {}", peer.name))
+                }
+                SenderState::Failed { message, .. } => (theme::SEM_DANGER, format!("{message} Trying again."))
+            };
+            ui.colored_label(color, text);
+        }
     }
 
     fn pin_prompt_row(&mut self, ui: &mut egui::Ui) {
@@ -451,7 +562,11 @@ impl LightBeatApp {
         });
         if go {
             self.network_ui.pins.insert(prompt.peer_id.clone(), prompt.text.clone());
-            self.net.start_job(prompt.kind, &prompt.peer_id, &prompt.text);
+            if prompt.layers {
+                self.network_ui.send_to = Some(prompt.peer_id.clone());
+            } else {
+                self.net.start_job(prompt.kind, &prompt.peer_id, &prompt.text);
+            }
         } else if keep {
             self.network_ui.pin_prompt = Some(prompt);
         }

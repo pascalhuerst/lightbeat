@@ -92,6 +92,21 @@ pub fn fetch_private(address: IpAddr, port: u16, path: &str, pin: &str) -> Resul
         .and_then(read_limited)
 }
 
+/// `POST /api/login`: the PIN in, a session token out (the one a WebSocket
+/// route wants in its address).
+pub fn login(address: IpAddr, port: u16, pin: &str) -> Result<String, FetchError> {
+    let body = serde_json::json!({ "pin": pin }).to_string();
+    let response = ureq::post(&url(address, port, "/api/login"))
+        .timeout(BODY_TIMEOUT)
+        .send_string(&body)
+        .map_err(describe)?;
+    let text = read_limited(response)?;
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("token").and_then(|t| t.as_str().map(str::to_string)))
+        .ok_or_else(|| FetchError::Refused("The other LightBeat gave no token. Is it an older version?".to_string()))
+}
+
 /// "host", "host:port" or "1.2.3.4:7700" typed by the user, resolved to
 /// addresses (this may block on DNS).
 pub fn resolve(text: &str) -> Result<(Vec<IpAddr>, u16), String> {

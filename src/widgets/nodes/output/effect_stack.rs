@@ -12,6 +12,7 @@ use egui::{self, Color32, Rect, Sense, Ui, Vec2};
 
 use crate::color::BlendMode;
 use crate::engine::effects::Geometry;
+use crate::engine::effects::hub::StackOutput;
 use crate::engine::effects::stack::{LayerConfig, PreviewStrip, StackConfig, StackDisplay, StackMode};
 use crate::engine::types::*;
 use crate::theme;
@@ -344,7 +345,8 @@ impl NodeWidget for EffectStackWidget {
     }
     fn effect_kind(&self) -> &'static str { "Stack" }
     fn root_groups(&self) -> Vec<u32> {
-        if self.is_root() { self.config.group_ids.clone() } else { Vec::new() }
+        // A network root only borrows the groups' geometry; it writes to no fixture here.
+        if self.is_root() && self.config.output == StackOutput::Fixtures { self.config.group_ids.clone() } else { Vec::new() }
     }
     fn set_stack_conflicts(&mut self, others: Vec<String>) {
         self.conflicts = others;
@@ -408,7 +410,8 @@ impl NodeWidget for EffectStackWidget {
                     if self.config.group_ids.is_empty() {
                         ui.colored_label(theme::SEM_WARNING, "no group");
                     } else {
-                        ui.colored_label(theme::TEXT_DIM, format!("{}  ·  {} px", self.config.group_names.join(", "), pixels));
+                        let sends = if self.config.output == StackOutput::Network { format!("{} to network  ·  ", egui_phosphor::regular::BROADCAST) } else { String::new() };
+                        ui.colored_label(theme::TEXT_DIM, format!("{sends}{}  ·  {} px", self.config.group_names.join(", "), pixels));
                     }
                 } else if self.names.lock().names.contains(&self.config.parent) {
                     ui.colored_label(theme::TEXT_DIM, format!("{} {}", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
@@ -690,6 +693,18 @@ impl NodeWidget for EffectStackWidget {
         self.show_tree(ui);
 
         if self.is_root() {
+            if setup_ui::choice_combo(ui, ("stack_output", self.id.0), "Output", &mut self.config.output, &[
+                (StackOutput::Fixtures, "Fixtures (this computer)", "Write the image to the fixtures of this computer's setup"),
+                (StackOutput::Network, "Network", "Send the image to another LightBeat, where a Remote Layer shows it. Nothing is written to the fixtures here. Pick the host in View, Network."),
+            ]) {
+                changed = true;
+            }
+            if self.config.output == StackOutput::Network {
+                ui.colored_label(
+                    theme::TEXT_DIM,
+                    "The groups below only give this stack the shape of the picture; both computers need the same setup and groups.",
+                );
+            }
             ui.horizontal(|ui| {
                 ui.label("Blend");
                 if blend_combo(ui, "stack_blend", &mut self.config.blend) {

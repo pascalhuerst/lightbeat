@@ -15,6 +15,7 @@ pub mod client;
 pub mod config;
 pub mod discovery;
 pub mod ids;
+pub mod layer;
 pub mod lockout;
 pub mod peers;
 pub mod router;
@@ -114,6 +115,8 @@ pub struct Wanted<'a> {
 
 pub struct NetService {
     shared: Arc<Shared>,
+    /// Sends this computer's Network stacks to one host.
+    pub sender: layer::sender::LayerSender,
     server: Option<HttpServer>,
     /// What the last start was attempted for, so that a failure is not retried
     /// every frame.
@@ -134,13 +137,14 @@ pub struct NetService {
 }
 
 impl NetService {
-    pub fn new(ctx: egui::Context) -> Self {
+    pub fn new(ctx: egui::Context, effects: crate::engine::effects::EffectHub) -> Self {
         let bridge = UiBridge::new();
         bridge.set_context(ctx);
         let (fetched_tx, fetched_rx) = unbounded();
         let (jobs_tx, jobs_rx) = unbounded();
         Self {
             shared: Shared::new(bridge),
+            sender: layer::sender::LayerSender::start(effects),
             server: None,
             attempted: None,
             server_error: None,
@@ -164,6 +168,11 @@ impl NetService {
     /// What the web Desk's sessions share with the UI thread.
     pub fn web(&self) -> &Arc<web::hub::WebDesk> {
         &self.shared.web
+    }
+
+    /// What guests streamed in, for the Remote Layer nodes and the window.
+    pub fn layers(&self) -> &Arc<layer::hub::LayerHub> {
+        &self.shared.layers
     }
 
     /// The UI should describe the Desk now: the server runs and a browser is

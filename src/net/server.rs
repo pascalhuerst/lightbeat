@@ -25,6 +25,8 @@ use super::ids;
 use super::lockout::Lockout;
 use super::router::{self, Route};
 use super::web::hub::WebDesk;
+use super::layer::hub::LayerHub;
+use super::layer::session as layer_session;
 use super::web::session;
 
 pub const PIN_HEADER: &str = "X-LightBeat-Pin";
@@ -41,6 +43,8 @@ pub struct Shared {
     pub bridge: Arc<UiBridge>,
     /// What the web Desk's sessions share with the UI thread.
     pub web: Arc<WebDesk>,
+    /// The layers guests stream in.
+    pub layers: Arc<LayerHub>,
     state: Mutex<PublicState>,
     lockout: Mutex<Lockout>,
 }
@@ -55,6 +59,7 @@ impl Shared {
         Arc::new(Self {
             bridge,
             web: Arc::new(WebDesk::default()),
+            layers: Arc::new(LayerHub::default()),
             state: Mutex::new(PublicState { pin: String::new(), info: Info::default() }),
             lockout: Mutex::new(Lockout::default()),
         })
@@ -162,6 +167,7 @@ fn dispatch(shared: &Shared, request: Request) {
         }
         Route::Login => login(shared, request),
         Route::Ws => websocket(shared, request),
+        Route::Layer => layer_socket(shared, request),
         Route::MethodNotAllowed => respond(request, 405, "method not allowed"),
         Route::NotFound => respond(request, 404, "not found"),
     }
@@ -219,23 +225,51 @@ fn login(shared: &Shared, mut request: Request) {
     }
 }
 
-/// `GET /ws?token=T`: the web Desk's session. The handshake is always
-/// completed so that the page learns why it is refused (a `bye` message says
-/// "token", "locked" or "busy"); a browser sees only "failed" in a refused
-/// upgrade. The session then runs on a thread of its own, so that it does not
-/// use up one of the request slots.
-fn websocket(shared: &Shared, request: Request) {
+/// The upgrade both WebSocket routes share. The handshake is always
+/// completed so that the client learns why it is refused (a `bye` message
+/// says "token", "locked" or "busy"); a browser sees only "failed" in a
+/// refused upgrade.
+struct Upgraded {
+    stream: Box<dyn tiny_http::ReadWrite + Send>,
+    token: String,
+    blocked: bool,
+}
+
+fn upgrade(shared: &Shared, request: Request) -> Option<Upgraded> {
     let key = request.headers().iter().find(|h| h.field.equiv("Sec-WebSocket-Key")).map(|h| h.value.as_str().trim().to_string());
     let Some(key) = key else {
         respond(request, 400, "a WebSocket upgrade is needed");
-        return;
+        return None;
     };
     let token = router::query_param(request.url(), "token").unwrap_or("").to_string();
     let ip = request.remote_addr().map(SocketAddr::ip);
     let blocked = ip.is_some_and(|ip| !shared.lockout.lock().allowed(ip, Instant::now()));
     let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
     let response = Response::new_empty(StatusCode(101)).with_header(header("Sec-WebSocket-Accept", &accept));
-    let stream = request.upgrade("websocket", response);
+    Some(Upgraded { stream: request.upgrade("websocket", response), token, blocked })
+}
+
+/// `GET /layer?token=T`: a guest streaming the layers of its stacks. Its
+/// thread reads frames into the layer hub until the guest goes.
+fn layer_socket(shared: &Shared, request: Request) {
+    let Some(Upgraded { stream, token, blocked }) = upgrade(shared, request) else { return };
+    let ws = tungstenite::WebSocket::from_raw_socket(stream, Role::Server, Some(layer_session::socket_config()));
+    if blocked {
+        return layer_session::refuse(ws, "locked");
+    }
+    if !shared.web.token_ok(&token, Instant::now()) {
+        return layer_session::refuse(ws, "token");
+    }
+    let (layers, web) = (shared.layers.clone(), shared.web.clone());
+    let _ = std::thread::Builder::new()
+        .name("net-layer-session".into())
+        .spawn(move || layer_session::run(ws, &layers, || web.token_ok(&token, Instant::now())));
+}
+
+/// `GET /ws?token=T`: the web Desk's session, on a thread of its own so that
+/// it does not use up one of the request slots.
+fn websocket(shared: &Shared, request: Request) {
+    let Some(Upgraded { stream, token, blocked }) = upgrade(shared, request) else { return };
     let ws = tungstenite::WebSocket::from_raw_socket(stream, Role::Server, Some(session::socket_config()));
     if blocked {
         return session::refuse(ws, "locked");

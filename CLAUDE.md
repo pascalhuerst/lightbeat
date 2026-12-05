@@ -207,7 +207,8 @@ src/
 ├── paths.rs                      # data_file: where settings/setup/project live.
 ├── net/                          # Network foundation, off by default: HTTP server,
 │                                 # mDNS, UI bridge, peers, client, and net/web/
-│                                 # (the Desk in a browser; page in web/desk.html)
+│                                 # (the Desk in a browser; page in web/desk.html) and
+│                                 # net/layer/ (remote layers between instances)
 │                                 # (section 3h).
 ├── update.rs, version.rs         # Self-update and version stamping.
 └── config.rs                     # AppConfig (settings.json).
@@ -337,6 +338,14 @@ import; the project only when saved.
 - Names: a **Burst** is spawned by a trigger and lives for a while (ripple,
   comet); a **Loop** is a function of a phase (wave, chase). Fill and Bar take
   no phase and carry no suffix. Not "voices".
+- **Output of a root stack** (`StackConfig::output`, `hub::StackOutput`):
+  "Fixtures" (default) is today's behaviour; "Network" keeps the stack's
+  groups (it needs their geometry) and its picture, but `EffectHub::flatten`
+  skips it, and its final image is what `net::layer::sender` streams to
+  another LightBeat, where a **Remote Layer** (an `EffectKind` fed by the
+  `LayerHub`, see section 3h) shows it as one more layer with blend, opacity,
+  mute and solo. A network root counts for no conflict (`root_groups` is
+  empty). The key is plain config with a serde default, so no migrate step.
 - To add an effect: implement `EffectKind` (ports, params, `update` for state,
   `render`) in `engine/effects/`, give it an `EffectSpec` in
   `widgets/nodes/output/effect.rs`, add its entry to `node_table()`.
@@ -1401,6 +1410,45 @@ declarations named below.
     `router::route`, an arm in `server::dispatch` (`websocket` shows the
     upgrade and the thread hand-over); a message is a variant of `ClientMsg` /
     `ServerMsg` and an arm in `session::apply` / `answer_sync`.
+- **Remote layers** (`net/layer/`, `engine/effects/remote.rs`): a guest's
+  root Effect Stack with Output "Network" appears on the host as a layer of
+  one of its stacks (a Remote Layer node). The host stays the master of the
+  lights; tempo is Link's business.
+  - *Wire*: `GET /layer?token=T` (`Route::Layer`, `server::layer_socket`; the
+    token from `/api/login`, same lockout, same `upgrade` as `/ws`, a refusal
+    is a text `{"bye": "token"|"locked"|"busy"|"hello"|"frame"}`). The guest
+    sends a text hello `{name, instance_id}` (`session::Hello`), then binary
+    messages, defined once in `layer/frame.rs`: kind (1 pixels, 2 keep-alive),
+    name length and name (a stack's name, 64 bytes at most), pixel count u32
+    LE (at most `MAX_PIXELS` = 32768, refused before anything is allocated),
+    and for kind 1 count x (r, g, b, alpha) as u16 LE, linear light, 0..65535,
+    in the stack geometry's target order. Alpha is the stack's coverage.
+  - *Guest*: `sender::LayerSender` (one thread, owned by `NetService::sender`)
+    streams to ONE host chosen in the Network window ("Send layers here" per
+    peer, PIN from the per-session memory or asked once). It reads
+    `network_layers(EffectHub)`: root stacks with `StackOutput::Network`
+    (`StackEntry::output`, from `StackConfig::output`, which `flatten` skips,
+    so the objects stay untouched), in the order they were made, at most 8.
+    `Streamer` sends pixels when a layer changed and a keep-alive every 250
+    ms when not (loop at 16 ms). Reconnects with a 1 s to 15 s backoff; a
+    wrong PIN stops it and the app forgets that PIN. The state
+    (`SenderState`) is what the window words. The window warns while layers
+    go out and the guest has enabled outputs and no Bypass; it changes
+    nothing by itself.
+  - *Host*: `session::run` (a thread per guest) reads frames into
+    `LayerHub` (`NodeContext::layers`, `NetService::layers()`): latest frame
+    per (guest, layer name), at most 8 guests (a returning instance id
+    replaces its old entry) and 8 layers each. `LayerHub::read(guest, layer,
+    now, ..)` gives a `Source` (`NoGuest`, `NoLayer`, `Silent` after 1 s
+    without a frame or keep-alive, `Live(count)`) with the pixels under one
+    lock. Guests are found by their instance NAME, late-bound like portals.
+  - *The node*: `RemoteLayer` is an `EffectKind` (no inputs, one `amount`
+    param). `EffectKind` got three defaults for it: `config()` /
+    `load_config()` (extra saved keys, `guest` and `layer`) and `status()`
+    (a line the node and its inspector show, `EffectDisplay::status`). The
+    widget is the shared `EffectWidget` with `with_layers(hub)`. It draws
+    only when the pixel count equals the stack geometry's, never resamples,
+    and says why when not.
 
 ---
 

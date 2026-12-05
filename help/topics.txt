@@ -775,6 +775,41 @@ Some networks block discovery. Type the address of the other computer (for examp
 - files
 - setup
 - web-desk
+- playing-together
+
+# Topic: playing-together | Playing together
+Two people, two laptops, one rig: the host is connected to the lights, the guest plays on their own computer and sends the picture over the network. The host stays the master of what reaches the lights.
+
+## Why
+- A second player with their own project, controllers and effects, without a second set of cables.
+- Nothing fights over the fixtures: the guest's light goes to the host as a layer, not to the devices.
+- The tempo is shared already by Ableton Link, so both sides beat together.
+
+## The recipe
+- Host: switch on "Share on the network" in View, Network. Note the name and the PIN.
+- Guest: open View, Network, find the host under "On this network" and click Load setup, so both have the same fixtures, groups and outputs. Enter the host's PIN when asked.
+- Guest: select a root Effect Stack and set its Output to Network. Build the look in that stack as usual; it still shows its picture, and it no longer writes to the fixtures on the guest.
+- Guest: in View, Network, switch on "Send layers here" next to the host. The window says "Sending 1 layer to ...".
+- Host: add a Remote Layer (Effect group), pick one of the host's stacks, then the guest and the layer in its inspector. The layer joins that stack's list and has blend, opacity, mute and solo like any other.
+
+## What each side sees
+The guest sees its own stack picture as always. The host sees the same picture in the Remote Layer and in the stack it is linked to, blended with the host's own layers. The host's Network window lists the layers coming in with their pixel counts and rates. The guest can send several stacks at once, each as a layer of its own.
+
+## The guest's own outputs
+Because the guest loaded the host's setup, its DMX outputs are the same ones: its other stacks (Output: Fixtures) would send to the very devices the host sends to, and the two would fight. The Network window warns while layers are being sent and the guest's outputs are on. Switch on Bypass in the status bar of the guest, or turn its outputs off in Setup. LightBeat does not do it for you.
+
+## What commonly goes wrong
+- "sends 948 pixels, this stack has 632": the two setups or the groups of the stacks differ. Load the host's setup again on the guest, and use the same groups.
+- The node says "waiting": nothing has come for a second. Is "Send layers here" on, is the guest's stack a root with Output: Network, and is the guest's window being drawn?
+- Wrong PIN: the guest asks again and forgets the wrong one.
+- At most 8 guests, with 8 layers each, can send to one host.
+
+## See
+- network
+- effect-stacks
+- setup
+- Remote Layer
+- Effect Stack
 
 # Topic: web-desk | The Desk in a browser
 Play the pages of the Desk from a phone, a tablet or another computer, with a browser and nothing installed. It is part of Network sharing, so it is off until you switch sharing on.

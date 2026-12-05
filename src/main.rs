@@ -251,6 +251,7 @@ impl LightBeatApp {
         let group_ctx = widgets::group_context::new_shared_group_context();
         let perf = perf::new_shared_perf_stats();
         let effect_hub = engine::effects::EffectHub::new();
+        let app_effect_hub = effect_hub.clone();
         let stack_names = widgets::nodes::output::effect::new_shared_stack_names();
         let input_controllers = InputControllerManager::new();
         let dmx_inputs = dmx_input::DmxInputHub::start();
@@ -344,7 +345,7 @@ impl LightBeatApp {
             map_mode: false,
             mapping_note: None,
             mappings_window: widgets::mappings_window::MappingsWindow::new(open_mappings),
-            net: net::NetService::new(cc.egui_ctx.clone()),
+            net: net::NetService::new(cc.egui_ctx.clone(), app_effect_hub),
             network_ui: app::network::NetworkUi::new(open_network, net_name, net_port),
             project_origin_title: None,
             portals: std::sync::Arc::new(parking_lot::Mutex::new(

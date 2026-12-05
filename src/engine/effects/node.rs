@@ -42,6 +42,23 @@ pub trait EffectKind: Send + 'static {
     fn update(&mut self, _ctx: &UpdateCtx) {}
     /// Draw into `buf`, which is cleared and shaped like the geometry.
     fn render(&self, ctx: &RenderCtx, buf: &mut LayerBuffer);
+    /// Settings that are not params and are saved next to `stack` and `name`
+    /// (a Remote Layer's source). None for effects that have none.
+    fn config(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        None
+    }
+    fn load_config(&mut self, _data: &serde_json::Value) {}
+    /// A line the node shows about what it is doing, if it has one.
+    fn status(&self) -> Option<EffectStatus> {
+        None
+    }
+}
+
+/// A line under the node's stack name; a warning is drawn as one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectStatus {
+    pub text: String,
+    pub warning: bool,
 }
 
 /// What the widget shows.
@@ -49,6 +66,7 @@ pub struct EffectDisplay {
     /// True once the stack named by `stack` exists and the layer is drawing.
     pub linked: bool,
     pub level: f32,
+    pub status: Option<EffectStatus>,
 }
 
 pub struct EffectNode<E: EffectKind> {
@@ -213,10 +231,15 @@ impl<E: EffectKind> ProcessNode for EffectNode<E> {
     fn set_param(&mut self, index: usize, value: ParamValue) { self.kind.set_param(index, value) }
 
     fn save_data(&self) -> Option<serde_json::Value> {
-        Some(serde_json::json!({ "stack": self.stack, "name": self.name }))
+        let mut data = serde_json::json!({ "stack": self.stack, "name": self.name });
+        if let (Some(extra), Some(map)) = (self.kind.config(), data.as_object_mut()) {
+            map.extend(extra);
+        }
+        Some(data)
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
+        self.kind.load_config(data);
         if let Some(name) = data.get("name").and_then(|v| v.as_str()) {
             self.name = name.to_string();
         }
@@ -233,6 +256,7 @@ impl<E: EffectKind> ProcessNode for EffectNode<E> {
         shared.display = Some(Box::new(EffectDisplay {
             linked: self.linked,
             level: self.level,
+            status: self.kind.status(),
         }));
     }
 
