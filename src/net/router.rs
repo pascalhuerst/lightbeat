@@ -16,6 +16,9 @@ pub enum Route {
     Login,
     /// `GET`, then upgraded to a WebSocket; needs a token from `Login`.
     Ws,
+    /// `GET`, then upgraded to a WebSocket a guest streams layers into; needs
+    /// a token from `Login`.
+    Layer,
     /// The path exists but not for this method.
     MethodNotAllowed,
     NotFound,
@@ -42,6 +45,7 @@ pub fn route(method: &str, url: &str) -> Route {
         "/api/project" => (Route::Project, "GET"),
         "/api/login" => (Route::Login, "POST"),
         "/ws" => (Route::Ws, "GET"),
+        "/layer" => (Route::Layer, "GET"),
         _ => return Route::NotFound,
     };
     if method.eq_ignore_ascii_case(verb) { wanted } else { Route::MethodNotAllowed }
@@ -65,6 +69,12 @@ mod tests {
         assert_eq!(route("POST", "/api/login"), Route::Login);
         assert_eq!(route("GET", "/ws?token=abc"), Route::Ws);
         assert_eq!(route("POST", "/ws"), Route::MethodNotAllowed);
+    }
+
+    #[test]
+    fn layers_come_in_on_their_own_socket() {
+        assert_eq!(route("GET", "/layer?token=abc"), Route::Layer);
+        assert_eq!(route("POST", "/layer"), Route::MethodNotAllowed);
     }
 
     #[test]

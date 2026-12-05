@@ -24,6 +24,7 @@ pub mod flash;
 pub mod geometry;
 pub mod hub;
 pub mod node;
+pub mod remote;
 pub mod ripple;
 pub mod spark;
 pub mod stack;
@@ -265,6 +266,43 @@ mod tests {
     }
 
     #[test]
+    fn a_network_root_is_not_written_to_the_objects_while_a_fixtures_root_next_to_it_is() {
+        let (hub, store) = (EffectHub::new(), store_with_strips(&[3, 3]));
+        let geometry = |object_id: u32| {
+            Arc::new(Geometry::resolve(
+                &[geometry::TargetSpec::Strip { object_id, logical_start: 0.0, logical_end: 1.0, y: None }],
+                &store.lock(),
+            ))
+        };
+        let entry = |name: &str, object_id: u32, output: hub::StackOutput| {
+            let geometry = geometry(object_id);
+            StackEntry {
+                name: name.into(),
+                parent: String::new(),
+                blend: BlendMode::Override,
+                amount: 1.0,
+                white: 0.0,
+                output,
+                buf: geometry.targets.iter().map(|t| vec![Pixel { color: Rgb::new(1.0, 0.0, 0.0), alpha: 1.0 }; t.count]).collect(),
+                geometry,
+            }
+        };
+        {
+            let mut state = hub.lock();
+            state.stacks.insert(1, entry("here", 1, hub::StackOutput::Fixtures));
+            state.stacks.insert(2, entry("away", 2, hub::StackOutput::Network));
+        }
+        hub.flatten(&store);
+        assert_eq!(pixel(&store, 1, 0), Rgb::new(1.0, 0.0, 0.0));
+        assert_eq!(pixel(&store, 2, 0), Rgb::BLACK, "the network root leaves its objects alone");
+
+        // Switching a root to the network lets go of what it lit.
+        hub.lock().stacks.get_mut(&1).unwrap().output = hub::StackOutput::Network;
+        hub.flatten(&store);
+        assert_eq!(pixel(&store, 1, 0), Rgb::BLACK);
+    }
+
+    #[test]
     fn roots_on_one_group_blend_in_the_order_they_were_made_and_amount_dims_the_later_one() {
         let (hub, store) = (EffectHub::new(), store_with_strips(&[3]));
         let geometry = Arc::new(Geometry::resolve(
@@ -280,6 +318,7 @@ mod tests {
             blend: BlendMode::Override,
             amount: 1.0,
             white: 0.0,
+            output: hub::StackOutput::Fixtures,
             geometry: geometry.clone(),
             buf: solid(c),
         };
@@ -387,6 +426,7 @@ mod tests {
                     blend: BlendMode::Override,
                     amount: 1.0,
                     white: 0.0,
+                    output: hub::StackOutput::Fixtures,
                     buf: geometry.targets.iter().map(|t| vec![Pixel { color: *c, alpha: 1.0 }; t.count]).collect(),
                     geometry: geometry.clone(),
                 },

@@ -171,6 +171,8 @@ pub(crate) struct NodeContext {
     pub stack_names: widgets::nodes::output::effect::SharedStackNames,
     pub portals: engine::nodes::meta::portal::SharedPortalRegistry,
     pub effect_hub: engine::effects::EffectHub,
+    /// What guests stream in, for Remote Layer.
+    pub layers: Arc<crate::net::layer::hub::LayerHub>,
     pub object_store: crate::dmx_io::SharedObjectStore,
     /// Beat subscriptions an engine constructor asked for. The beat clock is
     /// not a handle that can be cloned, so the app registers them afterwards.
@@ -772,6 +774,14 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::CHASE_LOOP, ctx.stack_names.clone())),
         |id, ctx| Box::new(EffectNode::new(id, Chase::default(), ctx.effect_hub.clone())),
     ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::REMOTE_LAYER.type_name, (1, 0),
+        |id, s, ctx| Box::new(
+            widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::REMOTE_LAYER, ctx.stack_names.clone())
+                .with_layers(ctx.layers.clone()),
+        ),
+        |id, ctx| Box::new(EffectNode::new(id, engine::effects::remote::RemoteLayer::new(ctx.layers.clone()), ctx.effect_hub.clone())),
+    ));
     // The panel starts a heading whenever the category changes, so the entries
     // of one group must be next to each other.
     table.sort_by_key(|d| CATEGORIES.iter().position(|c| *c == d.category).unwrap_or(CATEGORIES.len()));
@@ -813,6 +823,7 @@ impl LightBeatApp {
             stack_names: self.stack_names.clone(),
             portals: self.portals.clone(),
             effect_hub: self.effect_hub.clone(),
+            layers: self.net.layers().clone(),
             object_store: self.object_store.clone(),
             wanted_beats: Rc::new(RefCell::new(Vec::new())),
         }
@@ -919,6 +930,7 @@ pub(crate) fn test_context() -> NodeContext {
         stack_names: widgets::nodes::output::effect::new_shared_stack_names(),
         portals: Arc::new(parking_lot::Mutex::new(engine::nodes::meta::portal::PortalRegistry::default())),
         effect_hub: engine::effects::EffectHub::new(),
+        layers: Arc::new(crate::net::layer::hub::LayerHub::default()),
         object_store: crate::dmx_io::new_shared_object_store(),
         wanted_beats: Rc::new(RefCell::new(Vec::new())),
     }
@@ -982,7 +994,7 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "list_height", "mode", "name", "parent", "surface_list_height", "targets"]),
+        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "list_height", "mode", "name", "output", "parent", "surface_list_height", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
         ("Wave Loop", &["stack", "name"]),
@@ -991,6 +1003,7 @@ mod tests {
         ("Comet Burst", &["stack", "name"]),
         ("Flash Burst", &["stack", "name"]),
         ("Chase Loop", &["stack", "name"]),
+        ("Remote Layer", &["stack", "name", "guest", "layer"]),
     ];
 
     #[test]
@@ -1244,7 +1257,7 @@ mod tests {
             // The bus tools themselves.
             "Bus Merge", "Bus Split", "Bus Pick",
         ];
-        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop"]);
+        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop", "Remote Layer"]);
         expected.sort();
         assert_eq!(limited, expected);
     }
