@@ -102,6 +102,17 @@ pub struct SubgraphConfig {
 }
 
 /// Give each port the width `lanes` names for it (1 when it names none).
+/// What a remote hand did (`NodeSharedState::pending_hand`), in order, each
+/// entry exactly as the mouse would: a name no longer on the node is skipped.
+pub(crate) fn apply_hand(node: &mut dyn ProcessNode, entries: &[(String, f32)]) {
+    let names: Vec<String> = node.hand_controls().into_iter().map(|h| h.name).collect();
+    for (name, value) in entries {
+        if let Some(index) = names.iter().position(|n| n == name) {
+            node.set_hand_control(index, *value);
+        }
+    }
+}
+
 pub fn apply_lanes(ports: &mut [PortDef], lanes: &[usize]) {
     for (i, port) in ports.iter_mut().enumerate() {
         port.lanes = lanes.get(i).copied().unwrap_or(1).clamp(1, MAX_LANES);
@@ -334,7 +345,7 @@ impl InnerGraph {
         self.size_lane_slots();
         self.size_mapping_slots();
         for (i, node) in self.nodes.iter_mut().enumerate() {
-            let (disabled, pending, config_update, promoted_update, snapshots_update, recall, mappings_update) = {
+            let (disabled, pending, config_update, promoted_update, snapshots_update, recall, mappings_update, hand) = {
                 let mut shared = self.shared_states[i].lock();
                 (
                     shared.disabled,
@@ -344,6 +355,7 @@ impl InnerGraph {
                     shared.pending_snapshots.take(),
                     shared.pending_recall.take(),
                     shared.pending_mappings.take(),
+                    std::mem::take(&mut shared.pending_hand),
                 )
             };
             self.disabled_mask.push(disabled);
@@ -375,6 +387,9 @@ impl InnerGraph {
             if let Some(list) = mappings_update {
                 self.mappings[i].adopt(&list, node.as_ref());
                 self.mapped = self.mappings.iter().filter(|m| !m.is_empty()).count();
+            }
+            if !hand.is_empty() {
+                apply_hand(node.as_mut(), &hand);
             }
             if let Some(index) = recall {
                 let before = (!copies.is_empty()).then(|| node.params());
@@ -772,6 +787,7 @@ impl InnerGraph {
                 self.promoted[i].refresh(params);
             }
             let hand = node.hand_controls();
+            let hand_values: Vec<f32> = (0..hand.len()).map(|k| node.hand_value(k)).collect();
             if !self.mappings[i].is_empty()
                 && let Some(params) = &params
             {
@@ -794,6 +810,9 @@ impl InnerGraph {
             shared.lanes = copies.len() + 1;
             if shared.hand_controls != hand {
                 shared.hand_controls = hand;
+            }
+            if shared.hand_values != hand_values {
+                shared.hand_values = hand_values;
             }
             if !self.mappings[i].is_empty() || !shared.mapping_live.is_empty() {
                 self.mappings[i].live(&mut shared.mapping_live);
@@ -1438,6 +1457,31 @@ mod lane_tests {
             let expected = if (k + 1) % 2 == 0 { 1.0 } else { 0.0 };
             assert_eq!(copy.node.read_output(0), expected, "lane {}", k + 1);
         }
+    }
+
+    #[test]
+    fn a_press_and_its_release_queued_in_one_tick_both_reach_the_node() {
+        use crate::engine::nodes::ui::button::{ButtonDisplay, ButtonProcessNode};
+        let mut g = InnerGraph::new();
+        let mut button = ButtonProcessNode::new(NodeId(7));
+        button.set_param(0, ParamValue::Choice(1));
+        add(&mut g, Box::new(button));
+        let i = index_of(&g, 7);
+        // Two taps of a toggle in a single tick: it flips twice only if the
+        // release in between arrived, or the second press would not be a click.
+        g.shared_states[i].lock().pending_hand.extend([
+            ("press".to_string(), 1.0),
+            ("press".to_string(), 0.0),
+            ("press".to_string(), 1.0),
+            ("press".to_string(), 0.0),
+            ("gone".to_string(), 1.0),
+        ]);
+        run(&mut g, 20);
+        let shared = g.shared_states[i].lock();
+        assert!(shared.pending_hand.is_empty());
+        let on = shared.display.as_ref().and_then(|d| d.downcast_ref::<ButtonDisplay>()).map(|d| d.state);
+        assert_eq!(on, Some(false));
+        assert_eq!(shared.hand_values, vec![0.0], "published next to the controls");
     }
 
     #[test]

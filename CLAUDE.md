@@ -206,7 +206,9 @@ src/
 │                                 # separate from project. adapt_to_machine.
 ├── paths.rs                      # data_file: where settings/setup/project live.
 ├── net/                          # Network foundation, off by default: HTTP server,
-│                                 # mDNS, UI bridge, peers, client (section 3h).
+│                                 # mDNS, UI bridge, peers, client, and net/web/
+│                                 # (the Desk in a browser; page in web/desk.html)
+│                                 # (section 3h).
 ├── update.rs, version.rs         # Self-update and version stamping.
 └── config.rs                     # AppConfig (settings.json).
 ```
@@ -1331,10 +1333,74 @@ declarations named below.
   through `request_action(PendingAction::OpenRemote)` (the unsaved-changes
   prompt) and becomes an untitled project with no baseline (`project_origin_title`
   names the window). The window is plain layouts: no panels inside it.
-- **Security rules**: nothing but `/api/info` is answered without the PIN; the
+- **Security rules**: nothing but `/api/info` and the web page (`GET /`, no
+  secrets in it) is answered without the PIN or a token made from it; the
   PIN is compared in constant time; no TLS (a trusted LAN is assumed, and the
   window says so); secrets that must not leave go in `for_sharing()`; never
-  block the UI thread on a socket; bodies read from peers are capped.
+  block the UI thread on a socket; bodies read from peers are capped (login
+  body 512 bytes, WebSocket messages 16 KiB). A web visitor can only play:
+  controls are the only thing a message can name, so nothing there can move,
+  resize, add or remove a Desk item, whatever the local lock says.
+- **Web Desk** (`net/web/`, `web/desk.html`, `widgets/nodes/graph/web_desk.rs`):
+  the Desk's pages played from a browser at `http://<host>:<port>/`.
+  - *Page*: one hand-written file, inline CSS and JS, no build step, no
+    external resource, embedded with `include_str!`; `net::web::page()` puts
+    the app's colours in as CSS variables (`/*THEME*/`, from `theme.rs`), so
+    the page has no colour constants (a test enforces it). Pointer Events with
+    capture per control give real multi-touch (egui tracks one pointer, which
+    is why this is not WebAssembly). The page knows only the generic kinds of
+    `protocol::Kind`: `fader`, `button`, `pad`, `slider`, `toggle`, `select`,
+    `swatch`, `snapshots`, `readout`.
+  - *Login*: a browser cannot set a header on a WebSocket, so `POST /api/login
+    {"pin"}` (same PIN rule and lockout as the header) returns a random token
+    (`web/tokens.rs`, in memory, 30 days, 64 at most, cleared when the PIN
+    changes or the server stops), kept in `localStorage` and passed as
+    `/ws?token=`. The handshake is always completed and a refusal is a `bye`
+    message (`token`, `locked`, `busy`), because a browser cannot read why an
+    upgrade failed. Every message re-checks the token.
+  - *Protocol*: `web/protocol.rs` (the JSON is described in its header). The
+    client sends `sync` about 30 times a second and `set` / `press` /
+    `release` (with the layout version `l` its ids come from; other versions
+    are dropped); the server answers a `sync` with the `layout` when the
+    client lacks the current one and a `values` with the readings that
+    changed. The session is client-driven because the stream `tiny_http`
+    hands over cannot be split or given a timeout: a thread waiting to read
+    cannot write. A silent browser leaves its thread waiting until the socket
+    breaks and stops being counted after 3 s (`hub::LIVE_FOR`).
+  - *Threads*: the UI thread describes the Desk (`NodeGraph::web_desk`: the
+    items of `collect_desk`, nodes on any level and instance) into
+    `WebDesk::publish` at most every 200 ms and only while the server runs
+    and a browser is connected or has asked for the page in the last 10 s
+    (`WebDesk::wanted`); the layout version moves only when
+    `Layout::signature` changes. A `Published` holds, per control, the node's
+    `Arc<Mutex<NodeSharedState>>`, so session threads read and write values
+    directly and a fader moves without a frame being drawn.
+  - *Writing* goes through the doors the mouse and the mappings use: a hand
+    control is queued in `NodeSharedState::pending_hand` (name, value; a level
+    replaces one waiting under its name, a press is always kept, in order) and
+    `InnerGraph::take_pending` applies it with `set_hand_control`
+    (`apply_hand`), so a press and its release in one tick both arrive; a
+    setting goes to `pending_params` (by name, converted with `promoted::Spec`),
+    a snapshot to `pending_recall`. Held buttons are released when the layout
+    changes or the session ends. Reading uses `NodeSharedState::hand_values`
+    (written next to `hand_controls` every 16th tick), the displays of the
+    button nodes (lit state, `fires` counter) and the mirrored params.
+  - *Controls are derived*, in ONE place, `web/controls.rs::derive`: from
+    `hand_controls` (Level: fader, Press: button, a group's cells as a grid
+    with its columns), from pinned settings (`DeskKind::Param`: Float/Int a
+    slider with range, unit and default, Bool a toggle, Choice a select), from
+    the snapshot row, and a readout for everything else (the first output, or
+    the first input of a display, if it is a number or a colour; else "Shown
+    on the Desk only"). Arms by `type_name` improve the list: XY Pad (one
+    pad), Color Picker (three sliders and a swatch), Fader (orientation).
+    **A new control node needs nothing** if it names its `hand_controls`; for
+    a better presentation add an arm in `node_controls` (and a test there),
+    and a kind to `protocol::Kind` + a builder in `desk.html` only if no
+    generic kind fits.
+  - *Another WebSocket route or message kind*: a `Route` variant and line in
+    `router::route`, an arm in `server::dispatch` (`websocket` shows the
+    upgrade and the thread hand-over); a message is a variant of `ClientMsg` /
+    `ServerMsg` and an arm in `session::apply` / `answer_sync`.
 
 ---
 

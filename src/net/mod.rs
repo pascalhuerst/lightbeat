@@ -19,6 +19,7 @@ pub mod lockout;
 pub mod peers;
 pub mod router;
 pub mod server;
+pub mod web;
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -160,6 +161,17 @@ impl NetService {
         &self.shared.bridge
     }
 
+    /// What the web Desk's sessions share with the UI thread.
+    pub fn web(&self) -> &Arc<web::hub::WebDesk> {
+        &self.shared.web
+    }
+
+    /// The UI should describe the Desk now: the server runs and a browser is
+    /// connected or about to be.
+    pub fn web_wanted(&self) -> bool {
+        self.server.is_some() && self.shared.web.wanted(Instant::now())
+    }
+
     pub fn listening_port(&self) -> Option<u16> {
         self.server.as_ref().map(HttpServer::port)
     }
@@ -225,6 +237,8 @@ impl NetService {
         self.attempted = Some(key);
         // Dropping the old server stops it and frees the port first.
         self.server = None;
+        // Tokens do not outlive the service: a browser logs in again.
+        self.shared.web.end_all_sessions();
         self.server_error = None;
         if !cfg.enabled {
             return;

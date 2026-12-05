@@ -16,6 +16,7 @@ mod outline;
 mod panel;
 mod desk;
 mod desk_view;
+mod web_desk;
 mod help_node;
 mod instances;
 mod mapping_index;
