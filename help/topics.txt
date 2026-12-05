@@ -733,3 +733,30 @@ Some networks block discovery. Type the address of the other computer (for examp
 ## See
 - files
 - setup
+- web-desk
+
+# Topic: web-desk | The Desk in a browser
+Play the pages of the Desk from a phone, a tablet or another computer, with a browser and nothing installed. It is part of Network sharing, so it is off until you switch sharing on.
+
+## Why
+- A tablet next to the rig as a remote with real multi-touch: two faders at once.
+- A second person plays while you patch.
+
+## Opening it
+Switch on "Share on the network" in View, Network. The window lists "Desk in a browser" addresses, one per network address of this computer, for example http://192.168.1.20:7700/. Open one in the browser, type the PIN, and the pages of the Desk appear as tabs. The browser remembers the login until you regenerate the PIN or switch sharing off and on. The window counts the browsers that are connected.
+
+## What it shows
+The items of the Desk's pages in the places and sizes they have there, scaled to the width of the browser. A fader is a fader, a button a button (lit when it is on, flashing when it fires), the XY Pad a pad, the Color Picker three sliders and a swatch. A setting pinned to the Desk is a slider, a switch or a menu, and a snapshot row is a row of buttons. Displays, meters, scopes and effect stacks show their title and, where there is a single number or a colour, that value; their pictures are on the Desk only.
+
+## Playing
+Touch a fader anywhere and drag: it moves by how far you move, so it never jumps. Double tap a slider to put it back to its default. When someone else moves a control, it moves in your browser too, unless you are holding it. A browser can only play: it cannot move, resize, add or remove anything, whatever the Desk's lock says.
+
+## What commonly goes wrong
+- "Wrong PIN" or a lock-out: five wrong tries from one computer block it for 30 seconds.
+- "Reconnecting": the page tries again every second. Like the other network functions it works only while this LightBeat window is being drawn, so it must not be minimised.
+- The PIN was changed: every browser must type the new one.
+
+## See
+- desk
+- network
+- mappings

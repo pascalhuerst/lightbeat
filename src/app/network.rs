@@ -25,6 +25,9 @@ use crate::widgets::setup_ui;
 
 /// How often the published info (setup hash, project name) is recomputed.
 const INFO_EVERY: Duration = Duration::from_secs(1);
+/// How often the Desk is described again while a browser looks at it. The
+/// sessions read values on their own; this is only for pages, places and names.
+const WEB_DESK_EVERY: Duration = Duration::from_millis(200);
 /// How often the list of this computer's addresses is read.
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
 
@@ -52,6 +55,8 @@ pub(crate) struct NetworkUi {
     setup_hash: String,
     /// The status bar's "Update" was clicked for this instance.
     pub update_requested: Option<String>,
+    /// When the Desk was last described for the web page.
+    web_built_at: Option<Instant>,
 }
 
 impl NetworkUi {
@@ -71,6 +76,7 @@ impl NetworkUi {
             setup_json: String::new(),
             setup_hash: String::new(),
             update_requested: None,
+            web_built_at: None,
         }
     }
 }
@@ -104,6 +110,7 @@ impl LightBeatApp {
             self.begin_download(JobKind::Setup, &id);
         }
 
+        self.update_web_desk(ctx);
         self.show_network_window(ctx);
 
         // The lists and the results are polled, so a frame is needed now and
@@ -111,6 +118,22 @@ impl LightBeatApp {
         if self.network_ui.open || self.net.busy > 0 {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+
+    /// Describe the Desk for the browsers, only while one is connected or on
+    /// its way, and not more often than `WEB_DESK_EVERY`.
+    fn update_web_desk(&mut self, ctx: &egui::Context) {
+        if !self.net.web_wanted() {
+            self.network_ui.web_built_at = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.network_ui.web_built_at.is_none_or(|t| now.duration_since(t) >= WEB_DESK_EVERY) {
+            let published = self.graph.web_desk(&self.config.network.name);
+            self.net.web().publish(published);
+            self.network_ui.web_built_at = Some(now);
+        }
+        ctx.request_repaint_after(WEB_DESK_EVERY);
     }
 
     fn answer_network_requests(&mut self) {
@@ -313,6 +336,26 @@ impl LightBeatApp {
                     ui.ctx().copy_text(address);
                 }
             });
+        }
+        if !self.network_ui.addresses.is_empty() {
+            ui.add_space(4.0);
+            ui.colored_label(theme::TEXT_DIM, "Desk in a browser (same PIN; play only):");
+            for ip in &self.network_ui.addresses {
+                let address = format!("http://{ip}:{port}/");
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(&address).monospace());
+                    if ui.small_button(icon::COPY).on_hover_text("Copy").clicked() {
+                        ui.ctx().copy_text(address);
+                    }
+                });
+            }
+            let browsers = self.net.web().connected(Instant::now());
+            let (color, text) = match browsers {
+                0 => (theme::TEXT_DIM, "No browser connected".to_string()),
+                1 => (theme::SEM_SUCCESS, "1 browser connected".to_string()),
+                n => (theme::SEM_SUCCESS, format!("{n} browsers connected")),
+            };
+            ui.colored_label(color, text);
         }
     }
 

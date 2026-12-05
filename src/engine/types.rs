@@ -323,6 +323,14 @@ pub struct NodeSharedState {
     /// Written by the engine: what the mouse does on this node, by name, for
     /// the targets a mapping can have besides the settings.
     pub hand_controls: Vec<HandControl>,
+    /// Written by the engine with `hand_controls`: where each one stands, 0..1
+    /// (`ProcessNode::hand_value`), for the web Desk.
+    pub hand_values: Vec<f32>,
+    /// What a remote hand (the web Desk) did to the controls, by name and in
+    /// order, for the engine to apply with `set_hand_control` where it takes
+    /// the other pending things. A press and its release are two entries, so
+    /// both arrive even when they fall into one tick.
+    pub pending_hand: Vec<(String, f32)>,
     /// Show only the ports that have a wire (plus the variadic "+" ports).
     /// UI-owned and saved with the project; the engine never reads it.
     pub hide_unused_ports: bool,
@@ -376,6 +384,8 @@ impl NodeSharedState {
             pending_mappings: None,
             mapping_live: Vec::new(),
             hand_controls: Vec::new(),
+            hand_values: Vec::new(),
+            pending_hand: Vec::new(),
             hide_unused_ports: false,
             panel: None,
             desk: None,
