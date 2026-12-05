@@ -28,6 +28,7 @@ impl LightBeatApp {
     pub(crate) fn update_frame(&mut self, ctx: &egui::Context) {
         self.frame_bookkeeping(ctx);
         self.update_mappings(ctx);
+        self.update_network(ctx);
 
         self.show_menu_bar(ctx);
 
@@ -139,6 +140,7 @@ impl LightBeatApp {
             || self.config.show_setup != self.show_setup
             || self.config.show_dmx_monitor != self.show_dmx_monitor
             || self.config.show_mappings != self.mappings_window.open
+            || self.config.show_network != self.network_ui.open
             || self.config.setup_tab != self.setup_active_tab
             || self.config.left_tab != self.left_tab;
         if panels_changed {
@@ -146,6 +148,7 @@ impl LightBeatApp {
             self.config.show_setup = self.show_setup;
             self.config.show_dmx_monitor = self.show_dmx_monitor;
             self.config.show_mappings = self.mappings_window.open;
+            self.config.show_network = self.network_ui.open;
             self.config.setup_tab = self.setup_active_tab;
             self.config.left_tab = self.left_tab;
             self.save_settings();
@@ -440,6 +443,9 @@ impl LightBeatApp {
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut self.mappings_window.open, "Mappings").on_hover_text("Every mapping of the project on one list").changed() {
+                        ui.close_menu();
+                    }
+                    if ui.checkbox(&mut self.network_ui.open, "Network").on_hover_text("Share this instance on the local network and load a setup or project from another one").changed() {
                         ui.close_menu();
                     }
                     if ui.checkbox(&mut self.config.snap_to_grid, "Snap to grid").changed() {
@@ -829,6 +835,14 @@ impl LightBeatApp {
                     }
                     if (drag.drag_stopped() || drag.lost_focus())
                         && let Err(e) = self.config.save() { self.settings_save_error = Some(e); }
+
+                    if let Some((id, name)) = self.linked_setup_update() {
+                        ui.separator();
+                        ui.colored_label(theme::SEM_WARNING, format!("Setup on {name} changed"));
+                        if ui.small_button("Update").on_hover_text("Load that setup again (asks for its PIN once)").clicked() {
+                            self.network_ui.update_requested = Some(id);
+                        }
+                    }
 
                     match self.updater.state() {
                         update::State::Available(release) => {

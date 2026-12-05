@@ -28,6 +28,8 @@ socket2 = { version = "0.5", features = ["all"] }
 if-addrs = "0.10"
 ureq = "2"
 sha2 = "0.10"
+tiny_http = "0.12.0"
+mdns-sd = "0.22.1"
 
 [features]
 # Build libusb from source and link it in, so a release binary does not need

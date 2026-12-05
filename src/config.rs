@@ -90,6 +90,11 @@ pub struct AppConfig {
     #[serde(default)]
     pub show_mappings: bool,
     #[serde(default)]
+    pub show_network: bool,
+    /// Sharing on the local network (off by default, see `net`).
+    #[serde(default)]
+    pub network: crate::net::config::NetworkConfig,
+    #[serde(default)]
     pub setup_tab: crate::app::panels::SetupTab,
     /// Which tab the left panel shows.
     #[serde(default)]
@@ -126,6 +131,8 @@ impl Default for AppConfig {
             show_setup: false,
             show_dmx_monitor: false,
             show_mappings: false,
+            show_network: false,
+            network: Default::default(),
             setup_tab: crate::app::panels::SetupTab::default(),
             left_tab: crate::app::panels::LeftTab::default(),
         }

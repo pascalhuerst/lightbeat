@@ -702,3 +702,34 @@ Opening a project before the setup it needs shows missing fixtures. Keep the bac
 - setup
 - subgraphs
 - getting-started
+
+# Topic: network | Network
+LightBeat can share its setup and its project with other LightBeat instances on the same network, and find the others. It is off until you switch it on in View, Network.
+
+## Why
+- Take over the setup of the main computer on a second one, so that fixtures, outputs and palettes are the same.
+- Open the project of another computer without carrying a file around.
+
+## Sharing
+Switch on "Share on the network". LightBeat then listens on the port shown (7700 by default) and announces itself under the name you give it. The window lists the addresses other computers can use. If the port is taken, the window says so; choose another one.
+
+## The PIN
+A six-digit PIN is made when you first share. Anyone who knows it can read your setup and your project, and nobody can without it. Regenerate makes a new one at once. After five wrong tries from one computer it is refused for 30 seconds. The PIN is the only protection and the traffic is not encrypted, so use it on a trusted local network only, and switch sharing off when you do not need it.
+
+## Loading from another instance
+Under "On this network" each instance found shows its name, version and project. Load setup works like Import Setup: what the setup refers to on the other computer (audio devices, MIDI ports, network addresses) is matched to this one, what does not match is listed, and Edit, Undo brings your setup back. Open project asks about unsaved changes like Open does, and the project arrives untitled and unsaved, named after where it came from. Each asks for the PIN of that instance once per session; it is never written to disk.
+
+## Staying in step
+After Load setup, LightBeat remembers where the setup came from. When that instance's setup changes, the Network window and the status bar say so and offer Update. Your own edits change nothing by themselves; you decide. Forget stops the watching.
+
+## When nothing is found
+Some networks block discovery. Type the address of the other computer (for example 192.168.1.20:7700) under "Connect to address".
+
+## What commonly goes wrong
+- Wrong PIN: the other computer shows its PIN in its own Network window.
+- No answer in time: the other LightBeat answers only while its window is being drawn, so it must not be minimised.
+- A newer file format: update this LightBeat first.
+
+## See
+- files
+- setup

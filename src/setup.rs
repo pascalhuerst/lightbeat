@@ -132,6 +132,14 @@ pub fn export_to(setup: &SetupFile, path: &std::path::Path) -> Result<(), String
     crate::paths::write_atomic(path, json).map_err(|e| e.to_string())
 }
 
+impl SetupFile {
+    /// The setup as it leaves this computer for another instance. A clone for
+    /// now; the one place to strip anything that must stay here.
+    pub fn for_sharing(&self) -> SetupFile {
+        self.clone()
+    }
+}
+
 pub fn import_from(path: &std::path::Path) -> Result<SetupFile, String> {
     // The file is someone else's: it is converted in memory and left alone.
     let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;

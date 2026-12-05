@@ -50,6 +50,7 @@ src/
 │   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
 │   ├── mappings.rs               # Keys published to the engine, the Learn session (3g).
+│   ├── network.rs                # Answers the net threads, the View, Network window (3h).
 │   └── update_ui.rs              # Software update and About windows.
 ├── engine/
 │   ├── mod.rs                    # EngineHandle, ringbuf wiring, thread spawn.
@@ -199,6 +200,8 @@ src/
 │                                 # controllers, audio inputs, DMX inputs) —
 │                                 # separate from project. adapt_to_machine.
 ├── paths.rs                      # data_file: where settings/setup/project live.
+├── net/                          # Network foundation, off by default: HTTP server,
+│                                 # mDNS, UI bridge, peers, client (section 3h).
 ├── update.rs, version.rs         # Self-update and version stamping.
 └── config.rs                     # AppConfig (settings.json).
 ```
@@ -1220,6 +1223,66 @@ declarations named below.
     one root tick starts its mappings over (`NodeMappings::forget`, using
     `sources::tick_number`), so a key tapped while it was disabled does not
     fire when it is enabled again.
+
+---
+
+## 3h. Network (`net/`, `app/network.rs`)
+
+- **What it is**: an optional service, off by default (`AppConfig::network:
+  NetworkConfig`, in settings.json: `enabled`, `name`, `port` 7700, `pin`, the
+  install's `instance_id`, `linked_setup`). While enabled: an HTTP server on
+  `0.0.0.0:port` and an mDNS announcement of `_lightbeat._tcp.local.`
+  (TXT `instance_id`, `version`). While disabled nothing listens or announces.
+  First user feature: View, Network lists other instances and loads their setup
+  or project. Built so a web Desk and remote layers can sit on it.
+- **Modules** (plain threads, no async runtime): `router` (method, path to
+  `Route`, pure), `server` (`HttpServer`: an accept thread plus one thread per
+  request, at most 16; dropping it stops it; `Shared` holds PIN, `Info`,
+  lockout and the bridge), `bridge` (`UiBridge`, `UiRequest`), `lockout` (5
+  wrong PINs from one address block it for 30 s, pure), `discovery` (mdns-sd
+  daemon: announce, browse; the UI polls the channel), `peers` (`PeerList`:
+  merge, expiry, when to refetch info, linked-setup change, all pure),
+  `client` (ureq, blocking, only on worker threads), `config`, `ids` (random
+  ids and PIN from /dev/urandom, host name, SHA-256, local addresses). `NetService`
+  (`net/mod.rs`) is the one owner; `LightBeatApp::net`.
+- **Threading**: the project and setup live on the UI thread. A server thread
+  calls `UiBridge::ask(UiRequest, timeout)`: it queues the request, calls
+  `request_repaint` on the stored `egui::Context` and waits (3 s, then 503). The
+  app answers at the start of the next frame in `answer_network_requests`
+  (`app/network.rs`). `/api/info` is NOT asked of the UI: the UI publishes
+  `Info` (at most once a second, only while sharing) into `Shared`, so it works
+  while the window is busy. Only a frame being drawn answers the others, so a
+  minimised window gives 503.
+- **Routes**: `GET /api/info` (open: app, instance_id, name, version,
+  project_schema, setup_schema, project_name, setup_hash), `GET /api/setup`
+  and `GET /api/project` (header `X-LightBeat-Pin`; 403 wrong or missing, 429
+  while blocked; 404, 405 otherwise). `setup_hash` is the SHA-256 of exactly
+  the text `/api/setup` serves (`SetupFile::for_sharing()` serialized), so a
+  client hashes what it received and compares with the next info. Do not put a
+  map with unstable order in `SetupFile` or the hash would flap.
+- **Add a route**: a `Route` variant and a line in `router::route` (with a
+  test), an arm in `server::dispatch`; a private one runs `authorize` first.
+  **Add a UI request kind**: a `UiRequest` variant, an arm in
+  `answer_network_requests`, then `bridge.ask` from the route. A route that
+  keeps the connection (WebSocket at `/ws`): `dispatch` owns the
+  `tiny_http::Request`, so call `request.upgrade("websocket", response)` there
+  (it returns `Box<dyn ReadWrite + Send>`, the raw stream) and move it to the
+  session thread; check the PIN (or a token made from it) before upgrading.
+- **UI** (`app/network.rs`): `update_network` runs every frame (answer
+  requests, publish info, `NetService::sync`, apply finished downloads, draw
+  the window). Browsing runs while the window is open or a setup is linked
+  (the status bar notice "Setup on X changed" needs the instance seen).
+  Peers' PINs are kept in memory per `instance_id` for the session, never on
+  disk; a wrong PIN drops the remembered one. Load setup parses with the setup
+  `Schema` and goes through `adopt_imported_setup` (the same path as Import
+  Setup: `adapt_to_machine`, the notice window, undo); Open project goes
+  through `request_action(PendingAction::OpenRemote)` (the unsaved-changes
+  prompt) and becomes an untitled project with no baseline (`project_origin_title`
+  names the window). The window is plain layouts: no panels inside it.
+- **Security rules**: nothing but `/api/info` is answered without the PIN; the
+  PIN is compared in constant time; no TLS (a trusted LAN is assumed, and the
+  window says so); secrets that must not leave go in `for_sharing()`; never
+  block the UI thread on a socket; bodies read from peers are capped.
 
 ---
 
