@@ -461,7 +461,7 @@ impl LightBeatApp {
                         ui.close_menu();
                     }
                     let mut map_mode = self.map_mode;
-                    if ui.checkbox(&mut map_mode, "Map mode").on_hover_text("Click a ring on any control or setting, then press a key or move a controller or a DMX channel (Esc leaves)").changed() {
+                    if ui.checkbox(&mut map_mode, "Map mode").on_hover_text("Click a ring on any control or setting, then press a key, move a controller or a DMX channel, or flip an MQTT switch (Esc leaves)").changed() {
                         self.set_map_mode(map_mode);
                         ui.close_menu();
                     }

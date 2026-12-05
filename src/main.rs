@@ -9,6 +9,7 @@ mod engine;
 mod input_controller;
 mod macros;
 mod midi_io;
+mod mqtt;
 mod migrate;
 mod net;
 mod setup;
@@ -180,10 +181,12 @@ struct LightBeatApp {
     audio_inputs: AudioInputManager,
     /// DMX from other lighting desks (Art-Net).
     dmx_inputs: dmx_input::DmxInputHub,
+    /// MQTT brokers: switches and sensors in, values out.
+    mqtt: mqtt::MqttHub,
     /// What the mappings read: the keyboard (published by the UI each frame),
     /// the controllers and the DMX inputs. The engine thread has its own clone.
     sources: engine::mappings::sources::SourceHub,
-    /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
+    /// A "Learn mapping" waiting for a key, a controller, a DMX channel or an MQTT topic.
     mapping_learn: Option<app::mappings::LearnSession>,
     /// Map mode: every control without a mapping shows a ring to click. Not saved.
     map_mode: bool,
@@ -251,7 +254,8 @@ impl LightBeatApp {
         let stack_names = widgets::nodes::output::effect::new_shared_stack_names();
         let input_controllers = InputControllerManager::new();
         let dmx_inputs = dmx_input::DmxInputHub::start();
-        let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone());
+        let mqtt = mqtt::MqttHub::start();
+        let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone(), mqtt.clone());
         widgets::mapping_ui::install_sources(&cc.egui_ctx, sources.clone());
         let engine = EngineHandle::start(dmx_shared.clone(), object_store.clone(), effect_hub.clone(), perf.clone(), sources.clone());
 
@@ -334,6 +338,7 @@ impl LightBeatApp {
             midi_learned: widgets::nodes::io::midi_common::new_shared_learned(),
             audio_inputs: AudioInputManager::new(),
             dmx_inputs,
+            mqtt,
             sources,
             mapping_learn: None,
             map_mode: false,

@@ -63,6 +63,7 @@ impl LightBeatApp {
                 self.input_controllers.set_controllers(&s.input_controllers);
                 self.audio_inputs.set_inputs(&s.audio_inputs);
                 self.dmx_inputs.set_inputs(&s.dmx_inputs);
+                self.mqtt.set_connections(&s.mqtt);
                 // Reset history so undo doesn't go back to an empty setup.
                 self.setup_undoer = egui::util::undoer::Undoer::default();
             }
@@ -542,6 +543,7 @@ impl LightBeatApp {
             input_controllers: self.input_controllers.export(),
             audio_inputs: self.audio_inputs.export(),
             dmx_inputs: self.dmx_inputs.export(),
+            mqtt: self.mqtt.export(),
         }
     }
 
@@ -559,6 +561,7 @@ impl LightBeatApp {
         self.input_controllers.set_controllers(&s.input_controllers);
         self.audio_inputs.set_inputs(&s.audio_inputs);
         self.dmx_inputs.set_inputs(&s.dmx_inputs);
+        self.mqtt.set_connections(&s.mqtt);
 
         self.sync_group_context();
         self.sync_object_store();

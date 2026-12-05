@@ -42,9 +42,14 @@ pub(crate) struct LearnSession {
 
 /// A session for a request, looking at the controllers and the DMX inputs as
 /// they are now.
-fn begin_session(request: LearnRequest, controllers: &crate::input_controller::SharedControllers, dmx: &crate::dmx_input::DmxInputHub) -> LearnSession {
+fn begin_session(
+    request: LearnRequest,
+    controllers: &crate::input_controller::SharedControllers,
+    dmx: &crate::dmx_input::DmxInputHub,
+    mqtt: &crate::mqtt::MqttHub,
+) -> LearnSession {
     LearnSession {
-        learn: Learn::start(controllers, dmx),
+        learn: Learn::start(controllers, dmx, mqtt),
         node: request.node,
         title: request.title,
         target: request.target,
@@ -160,16 +165,16 @@ pub(crate) fn rejection(events: &[egui::Event]) -> Option<String> {
 }
 
 /// What the banner says in Map mode while nothing waits.
-const MAP_MODE_TEXT: &str = "Map mode. Click a ring on a control or a setting, then press a key or move a controller or a DMX channel. Esc leaves.";
+const MAP_MODE_TEXT: &str = "Map mode. Click a ring on a control or a setting, then press a key, move a controller or a DMX channel, or flip an MQTT switch. Esc leaves.";
 
 /// Said next to the banner on a locked Desk, where the rings do nothing.
 const UNLOCK_TEXT: &str = "Unlock the Desk to map.";
 
-/// "Learning Master: value. Press a key, move a controller or a DMX channel. Esc cancels."
+/// "Learning Master: value. Press a key, move a controller or a DMX channel, or flip an MQTT switch. Esc cancels."
 /// In Map mode it starts with "Map mode." and the next control can be clicked after.
 pub(crate) fn banner_text(title: &str, target: &Target, map_mode: bool) -> String {
     let lead = if map_mode { "Map mode. " } else { "" };
-    format!("{lead}Learning {title}: {}. Press a key, move a controller or a DMX channel. Esc cancels.", target.name())
+    format!("{lead}Learning {title}: {}. Press a key, move a controller or a DMX channel, or flip an MQTT switch. Esc cancels.", target.name())
 }
 
 /// What the banner says when a mapping was made. `also` are the other
@@ -245,7 +250,7 @@ impl LightBeatApp {
         // A learn waits for something to move on a device: keep looking even
         // when nothing is happening on screen.
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
-        let Some(found) = session.learn.poll(&presses, &mut self.input_controllers, &self.dmx_inputs) else { return };
+        let Some(found) = session.learn.poll(&presses, &mut self.input_controllers, &self.dmx_inputs, &self.mqtt) else { return };
         let session = self.mapping_learn.take().expect("polled just now");
         let id = apply_learned(&session, &found.source);
         if found.setup_changed {
@@ -283,11 +288,11 @@ impl LightBeatApp {
         learned_text(&session.title, &session.target, &label, &also, shortcut)
     }
 
-    /// Wait for a key, a controller or a DMX channel, and map it to the
+    /// Wait for a key, a controller, a DMX channel or an MQTT topic, and map it to the
     /// request's target. Replaces a learn that was already waiting.
     pub(crate) fn start_learn(&mut self, request: LearnRequest) {
         self.mapping_note = None;
-        self.mapping_learn = Some(begin_session(request, &self.input_controllers.shared, &self.dmx_inputs));
+        self.mapping_learn = Some(begin_session(request, &self.input_controllers.shared, &self.dmx_inputs, &self.mqtt));
     }
 
     pub(crate) fn cancel_learn(&mut self) {
@@ -460,7 +465,7 @@ mod tests {
         let taken = mapping_ui::take_learn_request(&ctx).expect("left by the menu");
         request.replace = replace;
         assert!(std::sync::Arc::ptr_eq(&taken.node, &request.node) && taken.target == request.target);
-        begin_session(request, &Default::default(), &crate::dmx_input::DmxInputHub::idle())
+        begin_session(request, &Default::default(), &crate::dmx_input::DmxInputHub::idle(), &crate::mqtt::MqttHub::idle())
     }
 
     #[test]
@@ -505,11 +510,11 @@ mod tests {
         let target = Target::Hand { name: "value".into() };
         assert_eq!(
             banner_text("Fader 1", &target, false),
-            "Learning Fader 1: value. Press a key, move a controller or a DMX channel. Esc cancels."
+            "Learning Fader 1: value. Press a key, move a controller or a DMX channel, or flip an MQTT switch. Esc cancels."
         );
         assert_eq!(
             banner_text("Fader 1", &target, true),
-            "Map mode. Learning Fader 1: value. Press a key, move a controller or a DMX channel. Esc cancels."
+            "Map mode. Learning Fader 1: value. Press a key, move a controller or a DMX channel, or flip an MQTT switch. Esc cancels."
         );
         assert_eq!(learned_text("Fader 1", &target, "Key Q", &[], None), "Mapped Key Q to Fader 1: value.");
         assert_eq!(

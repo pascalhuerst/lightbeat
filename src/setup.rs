@@ -7,6 +7,7 @@ use crate::dmx_input::DmxInputConfig;
 use crate::input_controller::InputController;
 use crate::migrate::setup::SCHEMA;
 use crate::migrate::Migration;
+use crate::mqtt::MqttConnection;
 use crate::objects::color_palette::{ColorPalette, ColorPaletteGroup};
 use crate::objects::fixture::Fixture;
 use crate::objects::gradient_preset::GradientPreset;
@@ -64,6 +65,9 @@ pub struct SetupFile {
     /// DMX coming in from other lighting desks.
     #[serde(default)]
     pub dmx_inputs: Vec<DmxInputConfig>,
+    /// MQTT brokers with the topics read from them. Passwords are kept as typed.
+    #[serde(default)]
+    pub mqtt: Vec<MqttConnection>,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -337,6 +341,25 @@ mod tests {
         let notes = adapt_to_machine(&mut setup, &mac());
         assert_eq!(setup.dmx_inputs[0].interface(), "");
         assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn mqtt_connections_travel_with_an_exported_setup_and_an_old_file_has_none() {
+        let mut c = crate::mqtt::MqttConnection::new(2, "Home");
+        c.host = "192.168.1.20".into();
+        c.password = "secret".into();
+        c.topics.push(crate::mqtt::MqttTopic::new(1));
+        let setup = SetupFile { mqtt: vec![c], ..Default::default() };
+        let dir = std::env::temp_dir().join(format!("lightbeat-setup-mqtt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("setup-export.json");
+        export_to(&setup, &path).unwrap();
+        assert!(import_from(&path) == Ok(setup), "the list, the password included, comes back");
+        let mut json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json.as_object_mut().unwrap().remove("mqtt");
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert!(import_from(&path).unwrap().mqtt.is_empty(), "a file from before MQTT needs no upgrade step");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

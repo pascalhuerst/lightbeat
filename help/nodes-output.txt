@@ -24,3 +24,25 @@ The device and the list of messages belong to this node and are saved with the p
 - triggers-and-gates
 - MIDI Input
 - Input Controller
+
+# Node: MQTT Output
+Publishes values to MQTT topics: the lamp of a switch, a status light, a Home Assistant helper.
+
+## Why
+What you see on a wall switch or in a dashboard can follow the patch: which scene is on, whether the show is running, where a master stands. MQTT Output sends those values to the broker, and anything that listens to the topic reacts: an ESPHome relay, a Home Assistant entity, a display.
+
+## How
+- Pick the connection in the inspector and press "Add input" for each thing to send, up to 32. Every entry adds an input port. Give it the topic to publish to, without wildcards, for example lamp/kitchen/set.
+- Choose the format. Number 0 to 1 sends the number as it is. Number from min to max spreads the input over a range, for a dimmer that takes 0 to 255. ON / OFF sends the words, on at one half and above.
+- Retain asks the broker to keep the last message and hand it to a device that connects later, so a lamp that was off the network comes up in the right state.
+- Only inputs with a wire are sent, and only when the text to send changes, so a steady input is quiet. No entry sends more than 20 messages a second; the value it comes to rest on is always sent.
+- When the connection comes back after a break, everything is sent again.
+- connected is high while the broker connection is up. Nothing is sent while it is low.
+
+## Outputs
+- connected: High while the connection to the broker is up. Low while none is chosen, it is disabled or the broker cannot be reached.
+
+## See
+- mqtt
+- MQTT Input
+- triggers-and-gates

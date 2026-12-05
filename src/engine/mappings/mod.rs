@@ -1,4 +1,4 @@
-//! Mappings: a key, a controller input or a DMX channel driving a setting or a
+//! Mappings: a key, a controller input, a DMX channel or an MQTT topic driving a setting or a
 //! control of a node, learned from the user pressing or moving it.
 //!
 //! - `model`: the data the project saves (`Mapping`, `Source`, `Target`).

@@ -1,7 +1,7 @@
 //! What a mapping is, as the UI edits and the project saves it.
 //!
 //! A mapping belongs to one node: a source (a key, a controller input, a DMX
-//! channel) drives a target (a setting of the node, or what the mouse does on
+//! channel, an MQTT topic) drives a target (a setting of the node, or what the mouse does on
 //! a control node). Names, not indices, point at targets, like promoted params
 //! and snapshots do, so a node reordering its settings loses nothing.
 
@@ -22,6 +22,8 @@ pub enum Source {
     Controller { controller_id: u32, input_id: u32 },
     /// One channel of a DMX input (Art-Net from a desk). `channel` is 1 to 512.
     Dmx { input_id: u32, universe: u16, channel: u16 },
+    /// A topic of an MQTT connection (a switch or a sensor on a broker).
+    Mqtt { connection_id: u32, topic_id: u32 },
 }
 
 /// What a mapping drives.
