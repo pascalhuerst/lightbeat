@@ -137,10 +137,15 @@ pub fn export_to(setup: &SetupFile, path: &std::path::Path) -> Result<(), String
 }
 
 impl SetupFile {
-    /// The setup as it leaves this computer for another instance. A clone for
-    /// now; the one place to strip anything that must stay here.
+    /// The setup as it leaves this computer for another instance over the
+    /// network: anyone with the PIN can fetch it, so logins stay here. (An
+    /// exported file keeps them; that is the user's own copy.)
     pub fn for_sharing(&self) -> SetupFile {
-        self.clone()
+        let mut shared = self.clone();
+        for connection in &mut shared.mqtt {
+            connection.password.clear();
+        }
+        shared
     }
 }
 

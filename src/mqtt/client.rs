@@ -86,6 +86,15 @@ fn open(key: &ConnectKey) -> Result<TcpStream, String> {
     Ok(stream)
 }
 
+/// The client id sent to the broker. A broker drops the older of two sessions
+/// with one id, and a setup loaded from a colleague carries their id, so two
+/// LightBeats on one broker would throw each other out in turns. The host name
+/// and process id make it this run's own.
+fn wire_client_id(configured: &str) -> String {
+    let own = crate::net::ids::sha256_hex(&format!("{}/{}", crate::net::ids::host_name(), std::process::id()));
+    format!("{configured}-{}", &own[..6])
+}
+
 /// One connection from CONNECT to the first failure. `Ok` when the worker was
 /// told to stop; `Err` with what went wrong otherwise. `reached` says whether
 /// the broker accepted us, which resets the pause.
@@ -94,7 +103,7 @@ fn session(hub: &MqttHub, id: u32, generation: u64, key: &ConnectKey, reached: &
     send(
         &mut stream,
         &Packet::Connect(Connect {
-            client_id: key.client_id.clone(),
+            client_id: wire_client_id(&key.client_id),
             keep_alive: KEEP_ALIVE_SECS,
             username: (!key.username.is_empty()).then(|| key.username.clone()),
             password: (!key.password.is_empty()).then(|| key.password.clone()),
@@ -371,7 +380,8 @@ mod tests {
         hub.set_connections(&[connection(port)]);
 
         let Heard::Connect(c) = heard.recv_timeout(Duration::from_secs(5)).expect("a connect") else { panic!("first is the connect") };
-        assert_eq!((c.client_id.as_str(), c.username.as_deref(), c.password.as_deref()), ("lb-test", Some("user"), Some("secret")));
+        assert!(c.client_id.starts_with("lb-test-"));
+        assert_eq!((c.username.as_deref(), c.password.as_deref()), (Some("user"), Some("secret")));
         wait_for("the connection", || hub.connected(1));
         let Heard::Subscribe(filters) = heard.recv_timeout(Duration::from_secs(5)).expect("a subscribe") else { panic!("then the subscribe") };
         assert_eq!(filters, ["kitchen/switch"]);
