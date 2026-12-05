@@ -19,6 +19,8 @@ use crate::engine::nodes::io::dmx_input::DmxInputProcessNode;
 use crate::engine::nodes::io::input_controller::InputControllerProcessNode;
 use crate::engine::nodes::io::midi_input::MidiInputProcessNode;
 use crate::engine::nodes::io::midi_output::MidiOutputProcessNode;
+use crate::engine::nodes::io::mqtt_input::MqttInputProcessNode;
+use crate::engine::nodes::io::mqtt_output::MqttOutputProcessNode;
 use crate::engine::nodes::io::push1::Push1ProcessNode;
 use crate::engine::nodes::io::launchpad::LaunchpadProcessNode;
 use crate::engine::nodes::io::x1::X1ProcessNode;
@@ -93,6 +95,8 @@ use crate::widgets::nodes::io::dmx_input::DmxInputWidget;
 use crate::widgets::nodes::io::input_controller::InputControllerWidget;
 use crate::widgets::nodes::io::midi_input::MidiInputWidget;
 use crate::widgets::nodes::io::midi_output::MidiOutputWidget;
+use crate::widgets::nodes::io::mqtt_input::MqttInputWidget;
+use crate::widgets::nodes::io::mqtt_output::MqttOutputWidget;
 use crate::widgets::nodes::io::push1::Push1Widget;
 use crate::widgets::nodes::io::launchpad::LaunchpadWidget;
 use crate::widgets::nodes::io::x1::X1Widget;
@@ -158,6 +162,7 @@ pub(crate) struct NodeContext {
     pub input_controllers: crate::input_controller::SharedControllers,
     pub audio_inputs: crate::audio::manager::SharedAudioInputs,
     pub dmx_inputs: crate::dmx_input::DmxInputHub,
+    pub mqtt: crate::mqtt::MqttHub,
     pub midi_hub: crate::midi_io::MidiHub,
     pub midi_learned: widgets::nodes::io::midi_common::SharedLearned,
     pub gradient_library: widgets::nodes::math::gradient_source::SharedGradientLibrary,
@@ -290,6 +295,17 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         "Output", "MIDI Output", (32, 1),
         |id, s, ctx| Box::new(MidiOutputWidget::new(id, s, ctx.midi_hub.clone(), ctx.midi_learned.clone())),
         |id, ctx| Box::new(MidiOutputProcessNode::new(id, ctx.midi_hub.clone())),
+    ));
+    // The status port and up to 32 topics.
+    table.push(node(
+        "Input", "MQTT Input", (0, 33),
+        |id, s, ctx| Box::new(MqttInputWidget::new(id, s, ctx.mqtt.clone())),
+        |id, ctx| Box::new(MqttInputProcessNode::new(id, ctx.mqtt.clone())),
+    ));
+    table.push(node(
+        "Output", "MQTT Output", (32, 1),
+        |id, s, ctx| Box::new(MqttOutputWidget::new(id, s, ctx.mqtt.clone())),
+        |id, ctx| Box::new(MqttOutputProcessNode::new(id, ctx.mqtt.clone())),
     ));
     // 26 outputs (incl. "connected"), 21 inputs (see push1.rs). 32/32 gives headroom.
     table.push(node(
@@ -788,6 +804,7 @@ impl LightBeatApp {
             input_controllers: self.input_controllers.shared.clone(),
             audio_inputs: self.audio_inputs.shared.clone(),
             dmx_inputs: self.dmx_inputs.clone(),
+            mqtt: self.mqtt.clone(),
             midi_hub: self.midi_hub.clone(),
             midi_learned: self.midi_learned.clone(),
             gradient_library: self.gradient_library.clone(),
@@ -893,6 +910,7 @@ pub(crate) fn test_context() -> NodeContext {
         input_controllers: crate::input_controller::InputControllerManager::new().shared,
         audio_inputs: crate::audio::manager::AudioInputManager::new().shared,
         dmx_inputs: crate::dmx_input::DmxInputHub::idle(),
+        mqtt: crate::mqtt::MqttHub::idle(),
         midi_hub: crate::midi_io::MidiHub::idle(),
         midi_learned: widgets::nodes::io::midi_common::new_shared_learned(),
         gradient_library: widgets::nodes::math::gradient_source::new_shared_gradient_library(),
@@ -927,6 +945,8 @@ mod tests {
         ("DMX Input", &["input", "outputs"]),
         ("MIDI Input", &["entries", "port"]),
         ("MIDI Output", &["entries", "port"]),
+        ("MQTT Input", &["connection", "entries"]),
+        ("MQTT Output", &["connection", "entries"]),
         ("Push 1", &["controller_id"]),
         ("X1", &["controller_id"]),
         ("Launchpad S", &["controller_id"]),
@@ -1214,6 +1234,7 @@ mod tests {
         let mut expected = vec![
             // Hardware and setup-bound inputs.
             "Link Clock", "Internal Clock", "Input Controller", "DMX Input", "MIDI Input", "MIDI Output",
+            "MQTT Input", "MQTT Output",
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
             "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Picker", "Peak Level Meter",

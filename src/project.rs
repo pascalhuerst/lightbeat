@@ -848,6 +848,48 @@ mod tests {
     }
 
     #[test]
+    fn wires_to_and_from_mqtt_node_entries_survive_loading() {
+        use crate::mqtt::MqttHub;
+        use crate::widgets::nodes::display::value_display::ValueDisplayWidget;
+        use crate::widgets::nodes::io::mqtt_input::MqttInputWidget;
+        use crate::widgets::nodes::io::mqtt_output::MqttOutputWidget;
+        use crate::widgets::nodes::NodeGraph;
+
+        let mut g = NodeGraph::new();
+        let (h1, h2) = (MqttHub::idle(), MqttHub::idle());
+        g.register_node("Input", "MQTT Input", move |id| {
+            Box::new(MqttInputWidget::new(id, crate::engine::types::new_shared_state(0, 33), h1.clone()))
+        });
+        g.register_node("Output", "MQTT Output", move |id| {
+            Box::new(MqttOutputWidget::new(id, crate::engine::types::new_shared_state(32, 1), h2.clone()))
+        });
+        g.register_node("Display", "Value Display", |id| {
+            Box::new(ValueDisplayWidget::new(id, crate::engine::types::new_shared_state(1, 0)))
+        });
+        let project: ProjectFile = serde_json::from_str(r#"{
+            "nodes": [
+                {"type_name": "MQTT Input", "id": 1, "pos": [0.0, 0.0], "params": [],
+                 "data": {"connection": 1, "entries": [
+                    {"id": 1, "name": "a", "topic": 1, "mode": "gate"},
+                    {"id": 2, "name": "b", "topic": 2, "mode": "value"}]}},
+                {"type_name": "MQTT Output", "id": 2, "pos": [200.0, 0.0], "params": [],
+                 "data": {"connection": 1, "entries": [
+                    {"id": 1, "topic": "x/a"}, {"id": 2, "topic": "x/b", "format": "on_off"}]}},
+                {"type_name": "Value Display", "id": 3, "pos": [400.0, 0.0], "params": []}
+            ],
+            "connections": [
+                {"from_node": 1, "from_port": 2, "to_node": 3, "to_port": 0},
+                {"from_node": 1, "from_port": 1, "to_node": 2, "to_port": 1}
+            ]
+        }"#).unwrap();
+        load_graph(&mut g, &project);
+        g.cleanup_stale_connections();
+        assert_eq!(g.node_and_state(0).0.ui_outputs().len(), 3);
+        assert_eq!(g.node_and_state(1).0.ui_inputs().len(), 2);
+        assert_eq!(g.root_level().connections.len(), 2, "both wires kept, to the second port of each side");
+    }
+
+    #[test]
     fn wires_from_dmx_input_entries_survive_loading() {
         use crate::dmx_input::DmxInputHub;
         use crate::widgets::nodes::display::value_display::ValueDisplayWidget;

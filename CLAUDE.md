@@ -126,6 +126,7 @@ src/
 │   ├── input_controller_list.rs  # Virtual MIDI/X1 controllers + learned inputs.
 │   ├── audio_input_list.rs       # Audio inputs + analyzer lists.
 │   ├── dmx_input_list.rs         # DMX inputs (Art-Net universes from a desk).
+│   ├── mqtt_list.rs              # MQTT connections, topics, Learn topic, Browse.
 │   ├── interface_list.rs         # ArtNet/sACN interface config.
 │   └── nodes/
 │       ├── graph/                # NodeGraph, split by concern: mod.rs (struct,
@@ -176,6 +177,10 @@ src/
 │                                 # driver. Hardware is looked for on rescan only.
 ├── midi_io.rs                    # MidiHub for the MIDI Input/Output nodes.
 ├── dmx_input/                    # DmxInputHub + Art-Net receiver (artnet.rs).
+├── mqtt/                         # MqttHub (connections, topics, counters),
+│                                 # client.rs (worker per connection), packet.rs
+│                                 # (own MQTT 3.1.1 codec), payload.rs (number
+│                                 # reading, topic filters). See Hardware / IO.
 ├── macros/                       # .lbm library of reusable subgraphs.
 ├── help/                         # Help texts: parser, lookup, page model,
 │                                 # coverage tests (section 3f). The texts
@@ -215,7 +220,7 @@ node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
 Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
 (View menu; a sidebar of pages under three areas, drawn by
 `show_setup_pages` in `app/panels.rs`: Start, then **Devices** (DMX outputs,
-Audio inputs, Controllers, DMX inputs), **Rig** (Fixture types, Fixtures,
+Audio inputs, Controllers, DMX inputs, MQTT), **Rig** (Fixture types, Fixtures,
 Groups) and **Library** (Palettes with the palette groups, Gradients);
 `SETUP_AREAS` holds titles and the one-sentence purpose of each page; all
 pages built from `widgets/setup_ui.rs`; the device pages show live feedback,
@@ -592,6 +597,46 @@ import; the project only when saved.
   lowest channel that moved on the desk. Values hold when the desk goes quiet;
   `connected` is high while a universe has had a packet in the last 5 s.
   sACN input would be another `DmxInputKind` feeding the same hub.
+- **MQTT** (switches and sensors from a broker such as Mosquitto; ESPHome and
+  Home Assistant speak it): a *connection* in the setup (`SetupFile::mqtt`,
+  `mqtt::MqttConnection { id, name, enabled, host, port, username, password,
+  client_id, learn_filter, topics }`, page "MQTT") with *topics* (`MqttTopic {
+  id, name, topic, value: { path }, binary, min, max }`). The password is kept
+  in clear text in `setup.json` and so in an exported setup (`setup::export_to`
+  writes the whole `SetupFile`); the page says so. No TLS. Like the DMX input
+  hub, `mqtt::MqttHub` is the source of truth for the list (`set_connections`,
+  `export`), `current_setup` reads it back. `set_connections` starts one worker
+  thread per enabled connection with a host (`client::run`) and ends it (the
+  slot's generation changes) when host, port, login, client id or the enabled
+  switch changes; topics and names are read live. No async runtime: `packet.rs`
+  is our own MQTT 3.1.1 codec (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PUBLISH at QoS 0,
+  PINGREQ, DISCONNECT; `Reader` collects split reads and skips a packet over
+  `MAX_PACKET`), the worker reconnects after 2 s doubling to 30 s (a timer is
+  right for a network, unlike USB), pings at half the 30 s keep-alive. A payload
+  becomes a number in `payload::read_payload` (plain number, or words ON/OFF/
+  open/closed/... as 1 and 0, or JSON at a key path); `to_unit` puts it between
+  min and max; a topic whose payloads are words is `binary`. Per topic the hub
+  keeps the value, raw text, a `changes` counter and `presses` / `releases`
+  (crossings of one half), so a tap shorter than a tick is never lost. **A
+  PUBLISH with the RETAIN flag is state, not an event** (the broker sets it only
+  on what it hands over at subscribe time): it sets the value but moves no
+  counter and makes no `Event`. The learn filter (`#` by default) is only
+  subscribed while somebody asks (`MqttHub::watch`, lingers 2 s, asked every
+  frame by the page's Browse and Learn topic and by a mapping Learn); what it
+  hears is in `seen()` and, when new, in the event log (`events_since`).
+  `adopt` turns such an event into a topic of its connection (name from the last
+  levels, kind from the words, range from `guess_range`), after
+  `LEARN_SETTLE` = 300 ms from the broker's SUBACK (`filter_ready`). Publishing:
+  `publish` queues for the worker, dropped while the connection is down.
+  Nodes: **MQTT Input** (`io/mqtt_input.rs`: connection, entries `{ id, name,
+  topic id, mode Value / Gate / TriggerPress / TriggerRelease }`, triggers from
+  the counters) and **MQTT Output** (`io/mqtt_output.rs`: entries `{ topic,
+  format Unit / Scaled / OnOff, min, max, retain }`, only wired inputs, only on a
+  changed payload, at most 20 messages a second per entry, `step(now)` is the
+  testable core, all sent again when `session` changes). Both have the leading
+  `connected` and `max_lanes() == 1`. The integration test is a fake broker on
+  an ephemeral port in `mqtt/client.rs`; nothing here has run against a real
+  Mosquitto.
 - **Finding Art-Net nodes**: the setup's DMX outputs page lists the nodes on
   the network under "Found on the network", each with "Add interface" (an
   Art-Net interface sending straight to that address). The hub's socket does
@@ -602,7 +647,7 @@ import; the project only when saved.
   devices send them in several lengths. Nothing is polled when the tab is not
   shown.
 - Every hardware node (Input Controller, Audio Input, MIDI Input, MIDI Output,
-  DMX Input, Launchpad S, Push 1, X1) has a leading **`connected`** Logic
+  DMX Input, MQTT Input, MQTT Output, Launchpad S, Push 1, X1) has a leading **`connected`** Logic
   output (port 0): high while the device has a live session. Build layouts
   with `io::status::with_status_port`; find the controller with
   `io::status::bind_controller`, and the widgets of Launchpad, Push 1 and X1
@@ -1039,7 +1084,8 @@ declarations named below.
 ## 3g. Mappings
 
 - **What it is**: "Learn mapping". The user picks a target on a node, presses
-  a key, moves a control of a controller or moves a channel on a DMX desk, and
+  a key, moves a control of a controller, moves a channel on a DMX desk or flips
+  an MQTT topic, and
   from then on that source drives that target. Code: `engine/mappings/`
   (`model` the saved data, `sources` the keyboard and the per-tick snapshot,
   `runtime` the evaluation, `learn` the detector, `labels` the words and the
@@ -1053,8 +1099,10 @@ declarations named below.
   - `Source`: `Key { key, shift }` (egui's `Key::name()`), `Controller
     { controller_id, input_id }` (a learned input of a setup controller; the
     Launchpad, Push 1 and X1 are controllers too), `Dmx { input_id, universe,
-    channel }` (1 to 512). Keys and controller buttons are *binary*, faders
-    and DMX *continuous*.
+    channel }` (1 to 512), `Mqtt { connection_id, topic_id }` (a topic of a
+    setup MQTT connection; binary when the topic is, read with the hub's
+    press and release counters like a key). Keys and controller buttons are
+    *binary*, faders and DMX *continuous*.
   - `Target`: `Setting { name }` (a `params()` entry, never one of
     `non_promotable_params()`) or `Hand { name }`: what the mouse does on a
     control, from `ProcessNode::hand_controls` / `hand_value` /
@@ -1084,12 +1132,12 @@ declarations named below.
   release inside one tick (a tap shorter than 1 ms, kept by the keyboard's
   press and release counters) are delivered a tick apart. A missing source or
   target does nothing and the mapping is kept.
-- **Sources are global**: `sources::SourceHub { keyboard, controllers, dmx }`
+- **Sources are global**: `sources::SourceHub { keyboard, controllers, dmx, mqtt }`
   is installed on the engine thread (`EngineGraph::new`; tests call
   `sources::install`), like `engine::time`. The root graph calls `begin_tick`;
   the first mapping to need a kind of source takes one snapshot of it (one lock
-  for all controllers, one per DMX universe, none for the keys unless one
-  changed), the others read it. With no mapping a tick pays one flag check, and
+  for all controllers, one per DMX universe, one for all MQTT topics, none for
+  the keys unless one changed), the others read it. With no mapping a tick pays one flag check, and
   a node with none an `Option::take` inside the lock `take_pending` already
   holds. `KeyboardState` is fed by the UI each frame (`app::mappings::publish_keys`):
   `press(key, shift)`, `release`, `release_all` (focus lost, text field
@@ -1105,7 +1153,7 @@ declarations named below.
   lists what a node offers; `labels::source_label` / `target_label_in` give
   the words ("Key Q", "BCF2000: Fader 3", "Desk 0.0.1 ch 14", "(missing)
   ..."), from a `SetupNames::capture(&hub)` taken once per frame.
-- **Learn** (`learn::Learn`): `start`, then `poll(keys, &mut controllers, &dmx)`
+- **Learn** (`learn::Learn`): `start`, then `poll(keys, &mut controllers, &dmx, &mqtt)`
   each frame until it returns a `Learned { source, setup_changed }`; dropping it
   cancels. Keys: the first press. Controllers: read from the activity log
   every controller keeps (`ControllerRuntime::event_seq` counts events), not
@@ -1114,7 +1162,11 @@ declarations named below.
   button is pressed or a fader travelled 10%, an unknown control is added to
   its controller as a learned input (`InputControllerManager::add_input`,
   `setup_changed`). DMX: the lowest channel that changed since the start,
-  after 250 ms settling.
+  after 250 ms settling. MQTT: `start` asks the hub to watch every learn
+  filter; events of the hub's log after the start count (a known switch when it
+  goes on, a known level when it travelled 10%), and an unknown topic under the
+  filter is added to its connection (`MqttHub::adopt`, `setup_changed`) once the
+  filter has settled; retained messages are never events.
 
 - **The UI half** (`widgets/mapping_ui.rs`, `widgets/mappings_section.rs`,
   `widgets/mappings_window.rs`, `widgets/nodes/graph/mapping_index.rs`,

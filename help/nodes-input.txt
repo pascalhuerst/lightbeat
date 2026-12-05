@@ -132,6 +132,29 @@ A small MIDI controller makes a good control surface for a show: faders for brig
 - Input Controller
 - triggers-and-gates
 
+# Node: MQTT Input
+Switches and sensors from an MQTT broker as outputs: a wall switch, a door contact, a dimmer, a temperature.
+
+## Why
+Light switches and sensors around the house, built on ESPHome or bought as Zigbee, report to a broker. This node brings them into the patch: a switch can start a scene or flash an effect, a dimmer can set a master, a door contact can fade the room. The connection and its topics are set up once in Setup, MQTT; the node only picks which of them it uses.
+
+## How
+- Pick the connection in the inspector, then press "Add output" for each topic you want and choose the topic. Topics are added in Setup, MQTT, by typing them or with Learn topic: flip the switch and it appears.
+- Choose what the output gives. A Value is 0 to 1 through the topic's min and max. A Gate is high while the switch is on. A trigger on press or on release gives a pulse each time it goes on or off.
+- A tap is never lost between two ticks: the presses and releases are counted as they arrive and the node reads the count. A switch that was already on when the connection came up is not a press.
+- Name an output to name its port. Without a name the ports are "out 1", "out 2" and so on. Up to 32 outputs.
+- This is for switches and sensors. A message takes a few milliseconds across the network and more through a busy broker, so it is not for anything that has to be on the beat.
+- To send values back, for example to light the lamp of a switch, use MQTT Output.
+
+## Outputs
+- out N: The topic you chose for output N. The type is a number, or a logic signal for gates and pulses.
+
+## See
+- mqtt
+- mappings
+- MQTT Output
+- triggers-and-gates
+
 # Node: Push 1
 The Ableton Push 1 pad grid and buttons, grouped as events with an address, and a way to light its LEDs.
 

@@ -385,7 +385,7 @@ Placement is not copied when you duplicate or paste, and it is per instance of a
 - XY Pad
 
 # Topic: mappings | Mappings
-A mapping makes a key, a control of a hardware controller or a channel of a DMX desk drive a setting or a control of a node. You do not wire it: you say "this one" and then press or move the thing, and from then on it works.
+A mapping makes a key, a control of a hardware controller, a channel of a DMX desk or an MQTT topic drive a setting or a control of a node. You do not wire it: you say "this one" and then press or move the thing, and from then on it works.
 
 ## Why
 - Play a fader or a button of the Desk from a keyboard key, a MIDI controller or a lighting desk, without a node for the device in the patch.
@@ -393,28 +393,28 @@ A mapping makes a key, a control of a hardware controller or a channel of a DMX 
 
 ## Learning one
 - Right-click the control and choose Learn mapping: a node in the patch, an item on the Desk, or the name of a setting in the inspector. A fader, a button and other controls with a single obvious control ask for nothing more. A node with several controls or settings, such as a fader group, offers them in a list.
-- The canvas shows a banner and the node pulses. Press a key, move a control of a controller, or move a channel on your DMX desk. The first one that moves is taken. Esc or Cancel stops.
+- The canvas shows a banner and the node pulses. Press a key, move a control of a controller, move a channel on your DMX desk, or flip a switch on an MQTT topic. The first one that moves is taken. Esc or Cancel stops.
 - The banner then says what was mapped, and tells you when the same source already drives something else (both keep working) or when the key took over a shortcut. The node is selected so its inspector shows the new mapping.
 - Learning again with the arrows button of a mapping replaces its source and keeps its range and options.
 
 ## The LED
 Everything that is mapped has a tiny LED in its top right corner, like the activity light of a MIDI interface: a node on the canvas, an item on the Desk, a cell of a front panel, each fader of a fader group and each button of a button group, the name of a setting in the inspector, and the first column of the lists of mappings. They all look and behave the same.
 - Dim: it is mapped and nothing is happening. It lights up and fades back over about a third of a second when the source does something, so you see which key or fader drives what.
-- A hollow orange ring: the controller, input or DMX channel of a mapping, or the setting or control it drives, is not there. The mapping is kept.
+- A hollow orange ring: the controller, input, DMX channel or MQTT topic of a mapping, or the setting or control it drives, is not there. The mapping is kept.
 - A pulsing ring: a learn waits for this control.
 - A thin ring: Map mode is on and this control has no mapping yet.
 - Hover the LED to read what drives what. Click it for a small window with the mappings of that one thing: Learn again, Remove, and Add another mapping. It closes on a click outside or Esc. On a locked Desk, and in the Desk's full screen, hovering works and clicking does nothing.
 - View, Show mapping LEDs hides the LEDs on the canvas and the Desk. The inspector and the lists always show them, and so does Map mode.
 
 ## Map mode
-Map mode, in the View menu and as a button in the status bar, puts a thin ring on every control without a mapping: control nodes on the canvas and the Desk, each cell of a group, and every setting in the inspector that can be mapped. Click a ring, then press a key or move a controller or a DMX channel: that is it, and Map mode stays on for the next one. A node with several controls, such as an XY pad, asks which one in a small window.
+Map mode, in the View menu and as a button in the status bar, puts a thin ring on every control without a mapping: control nodes on the canvas and the Desk, each cell of a group, and every setting in the inspector that can be mapped. Click a ring, then press a key, move a controller or a DMX channel, or flip an MQTT switch: that is it, and Map mode stays on for the next one. A node with several controls, such as an XY pad, asks which one in a small window.
 - Switching it on opens the Mappings window, to see what you are making. Switching it off leaves it open.
 - Esc leaves Map mode when nothing is waiting; while a learn waits, Esc cancels only the learn.
 - A locked Desk shows the rings but says so in the banner: unlock the Desk to map.
 
 ## Options
 - Range: the part of the setting's range the source covers, in the setting's own units. Swapping the ends inverts it.
-- When it moves: for a fader or a DMX channel, Jump sets the value at once and Pick up waits until the source has reached the value the setting has now, so nothing jumps.
+- When it moves: for a fader, a DMX channel or an MQTT level, Jump sets the value at once and Pick up waits until the source has reached the value the setting has now, so nothing jumps.
 - On a press: for a key or a button, Hold is on while it is down, Toggle flips each press, Step goes to the next option of a dropdown.
 
 ## Keys and shortcuts
@@ -432,6 +432,7 @@ A key that is the source of a mapping in the open project does not do its usual 
 ## See
 - desk
 - hardware
+- mqtt
 - promoted-params
 - snapshots
 - navigation
@@ -539,7 +540,7 @@ Setup is where you describe your hardware: what lights you have, where they are 
 ## Three areas and a start
 The list on the left holds the pages of the window, grouped under three captions. Each page starts with its name and one sentence that says what it is for. The Setup keeps the page you used last, and opens on Start while nothing is set up yet.
 - Start: a checklist with five steps from an empty setup to light. Each step has a button that takes you there.
-- Devices: DMX outputs, Audio inputs, Controllers and DMX inputs, the things that connect LightBeat to the outside.
+- Devices: DMX outputs, Audio inputs, Controllers, DMX inputs and MQTT, the things that connect LightBeat to the outside.
 - Rig: Fixture types, Fixtures and Groups, the lights you have and how they are arranged.
 - Library: Palettes and Gradients, colors you reuse.
 
@@ -553,7 +554,7 @@ When all five are done the page says that light is set up. The list stays, so yo
 
 ## Devices
 - DMX outputs: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
-- Audio inputs, Controllers, DMX inputs: the inputs that nodes read.
+- Audio inputs, Controllers, DMX inputs, MQTT: the inputs that nodes read.
 
 ## Rig
 - Fixture types: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
@@ -565,7 +566,7 @@ When all five are done the page says that light is set up. The list stays, so yo
 - Gradients: saved gradient presets.
 
 ## Seeing that a device works
-Every device row shows that it is alive, as in a DAW. A DMX output says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, a controller a light that blinks on every message from the device, and a DMX input a light and the packets per second of each universe. They only move while their page is open.
+Every device row shows that it is alive, as in a DAW. A DMX output says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, a controller a light that blinks on every message from the device, a DMX input a light and the packets per second of each universe, and an MQTT connection a light on every message and its state. They only move while their page is open.
 
 ## Setup and project
 The setup is saved in setup.json and it is not part of the project. It is written a couple of seconds after a change and when you quit. Nodes in a project refer to setup things by number or name, so a project needs a setup that has them. File, Export setup writes the setup to a file you can carry, and Import setup replaces the setup with one from a file.
@@ -591,6 +592,7 @@ LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks
 - Input Controller nodes read a virtual controller from Setup, Controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
 - MIDI Input and MIDI Output are self-contained. The device and the list of controls belong to the node and are saved in the project. Press Learn and move a control to add it.
 - Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key.
+- MQTT Input and MQTT Output read and write topics of an MQTT broker: wall switches, sensors and smart-home devices (see the MQTT topic).
 - DMX Input receives Art-Net from another lighting desk. List the universes in Setup, DMX inputs, then build the outputs of the node: values, colors, positions, gates, triggers and selectors.
 
 ## The connected output
@@ -611,11 +613,50 @@ Hardware that is not found shows as Waiting, with an empty meter or a dark light
 - Input Controller
 - MIDI Input
 - MIDI Output
+- MQTT Input
+- MQTT Output
 - Audio Input
 - DMX Input
 - X1
 - Launchpad S
 - Push 1
+- mqtt
+
+# Topic: mqtt | MQTT
+MQTT is how many switches, sensors and smart-home systems talk to each other: devices publish short messages to named topics at a broker, and whoever subscribes to a topic gets them. LightBeat connects to a broker as one more client, reads topics as signals, can learn a topic as the source of a mapping, and publishes values back.
+
+## Setting it up
+- The broker is a program on some computer, most often Mosquitto, which a Home Assistant installation has as an add-on. Setup, MQTT: add a connection, enter the broker's address, the port (1883 unless you changed it) and, if the broker wants one, a user name and password. The connection shows Connected when it works, or the reason when it does not, and tries again every few seconds up to half a minute apart.
+- The password is stored in setup.json in clear text, and also in an exported setup. Use a broker account that can only do what LightBeat needs.
+- Only plain TCP is supported. A broker that accepts only TLS connections cannot be reached; give it a plain port on the local network.
+
+## Topics
+- Add a topic by typing it, with Learn topic (press it, then flip the switch or move the sensor: the first topic that changes is added with a name taken from its last levels), or from Browse, which lists what the broker has been saying under the learn filter, each with Add. The learn filter is # (everything) by default; narrow it, for example to kitchen/#, on a busy broker.
+- Messages the broker kept (retained) arrive the moment a topic is subscribed. They set the value but are not taken for a press, and Learn ignores them.
+- A topic's payload becomes a number. Plain numbers are read as they are. The words ON, OFF, true, false, online, offline, open, closed, pressed, released and similar, in any case, are 1 and 0, and a topic that sends words is an on/off topic. A JSON payload is read at a key you give, such as state or attributes.brightness. Min and max say which numbers are 0 and 1, so 0 to 255 or 0 to 100 gives a level from 0 to 1; 0..1, 0..100 and 0..255 are one click.
+
+## ESPHome
+Give the device the mqtt: component with the broker's address. By default it publishes every entity under its own name: <device>/switch/<id>/state, <device>/binary_sensor/<id>/state and <device>/sensor/<id>/state, with the payloads ON and OFF for switches and binary sensors and a plain number for sensors. A switch can also be set with <device>/switch/<id>/command. A wall switch built as a binary_sensor is the usual source for a mapping.
+
+## Home Assistant
+Home Assistant does not put its own entities on the broker by itself. Turn on the mqtt_statestream integration to publish every state change as <base topic>/<domain>/<entity>/state, or read devices that talk MQTT directly, as ESPHome and Zigbee2MQTT do. To control a Home Assistant entity from LightBeat, publish to a topic its MQTT entity listens to with MQTT Output.
+
+## Using it
+- MQTT Input gives topics as outputs: values, gates, or pulses for presses and releases. MQTT Output publishes values.
+- Learn mapping also listens to MQTT: press Learn, flip the switch, and it drives the control. A topic that is not in the setup yet is added to its connection on the way. A switch counts when it goes on; a level has to travel a tenth of its range.
+- This is for switches and sensors, not for anything on the beat: a message crosses the network and the broker, which takes some milliseconds and varies. Use it to start scenes, set masters and read the room, and keep the timing in the clocks.
+
+## What commonly goes wrong
+- The connection says "refused the user name or password": the broker wants a login, or this one is wrong.
+- Connected, but a topic never moves: its name has to match exactly, with the same upper and lower case. Use Browse to see what is really sent.
+- A topic with a value but no number: the payload is JSON, and the topic needs a key such as state.
+
+## See
+- setup
+- mappings
+- hardware
+- MQTT Input
+- MQTT Output
 
 # Topic: dmx-output | DMX output
 LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the fixtures of its group, each fixture turns them into the channels of its fixture type, and its DMX output sends the universe.
