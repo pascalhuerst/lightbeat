@@ -401,7 +401,7 @@ mod tests {
 
     /// A browser's side of the handshake, by hand.
     fn open_socket(port: u16, token: &str) -> tungstenite::WebSocket<std::net::TcpStream> {
-        use std::io::{BufRead, BufReader, Write};
+        use std::io::{Read, Write};
         let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let request = format!(
@@ -409,25 +409,26 @@ mod tests {
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
         );
         stream.write_all(request.as_bytes()).unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut status = String::new();
-        reader.read_line(&mut status).unwrap();
-        assert!(status.contains("101"), "{status}");
-        let mut accept = String::new();
-        loop {
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            if line.trim().is_empty() {
-                break;
-            }
-            if line.to_ascii_lowercase().starts_with("sec-websocket-accept") {
-                accept = line.split_once(':').unwrap().1.trim().to_string();
-            }
+        // Byte by byte up to the blank line: a refused socket is sent its
+        // "bye" right behind the headers, and a buffered reader would
+        // swallow it before the WebSocket gets the stream.
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
         }
+        let head = String::from_utf8(head).unwrap();
+        let mut lines = head.lines();
+        let status = lines.next().unwrap_or_default();
+        assert!(status.contains("101"), "{status}");
+        let accept = lines
+            .find(|line| line.to_ascii_lowercase().starts_with("sec-websocket-accept"))
+            .and_then(|line| line.split_once(':'))
+            .map(|(_, value)| value.trim().to_string())
+            .unwrap_or_default();
         // The example key of RFC 6455.
         assert_eq!(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
-        // Nothing but the headers was buffered: the server speaks only after a sync.
-        assert!(reader.buffer().is_empty());
         tungstenite::WebSocket::from_raw_socket(stream, Role::Client, None)
     }
 
