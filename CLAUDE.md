@@ -584,9 +584,18 @@ import; the project only when saved.
   stream name (`Dante: <device> / flow <id> (N ch)`, `AES67: <session>`;
   `discovery::match_name` tolerates a changed channel count) or a typed
   address (`address.rs`, `dante://`, `aes67://`). `discovery` is one thread,
-  started by the first listing and never stopped (mDNS `_netaudio-bund` and
-  `_netaudio-chan`, SAP on 9875); only inputs on this backend make the manager
-  list it. `stream.rs` is one thread per open input (10 ms read timeout,
+  started by the first listing and never stopped (SAP on 9875, and our own
+  mDNS in `mdns.rs`, not `mdns-sd`: a socket on 5353 that reads the PTR and
+  TXT records of every response passing by and asks its own questions out of
+  every interface). Dante flows are found as a receiver finds them (learned
+  from Inferno's behaviour): browse `_netaudio-bund` and `_netaudio-chan`,
+  ask for the TXT of every name heard, and for the flow a channel names with
+  `b.<flow id>=<position>` ask `<flow id>@<device>._netaudio-bund._udp.local`
+  directly. The flow's TXT has everything (`a.0`, `p.0`, `nchan`, `enc` or
+  `en`, numbers also as `0x..`; `rate` falls back to a channel's, then 48000),
+  so SRV and A records are never needed. Records are asked for again after
+  60 s and dropped after 200 s without an answer. Only inputs on this backend
+  make the manager list it. `stream.rs` is one thread per open input (10 ms read timeout,
   chunks of ~5 ms or the buffer size, group re-joined every 60 s on every
   interface, identical datagrams dropped since two NICs deliver twice); it
   feeds `dispatch_samples` like the other backends and dropping the
@@ -595,8 +604,9 @@ import; the project only when saved.
   frame) sets Connected / Waiting from the packets and opens or reopens streams
   as announcements come and change. The Dante code is written from wire facts
   only (netaudio, public domain; the bundle TXT keys from reading Inferno,
-  GPL-3: **never copy code from it**, the licence is incompatible). Nothing has
-  run against real Dante or AES67 hardware.
+  GPL-3: **never copy code from it**, the licence is incompatible). Discovery
+  and the packet layout were checked once against one real Dante device;
+  nothing has run against AES67 hardware.
 - **Input Controller** nodes read a persistent virtual controller
   (`SetupFile::input_controllers`). Missing hardware just emits 0s until a
   rescan finds it (see below; there is no timer). Binding modes (Value / TriggerOnPress /
@@ -758,7 +768,10 @@ import; the project only when saved.
   which also stamps the commit) and publishes `SHA256SUMS` with the packages. A
   build from a checkout has no release stamp, so it never checks or installs.
 - Help menu: About (version), Check for Updates, automatic checks and the
-  channel (Beta = the rolling `beta` pre-release, compared by commit; Stable =
+  channel (Beta = the rolling `beta` pre-release, another commit with a higher
+  build count (`LIGHTBEAT_BUILD`, CI's run number, shared by tagged and rolling
+  builds and read from the release title "Beta (build N, sha)"; rolling builds
+  are versioned `0.3.0-build.N`, tags `0.3.0-beta.N`); Stable =
   latest `v*` release, compared by version). The menu bar shows the version.
   Automatic checks are the only network use of their own accord, at start and
   every 6 h, and can be switched off (`AppConfig::check_for_updates`).

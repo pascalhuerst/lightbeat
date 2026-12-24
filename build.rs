@@ -14,7 +14,11 @@ fn stamp_version() {
     if let Ok(release) = env::var("LIGHTBEAT_RELEASE") {
         println!("cargo:rustc-env=LIGHTBEAT_RELEASE={release}");
     }
+    if let Ok(build) = env::var("LIGHTBEAT_BUILD") {
+        println!("cargo:rustc-env=LIGHTBEAT_BUILD={build}");
+    }
     println!("cargo:rerun-if-env-changed=LIGHTBEAT_RELEASE");
+    println!("cargo:rerun-if-env-changed=LIGHTBEAT_BUILD");
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     println!("cargo:rerun-if-changed=.git/HEAD");
 }

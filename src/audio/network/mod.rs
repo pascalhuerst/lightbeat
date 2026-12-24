@@ -3,12 +3,14 @@
 //! used as their packets arrive.
 //!
 //! `address` is the typed-in stream address, `dante` and `rtp` the two packet
-//! formats, `sdp` and `sap` the AES67 announcements, `discovery` the thread
-//! that collects announcements and `stream` the thread that receives.
+//! formats, `sdp` and `sap` the AES67 announcements, `mdns` the questions
+//! that find Dante flows, `discovery` the thread that collects announcements
+//! and `stream` the thread that receives.
 
 pub mod address;
 pub mod dante;
 pub mod discovery;
+pub mod mdns;
 pub mod rtp;
 pub mod sap;
 pub mod sdp;

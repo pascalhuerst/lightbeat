@@ -90,16 +90,41 @@ fn version_key(v: &str) -> (Vec<u64>, bool, Vec<u64>) {
     (nums(core), suffix.is_none(), suffix.map(nums).unwrap_or_default())
 }
 
+/// The build count in the rolling release's title, "Beta (build 39, 647d58c)".
+fn build_of(title: &str) -> Option<u64> {
+    let digits = title.split_once("(build ")?.1;
+    digits[..digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len())].parse().ok()
+}
+
+/// The running build, as far as the comparison needs it.
+#[derive(Debug, Clone, Copy)]
+pub struct Running<'a> {
+    pub version: &'a str,
+    pub commit: &'a str,
+    pub build: Option<u64>,
+}
+
+impl Running<'static> {
+    pub fn this() -> Self {
+        Self { version: crate::version::version(), commit: crate::version::commit(), build: crate::version::build() }
+    }
+}
+
 /// Whether `release` is newer than the running build.
-pub fn is_newer(release: &Release, channel: Channel, current_version: &str, current_commit: &str) -> bool {
+pub fn is_newer(release: &Release, channel: Channel, running: Running) -> bool {
     match channel {
         Channel::Beta => {
-            // The rolling pre-release keeps its tag, so only the commit tells.
-            !release.commit.is_empty()
-                && !current_commit.is_empty()
-                && !(release.commit.starts_with(current_commit) || current_commit.starts_with(&release.commit))
+            // The rolling pre-release keeps its tag, so the commit says whether
+            // it is another build at all.
+            let other = !release.commit.is_empty()
+                && !running.commit.is_empty()
+                && !(release.commit.starts_with(running.commit) || running.commit.starts_with(&release.commit));
+            // Another commit is not a newer one: a tagged release can be ahead
+            // of the rolling build when that one failed to build. The build
+            // count decides where both sides have it.
+            other && build_of(&release.title).zip(running.build).is_none_or(|(theirs, ours)| theirs > ours)
         }
-        Channel::Stable => version_key(&release.tag) > version_key(current_version),
+        Channel::Stable => version_key(&release.tag) > version_key(running.version),
     }
 }
 
@@ -404,7 +429,7 @@ impl Updater {
         let state = self.state.clone();
         std::thread::spawn(move || {
             let next = match fetch_release(channel) {
-                Ok(r) if is_newer(&r, channel, crate::version::version(), crate::version::commit()) => State::Available(r),
+                Ok(r) if is_newer(&r, channel, Running::this()) => State::Available(r),
                 Ok(_) => State::UpToDate,
                 Err(e) => State::Failed(format!("could not check for updates: {e}")),
             };
@@ -469,15 +494,19 @@ mod tests {
 
     #[test]
     fn the_beta_channel_compares_commits_and_the_stable_one_versions() {
-        let beta = release("beta", "abc1234def5678", &[]);
-        assert!(!is_newer(&beta, Channel::Beta, "0.1.0-beta.3", "abc1234"), "same commit, short form");
-        assert!(is_newer(&beta, Channel::Beta, "0.1.0-beta.2", "9999999"));
-        assert!(!is_newer(&beta, Channel::Beta, "0.1.0", ""), "a build that does not know its commit never offers one");
+        let beta = Release { title: "Beta (build 7, abc1234)".into(), ..release("beta", "abc1234def5678", &[]) };
+        let running = |version, commit, build| Running { version, commit, build };
+        assert!(!is_newer(&beta, Channel::Beta, running("0.1.0-beta.3", "abc1234", Some(3))), "same commit, short form");
+        assert!(is_newer(&beta, Channel::Beta, running("0.1.0-beta.2", "9999999", None)), "an older build without a count");
+        assert!(is_newer(&beta, Channel::Beta, running("0.1.0-beta.2", "9999999", Some(6))));
+        assert!(!is_newer(&beta, Channel::Beta, running("0.1.0-beta.9", "9999999", Some(8))), "a stale rolling build");
+        assert!(!is_newer(&beta, Channel::Beta, running("0.1.0", "", Some(1))), "a build that does not know its commit never offers one");
+        assert_eq!((build_of("Beta (build 39, 647d58c)"), build_of("Beta"), build_of("(build x)")), (Some(39), None, None));
         let stable = release("v0.2.0", "", &[]);
-        assert!(is_newer(&stable, Channel::Stable, "0.1.0", ""));
-        assert!(is_newer(&stable, Channel::Stable, "0.2.0-beta.9", ""), "the release follows its betas");
-        assert!(!is_newer(&stable, Channel::Stable, "0.2.0", ""));
-        assert!(!is_newer(&stable, Channel::Stable, "0.10.0", ""), "numbers, not text");
+        assert!(is_newer(&stable, Channel::Stable, running("0.1.0", "", None)));
+        assert!(is_newer(&stable, Channel::Stable, running("0.2.0-beta.9", "", None)), "the release follows its betas");
+        assert!(!is_newer(&stable, Channel::Stable, running("0.2.0", "", None)));
+        assert!(!is_newer(&stable, Channel::Stable, running("0.10.0", "", None)), "numbers, not text");
     }
 
     #[test]
