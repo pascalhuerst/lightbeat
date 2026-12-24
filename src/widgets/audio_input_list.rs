@@ -1,8 +1,11 @@
+use std::sync::atomic::Ordering;
+
 use egui::{self, Ui};
 
 use crate::audio::analyzers::AnalyzerKind;
 use crate::audio::backend::AudioBackendKind;
-use crate::audio::manager::{AudioInputManager, ConnectionStatus};
+use crate::audio::manager::{AudioInputManager, AudioInputRuntime, ConnectionStatus};
+use crate::audio::network::{self, address, discovery, stream::Stats};
 use crate::theme;
 use crate::widgets::setup_ui::{self, ItemHeader, Status};
 
@@ -12,6 +15,101 @@ fn status_of(status: ConnectionStatus) -> Status {
         ConnectionStatus::Waiting => Status::Waiting,
         ConnectionStatus::Disconnected => Status::NoMapping,
         ConnectionStatus::Disabled => Status::Disabled,
+    }
+}
+
+fn seconds(n: u64) -> String {
+    if n < 120 { format!("{n} s") } else { format!("{} min", n / 60) }
+}
+
+/// What an open network stream is doing, and what it has had to throw away.
+fn stream_state(stats: &Stats) -> String {
+    let count = |c: &std::sync::atomic::AtomicU64| c.load(Ordering::Relaxed);
+    let mut text = if stats.receiving() {
+        format!("Receiving, {} packets", count(&stats.packets))
+    } else {
+        format!("Waiting for audio, nothing for {}", seconds(stats.silent_for().as_secs()))
+    };
+    for (n, what) in [(count(&stats.dropped), "unusable"), (count(&stats.lost), "lost"), (count(&stats.reordered), "out of order")] {
+        if n > 0 {
+            text.push_str(&format!(", {n} {what}"));
+        }
+    }
+    text
+}
+
+/// The stream picker of a network input: what is announced, or a typed address.
+fn network_device(ui: &mut Ui, c: &AudioInputRuntime, set_device: &mut Vec<(u32, String)>) {
+    let streams = discovery::streams();
+    // Anything that is not a stream's name was typed, so that a mistake in it
+    // gets a message.
+    let typed = !c.device_name.is_empty() && !discovery::is_stream_name(&c.device_name);
+    ui.horizontal(|ui| {
+        ui.label("Stream");
+        let label = if c.device_name.is_empty() {
+            "(none)"
+        } else if typed {
+            "(typed address)"
+        } else {
+            &c.device_name
+        };
+        egui::ComboBox::from_id_salt(("stream", c.id))
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(c.device_name.is_empty(), "(none)").clicked() {
+                    set_device.push((c.id, String::new()));
+                }
+                for s in &streams {
+                    let mut hover = s.params.summary();
+                    if !s.channel_names.is_empty() {
+                        hover.push_str(&format!("\nChannels: {}", s.channel_names.join(", ")));
+                    }
+                    if ui.selectable_label(s.name == c.device_name, &s.name).on_hover_text(hover).clicked() {
+                        set_device.push((c.id, s.name.clone()));
+                    }
+                }
+            });
+    });
+    if streams.is_empty() {
+        setup_ui::empty_state(ui, "No streams announced yet.");
+    }
+
+    // Applied when the field is left, not on every key: a change reopens the stream.
+    let id = ui.make_persistent_id(("stream_address", c.id));
+    let stored = if typed { c.device_name.clone() } else { String::new() };
+    let mut draft = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| stored.clone());
+    ui.horizontal(|ui| {
+        ui.label("or address");
+        let field = ui.add(
+            egui::TextEdit::singleline(&mut draft)
+                .hint_text("dante://239.255.1.2:4321?channels=2")
+                .desired_width(300.0),
+        );
+        if field.lost_focus() && draft.trim() != stored && !(draft.trim().is_empty() && !typed) {
+            set_device.push((c.id, draft.trim().to_string()));
+        }
+        if field.has_focus() || field.lost_focus() {
+            ui.data_mut(|d| d.insert_temp(id, draft.clone()));
+        } else {
+            ui.data_mut(|d| d.remove_temp::<String>(id));
+        }
+    });
+
+    if typed && let Err(e) = address::parse(&c.device_name) {
+        ui.colored_label(theme::SEM_DANGER, e);
+    } else if let Some(link) = &c.network {
+        ui.colored_label(theme::TEXT_DIM, link.params.summary());
+        if let Some(s) = discovery::find(&streams, &c.device_name).filter(|s| !s.channel_names.is_empty()) {
+            ui.colored_label(theme::TEXT_DIM, format!("Channels: {}", s.channel_names.join(", ")));
+        }
+        ui.colored_label(theme::TEXT_DIM, stream_state(&link.stats));
+    } else if let Some(e) = c.error.as_ref().filter(|_| network::resolve(&c.device_name).is_ok()) {
+        ui.colored_label(theme::SEM_DANGER, e);
+    } else if c.enabled && !c.device_name.is_empty() {
+        ui.colored_label(theme::TEXT_DIM, "Waiting for the stream to be announced");
+    }
+    for problem in discovery::problems() {
+        ui.colored_label(theme::SEM_WARNING, problem);
     }
 }
 
@@ -90,10 +188,14 @@ pub fn show(ui: &mut Ui, mgr: &mut AudioInputManager, missing: &[String]) -> boo
                             }
                         });
                 });
+                let network = c.backend == AudioBackendKind::Network;
+                if network {
+                    network_device(ui, c, &mut set_device);
+                }
                 let available_devices = mgr_devices.get(&c.backend)
                     .cloned()
                     .unwrap_or_default();
-                ui.horizontal(|ui| {
+                if !network { ui.horizontal(|ui| {
                     ui.label("Device");
                     let label = if c.device_name.is_empty() { "(none)".to_string() } else { c.device_name.clone() };
                     egui::ComboBox::from_id_salt(("dev", c.id))
@@ -108,13 +210,14 @@ pub fn show(ui: &mut Ui, mgr: &mut AudioInputManager, missing: &[String]) -> boo
                                 }
                             }
                         });
-                });
+                }); }
 
                 // Sample rate dropdown: fixed common-rate list; cpal
                 // negotiates the closest supported rate at stream-open time,
                 // which is reflected in `actual_sample_rate` below.
                 let rates: &[u32] = AudioInputManager::COMMON_SAMPLE_RATES;
-                ui.horizontal(|ui| {
+                // A network stream states its own rate.
+                if !network { ui.horizontal(|ui| {
                     ui.label("Sample rate");
                     let cur = c.sample_rate;
                     let label = match cur {
@@ -139,9 +242,10 @@ pub fn show(ui: &mut Ui, mgr: &mut AudioInputManager, missing: &[String]) -> boo
                             format!("(actual: {} Hz)", c.actual_sample_rate),
                         );
                     }
-                });
+                }); }
 
-                // Buffer size (frames). Common power-of-two choices.
+                // Buffer size (frames). Common power-of-two choices. For a
+                // network stream it is how much is gathered before analyzing.
                 ui.horizontal(|ui| {
                     ui.label("Buffer size");
                     let cur = c.buffer_size_frames;
@@ -223,6 +327,12 @@ pub fn show(ui: &mut Ui, mgr: &mut AudioInputManager, missing: &[String]) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_silences_are_told_in_minutes() {
+        assert_eq!(seconds(5), "5 s");
+        assert_eq!(seconds(600), "10 min");
+    }
 
     #[test]
     fn every_connection_state_has_a_word() {

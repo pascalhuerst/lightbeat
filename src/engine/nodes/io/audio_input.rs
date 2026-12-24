@@ -296,6 +296,8 @@ mod tests {
             analyzer_frame: Some(frame),
             peak: None,
             status: ConnectionStatus::Connected,
+            network: None,
+            error: None,
             actual_sample_rate: 44_100,
             actual_buffer_frames: 512,
             bound_to: None,

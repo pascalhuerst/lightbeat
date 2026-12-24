@@ -169,7 +169,8 @@ src/
 │   └── output.rs                 # OutputConfig (ArtNet/sACN serialization).
 ├── interfaces/                   # ArtNet/sACN sender impls.
 ├── audio/                        # Audio input subsystem: AudioBackend trait
-│                                 # (cpal and optional JACK), manager, analyzers/
+│                                 # (cpal, optional JACK, network/ for Dante and
+│                                 # AES67 streams), manager, analyzers/
 │                                 # (one thread per input, see Hardware / IO),
 │                                 # tracker/ (the beat tracking, section 3d).
 ├── beat_bench/                   # `lightbeat bench`: synthetic tracks + scoring.
@@ -576,6 +577,26 @@ import; the project only when saved.
   spectra; the synthetic tracks in `beat_bench` (`generated`) serve as test
   audio. Known limits: Drums' kick also fires on sustained notes in the 30-120 Hz
   band; Key needs several seconds of tonal material.
+- **Network audio** (`audio/network/`, backend `AudioBackendKind::Network`,
+  unix only): Dante *multicast* flows and AES67 RTP (L16/L24) as an audio
+  input, for analysis only: no PTP, no playout buffer, all channels mixed to
+  mono. No Dante unicast (needs the control protocol). The device name is a
+  stream name (`Dante: <device> / flow <id> (N ch)`, `AES67: <session>`;
+  `discovery::match_name` tolerates a changed channel count) or a typed
+  address (`address.rs`, `dante://`, `aes67://`). `discovery` is one thread,
+  started by the first listing and never stopped (mDNS `_netaudio-bund` and
+  `_netaudio-chan`, SAP on 9875); only inputs on this backend make the manager
+  list it. `stream.rs` is one thread per open input (10 ms read timeout,
+  chunks of ~5 ms or the buffer size, group re-joined every 60 s on every
+  interface, identical datagrams dropped since two NICs deliver twice); it
+  feeds `dispatch_samples` like the other backends and dropping the
+  `InputStream` joins it. A multicast socket binds the group address, because
+  all Dante flows share port 4321. `AudioInputManager::poll_network` (every
+  frame) sets Connected / Waiting from the packets and opens or reopens streams
+  as announcements come and change. The Dante code is written from wire facts
+  only (netaudio, public domain; the bundle TXT keys from reading Inferno,
+  GPL-3: **never copy code from it**, the licence is incompatible). Nothing has
+  run against real Dante or AES67 hardware.
 - **Input Controller** nodes read a persistent virtual controller
   (`SetupFile::input_controllers`). Missing hardware just emits 0s until a
   rescan finds it (see below; there is no timer). Binding modes (Value / TriggerOnPress /

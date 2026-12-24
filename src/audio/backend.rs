@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use serde::{Deserialize, Serialize};
 
+use crate::audio::network::stream::Link;
+
 /// Sensible default sample-rate request when nothing is configured.
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 
@@ -21,12 +23,15 @@ pub enum AudioBackendKind {
     #[default]
     Cpal,
     Jack,
+    /// Dante multicast flows and AES67 streams, no sound card.
+    Network,
 }
 
 impl AudioBackendKind {
     pub const ALL: &'static [AudioBackendKind] = &[
         AudioBackendKind::Cpal,
         AudioBackendKind::Jack,
+        AudioBackendKind::Network,
     ];
 
     /// The backends this machine can use: JACK only where libjack is there
@@ -35,7 +40,11 @@ impl AudioBackendKind {
         Self::ALL
             .iter()
             .copied()
-            .filter(|k| *k != AudioBackendKind::Jack || crate::audio::jack_device::JackBackend::installed())
+            .filter(|k| match k {
+                AudioBackendKind::Cpal => true,
+                AudioBackendKind::Jack => crate::audio::jack_device::JackBackend::installed(),
+                AudioBackendKind::Network => cfg!(unix),
+            })
             .collect()
     }
 
@@ -45,6 +54,7 @@ impl AudioBackendKind {
             AudioBackendKind::Cpal if cfg!(target_os = "windows") => "WASAPI",
             AudioBackendKind::Cpal => "ALSA / PipeWire",
             AudioBackendKind::Jack => "JACK",
+            AudioBackendKind::Network => "Network (Dante / AES67)",
         }
     }
 }
@@ -86,9 +96,20 @@ pub struct InputStream {
     pub sample_rate: u32,
     /// Most recent backend-callback buffer size (frames). 0 until first callback.
     pub last_chunk_frames: Arc<AtomicUsize>,
+    /// Set for a network stream: what it is and whether packets arrive.
+    network: Option<Link>,
 }
 
 impl InputStream {
+    pub fn network(&self) -> Option<&Link> {
+        self.network.as_ref()
+    }
+
+    pub fn with_network(mut self, link: Link) -> Self {
+        self.network = Some(link);
+        self
+    }
+
     pub fn observed_chunk_frames(&self) -> usize {
         self.last_chunk_frames.load(Ordering::Relaxed)
     }
@@ -104,6 +125,7 @@ impl InputStream {
             _handle: handle,
             sample_rate,
             last_chunk_frames,
+            network: None,
         }
     }
 }
@@ -115,6 +137,11 @@ pub trait AudioBackend: Send + Sync {
 
     /// Human-readable names of available input devices.
     fn list_input_names(&self) -> Vec<String>;
+
+    /// Whether `device_name` can be opened, given what was listed.
+    fn has_device(&self, device_name: &str, listed: &[String]) -> bool {
+        listed.iter().any(|n| n == device_name)
+    }
 
     /// Open an input stream on the named device.
     fn open_input(
@@ -131,6 +158,7 @@ pub fn backend_for(kind: AudioBackendKind) -> &'static dyn AudioBackend {
     match kind {
         AudioBackendKind::Cpal => &crate::audio::cpal_device::CpalBackend,
         AudioBackendKind::Jack => &crate::audio::jack_device::JackBackend,
+        AudioBackendKind::Network => &crate::audio::network::NetworkBackend,
     }
 }
 

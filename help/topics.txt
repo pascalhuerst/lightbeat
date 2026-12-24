@@ -591,7 +591,7 @@ LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks
 ## The kinds of input
 - Input Controller nodes read a virtual controller from Setup, Controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
 - MIDI Input and MIDI Output are self-contained. The device and the list of controls belong to the node and are saved in the project. Press Learn and move a control to add it.
-- Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key.
+- Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key. The audio can come from a sound card or from the network (see the network-audio topic).
 - MQTT Input and MQTT Output read and write topics of an MQTT broker: wall switches, sensors and smart-home devices (see the MQTT topic).
 - DMX Input receives Art-Net from another lighting desk. List the universes in Setup, DMX inputs, then build the outputs of the node: values, colors, positions, gates, triggers and selectors.
 
@@ -740,9 +740,40 @@ A macro is a Subgraph stored as a file in the library, in groups you name with s
 Opening a project before the setup it needs shows missing fixtures. Keep the backup that an upgrade makes until you have checked the result.
 
 ## See
+- network-audio
 - setup
 - subgraphs
 - getting-started
+
+# Topic: network-audio | Audio from the network
+An audio input can take a stream straight from the network, a Dante multicast flow or an AES67 stream, so no audio interface or analog cable is needed. In Setup, Audio inputs, set Backend to Network (Dante / AES67) and pick a stream.
+
+## Dante
+- In Dante Controller, open the transmitting device (Device View) and use Create multicast flow with the channels you want to analyze. The flow then appears in the stream list of LightBeat.
+- LightBeat is not a Dante device. It does not show up in Dante Controller and cannot be subscribed there: a normal (unicast) subscription needs the whole Dante control protocol, which LightBeat does not speak. It only listens to multicast flows.
+- Finding Dante flows relies on an announcement format that Audinate does not document. If a flow does not appear, type its address: Dante Controller shows the address and port of a multicast flow.
+
+## AES67
+- Switch AES67 mode on in the device, then create an AES67 multicast flow. AES67 streams run at 48 kHz and are announced on the network by themselves.
+
+## Typing an address
+- `dante://239.255.12.34:4321?channels=2&bits=24&rate=48000`
+- `aes67://239.69.1.2:5004?channels=2&bits=24&rate=48000&pt=97`
+- Everything after the address has a default: 2 channels, 24 bit, 48000 Hz, port 4321 or 5004. Without `pt` the payload type of the first packet is taken.
+- The channel count and bits must match the stream, or what you hear is noise.
+
+## Good to know
+- All channels of a stream are mixed to mono, like the channels of a sound card. Make a flow with only the channels you want analyzed.
+- No clock synchronisation (PTP) is needed: LightBeat analyzes the samples as they arrive. The delay is that of the network plus a few milliseconds of collecting packets; Buffer size sets how many samples are collected.
+- Use a wired connection. Wi-Fi handles multicast badly and loses packets.
+- A switch with IGMP snooping needs a querier on the network, or the stream stops after a few minutes.
+- A firewall must let in UDP on the stream's port, on 9875 (AES67 announcements) and on 5353 (mDNS).
+- An input that shows Waiting gets no packets. The line under the stream says what has arrived and what was unusable.
+
+## See
+- hardware
+- setup
+- Audio Input
 
 # Topic: network | Network
 LightBeat can share its setup and its project with other LightBeat instances on the same network, and find the others. It is off until you switch it on in View, Network.

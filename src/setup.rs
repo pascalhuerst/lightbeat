@@ -170,7 +170,12 @@ impl Machine {
     pub fn probe() -> Self {
         use crate::audio::backend::{AudioBackendKind, backend_for};
         let audio_backends = AudioBackendKind::available();
-        let audio_devices = audio_backends.iter().map(|k| (*k, backend_for(*k).list_input_names())).collect();
+        // Network streams are named alike on every machine, so they are not listed.
+        let audio_devices = audio_backends
+            .iter()
+            .filter(|k| **k != AudioBackendKind::Network)
+            .map(|k| (*k, backend_for(*k).list_input_names()))
+            .collect();
         Self {
             audio_backends,
             audio_devices,
@@ -202,7 +207,7 @@ pub fn adapt_to_machine(setup: &mut SetupFile, machine: &Machine) -> Vec<String>
             }
             continue;
         }
-        if input.device_name.is_empty() {
+        if input.device_name.is_empty() || input.backend == AudioBackendKind::Network {
             continue;
         }
         let known = machine.audio_devices.get(&input.backend).is_some_and(|d| d.contains(&input.device_name));
