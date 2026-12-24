@@ -7,12 +7,25 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use parking_lot::{Mutex, MutexGuard};
+use serde::{Deserialize, Serialize};
 
 use crate::color::{BlendMode, Rgb};
 use crate::dmx_io::SharedObjectStore;
 use crate::objects::channel::ChannelKind;
 
 use super::{Geometry, LayerBuffer, Pixel, TargetSpec};
+
+/// Where a root stack's image goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackOutput {
+    /// Into the objects of this computer's setup.
+    #[default]
+    Fixtures,
+    /// To another LightBeat, which shows it as a layer (`net::layer`). The
+    /// objects here are left alone.
+    Network,
+}
 
 /// A layer an effect node published.
 pub struct LayerEntry {
@@ -34,6 +47,8 @@ pub struct StackEntry {
     /// The level a fixture with a separate white gives its whites; only a
     /// root's counts.
     pub white: f32,
+    /// Only a root's counts.
+    pub output: StackOutput,
     pub geometry: Arc<Geometry>,
     pub buf: LayerBuffer,
 }
@@ -72,7 +87,8 @@ impl EffectHub {
     pub fn flatten(&self, store: &SharedObjectStore) {
         let hub = self.lock();
 
-        let mut order: Vec<(&u64, &StackEntry)> = hub.stacks.iter().filter(|(_, s)| s.parent.is_empty()).collect();
+        let writes_here = |s: &StackEntry| s.parent.is_empty() && s.output == StackOutput::Fixtures;
+        let mut order: Vec<(&u64, &StackEntry)> = hub.stacks.iter().filter(|(_, s)| writes_here(s)).collect();
         order.sort_by_key(|(id, _)| **id);
 
         // Accumulate per object, so two stacks on overlapping groups blend.
@@ -103,7 +119,7 @@ impl EffectHub {
 
         // Which target kind each object is, for writing back.
         let mut kinds: HashMap<u32, bool> = HashMap::new();
-        for stack in hub.stacks.values().filter(|s| s.parent.is_empty()) {
+        for stack in hub.stacks.values().filter(|s| writes_here(s)) {
             for t in &stack.geometry.targets {
                 kinds.insert(t.spec.object_id(), matches!(t.spec, TargetSpec::Strip { .. }));
             }

@@ -12,7 +12,7 @@ use crate::objects::patch::{self, Conflict, UNIVERSE_CHANNELS};
 use crate::theme;
 use crate::widgets::fixture_list::FixtureManager;
 use crate::widgets::group_list::GroupManager;
-use crate::widgets::identify::Identify;
+use crate::widgets::identify::{Identify, Target};
 use crate::widgets::setup_ui;
 use crate::widgets::universe_map::{self, Ghost, MapInput};
 
@@ -157,7 +157,6 @@ impl ObjectManager {
             .map(|(id, c)| (*id, conflict_text(c, &self.objects)))
             .collect();
         let blocked = Identify::blocked_by(dmx);
-        let mut held: Vec<u32> = Vec::new();
 
         if self.objects.is_empty() {
             setup_ui::empty_state(ui, "No fixtures yet. Add some below.");
@@ -166,24 +165,20 @@ impl ObjectManager {
                 ui.colored_label(theme::SEM_DANGER, summary);
             }
             if !self.selected().is_empty() {
-                self.show_bulk_bar(ui, groups, interface_names, blocked, &mut held);
+                self.show_bulk_bar(ui, groups, interface_names, blocked, identify);
             }
-            self.show_table(ui, &fixtures.fixtures, &groups.groups, interface_names, &conflict_texts, blocked, &mut held);
+            self.show_table(ui, &fixtures.fixtures, &groups.groups, interface_names, &conflict_texts, blocked, identify);
         }
 
-        self.show_map(ui, &fixtures.fixtures, interface_names);
+        self.show_map(ui, &fixtures.fixtures, interface_names, identify.ids());
 
         ui.separator();
         self.show_add(ui, fixtures, groups, interface_names);
-
-        if !held.is_empty() {
-            identify.hold(dmx, &self.objects, &held);
-        }
     }
 
     /// The universe map, and what a click or a drag in it does to the table's
     /// selection and the objects.
-    fn show_map(&mut self, ui: &mut Ui, fixtures: &[Fixture], interface_names: &[(u32, String)]) {
+    fn show_map(&mut self, ui: &mut Ui, fixtures: &[Fixture], interface_names: &[(u32, String)], identified: &[u32]) {
         if self.objects.is_empty() && self.add.preview.is_empty() {
             return;
         }
@@ -198,6 +193,7 @@ impl ObjectManager {
                     fixtures,
                     interface_names,
                     selected: &self.selected,
+                    identified,
                     ghosts: &self.add.preview,
                 }));
             });
@@ -234,7 +230,7 @@ impl ObjectManager {
         interface_names: &[(u32, String)],
         conflict_texts: &HashMap<u32, String>,
         blocked: Option<&str>,
-        held: &mut Vec<u32>,
+        identify: &mut Identify,
     ) {
         let group_object_ids: Vec<u32> = groups.iter().flat_map(|g| g.object_ids.iter().copied()).collect();
         let mut remove_id = None;
@@ -285,12 +281,13 @@ impl ObjectManager {
                                 }
                             });
                         });
+                        let lit = identify.ids().contains(&obj.id);
                         row.col(|ui| {
-                            ui.add_sized(
-                                [ui.available_width(), 20.0],
-                                egui::TextEdit::singleline(&mut obj.name)
-                                    .id_salt(("name", obj.id)),
-                            );
+                            let mut edit = egui::TextEdit::singleline(&mut obj.name).id_salt(("name", obj.id));
+                            if lit {
+                                edit = edit.text_color(theme::IDENTIFY).background_color(theme::IDENTIFY_FILL);
+                            }
+                            ui.add_sized([ui.available_width(), 20.0], edit);
                         });
                         row.col(|ui| {
                             let fixture_name = fixtures.iter()
@@ -360,13 +357,15 @@ impl ObjectManager {
                         });
                         row.col(|ui| {
                             ui.horizontal(|ui| {
+                                let target = Target::Fixture(obj.id);
+                                let on = identify.is_on(&target);
                                 let hover = if sends {
-                                    format!("Identify: lights this fixture while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+                                    setup_ui::identify_hover("this fixture", on, blocked)
                                 } else {
                                     "Identify needs a DMX output: this fixture is not sent anywhere".to_string()
                                 };
-                                if setup_ui::identify_button(ui, sends, &hover) {
-                                    held.push(obj.id);
+                                if setup_ui::identify_toggle(ui, on, sends, &hover) {
+                                    identify.toggle(target);
                                 }
                                 if setup_ui::duplicate_button(ui, "Duplicate fixture") {
                                     duplicate_id = Some(obj.id);
@@ -408,7 +407,7 @@ impl ObjectManager {
         groups: &mut GroupManager,
         interface_names: &[(u32, String)],
         blocked: Option<&str>,
-        held: &mut Vec<u32>,
+        identify: &mut Identify,
     ) {
         let ids = self.selected_in_order();
         let can_identify = self.objects.iter()
@@ -469,13 +468,15 @@ impl ObjectManager {
             }
 
             ui.separator();
+            let target = Target::selection(&ids);
+            let on = identify.is_on(&target);
             let hover = if can_identify {
-                format!("Identify: lights the selected fixtures while held{}", blocked.map_or(String::new(), |b| format!("\n{b}")))
+                setup_ui::identify_hover("the selected fixtures", on, blocked)
             } else {
                 "Identify needs a DMX output: none of the selected is sent anywhere".to_string()
             };
-            if setup_ui::identify_button_captioned(ui, "Identify", can_identify, &hover) {
-                held.extend(ids.iter().copied());
+            if setup_ui::identify_toggle_captioned(ui, "Identify", on, can_identify, &hover) {
+                identify.toggle(target);
             }
 
             ui.separator();

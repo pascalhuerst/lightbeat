@@ -41,7 +41,7 @@ fn world() -> World {
     )]));
     let dmx = DmxInputHub::idle();
     dmx.set_inputs(&[DmxInputConfig::new_art_net(4, "Desk")]);
-    let hub = SourceHub::new(controllers, dmx);
+    let hub = SourceHub::new(controllers, dmx, crate::mqtt::MqttHub::idle());
     install(hub.clone());
     World { r: Rig::new(), hub }
 }

@@ -1,11 +1,13 @@
 pub mod audio_input_list;
 pub mod snapshots;
 pub mod dmx_input_list;
+pub mod mqtt_list;
 pub mod color_palette_group_list;
 pub mod color_palette_list;
 pub mod dmx_monitor;
 pub mod identify;
 pub mod fader;
+pub mod flash;
 pub mod group_context;
 pub mod fixture_list;
 pub mod gradient_editor;

@@ -1,5 +1,5 @@
-//! "Learn mapping": wait for the user to press a key, move a control or move
-//! a DMX channel, and say which source it was.
+//! "Learn mapping": wait for the user to press a key, move a control, move
+//! a DMX channel or flip an MQTT topic, and say which source it was.
 //!
 //! The UI starts a `Learn` when the user picks the menu entry, polls it once a
 //! frame with the keys that went down in that frame, and stops polling (drops
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use super::model::Source;
 use crate::dmx_input::{Change, DmxInputHub};
 use crate::input_controller::{InputControllerManager, InputSource, SharedControllers, midi::MidiSource};
+use crate::mqtt::MqttHub;
 
 /// How long a DMX desk gets to move its other channels (the three of a colour
 /// fader move together) before the lowest one is taken.
@@ -52,6 +53,10 @@ pub struct Learn {
     dmx_since: u64,
     dmx_first_seen: Option<Instant>,
     settle: Duration,
+    mqtt_since: u64,
+    mqtt_settle: Duration,
+    /// Where each known topic stood when learning began: (connection, topic, value).
+    mqtt_values: Vec<(u32, u32, f32)>,
 }
 
 enum Heard {
@@ -60,7 +65,7 @@ enum Heard {
 }
 
 impl Learn {
-    pub fn start(controllers: &SharedControllers, dmx: &DmxInputHub) -> Self {
+    pub fn start(controllers: &SharedControllers, dmx: &DmxInputHub, mqtt: &MqttHub) -> Self {
         let controllers = controllers
             .lock()
             .iter()
@@ -70,12 +75,32 @@ impl Learn {
                 values: c.inputs.iter().enumerate().map(|(i, input)| (input.id, c.values.get(i).copied().unwrap_or(0.0))).collect(),
             })
             .collect();
-        Self { controllers, dmx_since: dmx.latest_seq(), dmx_first_seen: None, settle: DMX_SETTLE }
+        // Listen to what the brokers have to say from now on.
+        mqtt.watch(None);
+        let mut snaps = Vec::new();
+        mqtt.snapshot_into(&mut snaps);
+        let mqtt_values =
+            snaps.iter().flat_map(|c| c.topics.iter().map(|(id, read, _)| (c.connection_id, *id, read.value))).collect();
+        Self {
+            controllers,
+            dmx_since: dmx.latest_seq(),
+            dmx_first_seen: None,
+            settle: DMX_SETTLE,
+            mqtt_since: mqtt.latest_event_seq(),
+            mqtt_settle: crate::mqtt::LEARN_SETTLE,
+            mqtt_values,
+        }
     }
 
     /// The first source that clearly moved, if one has. `keys` are the key
     /// presses of this frame (no repeats, none that are shortcuts), in order.
-    pub fn poll(&mut self, keys: &[KeyPress], controllers: &mut InputControllerManager, dmx: &DmxInputHub) -> Option<Learned> {
+    pub fn poll(
+        &mut self,
+        keys: &[KeyPress],
+        controllers: &mut InputControllerManager,
+        dmx: &DmxInputHub,
+        mqtt: &MqttHub,
+    ) -> Option<Learned> {
         if let Some(k) = keys.first() {
             return Some(Learned { source: Source::Key { key: k.key.clone(), shift: k.shift }, setup_changed: false });
         }
@@ -90,7 +115,35 @@ impl Learn {
                 }
             };
         }
+        if let Some(learned) = self.hear_mqtt(mqtt) {
+            return Some(learned);
+        }
         self.hear_dmx(dmx).map(|source| Learned { source, setup_changed: false })
+    }
+
+    /// A switch that flipped, a level that travelled, or a topic nobody has
+    /// set up yet that said something new (which then joins its connection).
+    fn hear_mqtt(&mut self, mqtt: &MqttHub) -> Option<Learned> {
+        // The filter lapses a moment after the last ask; the learn keeps asking.
+        mqtt.watch(None);
+        for e in mqtt.events_since(self.mqtt_since) {
+            self.mqtt_since = e.seq;
+            match e.topic_id {
+                Some(topic_id) => {
+                    let from = self.mqtt_values.iter().find(|v| v.0 == e.connection && v.1 == topic_id).map_or(0.0, |v| v.2);
+                    let moved = if e.binary { e.value > 0.5 } else { (e.value - from).abs() > TRAVEL };
+                    if moved {
+                        return Some(Learned { source: Source::Mqtt { connection_id: e.connection, topic_id }, setup_changed: false });
+                    }
+                }
+                None => {
+                    if let Some((topic_id, added)) = mqtt.adopt(&e, self.mqtt_settle) {
+                        return Some(Learned { source: Source::Mqtt { connection_id: e.connection, topic_id }, setup_changed: added });
+                    }
+                }
+            }
+        }
+        None
     }
 
     fn hear_controllers(&mut self, controllers: &InputControllerManager) -> Option<Heard> {
@@ -157,6 +210,7 @@ mod tests {
     struct Rig {
         mgr: InputControllerManager,
         dmx: DmxInputHub,
+        mqtt: MqttHub,
     }
 
     impl Rig {
@@ -172,12 +226,20 @@ mod tests {
             ));
             let dmx = DmxInputHub::idle();
             dmx.set_inputs(&[DmxInputConfig::new_art_net(4, "Desk")]);
-            Self { mgr, dmx }
+            let mqtt = MqttHub::idle();
+            let mut home = crate::mqtt::MqttConnection::new(7, "Home");
+            home.topics = vec![
+                crate::mqtt::MqttTopic { id: 1, topic: "k/switch".into(), binary: true, ..crate::mqtt::MqttTopic::new(1) },
+                crate::mqtt::MqttTopic { id: 2, topic: "k/dimmer".into(), max: 100.0, ..crate::mqtt::MqttTopic::new(2) },
+            ];
+            mqtt.set_connections(&[home]);
+            Self { mgr, dmx, mqtt }
         }
 
         fn learn(&self) -> Learn {
-            let mut l = Learn::start(&self.mgr.shared, &self.dmx);
+            let mut l = Learn::start(&self.mgr.shared, &self.dmx, &self.mqtt);
             l.settle = Duration::ZERO;
+            l.mqtt_settle = Duration::ZERO;
             l
         }
 
@@ -189,7 +251,7 @@ mod tests {
         }
 
         fn poll(&mut self, l: &mut Learn) -> Option<Learned> {
-            l.poll(&[], &mut self.mgr, &self.dmx)
+            l.poll(&[], &mut self.mgr, &self.dmx, &self.mqtt)
         }
     }
 
@@ -204,7 +266,7 @@ mod tests {
         assert_eq!(rig.poll(&mut l), None);
         let keys = [KeyPress { key: "Q".into(), shift: true }, KeyPress { key: "W".into(), shift: false }];
         assert_eq!(
-            l.poll(&keys, &mut rig.mgr, &rig.dmx),
+            l.poll(&keys, &mut rig.mgr, &rig.dmx, &rig.mqtt),
             Some(Learned { source: Source::Key { key: "Q".into(), shift: true }, setup_changed: false })
         );
     }
@@ -278,10 +340,65 @@ mod tests {
     fn dmx_waits_for_the_settle_time() {
         let mut rig = Rig::new();
         rig.dmx.apply_dmx(0, &[0; 4], Ipv4Addr::new(2, 0, 0, 1));
-        let mut l = Learn::start(&rig.mgr.shared, &rig.dmx);
+        let mut l = Learn::start(&rig.mgr.shared, &rig.dmx, &rig.mqtt);
         rig.dmx.apply_dmx(0, &[0, 9, 0, 0], Ipv4Addr::new(2, 0, 0, 1));
         assert_eq!(rig.poll(&mut l), None, "the other channels of a group may still be on their way");
         l.settle = Duration::ZERO;
+        assert!(rig.poll(&mut l).is_some());
+    }
+
+    fn mqtt_source(topic_id: u32) -> Source {
+        Source::Mqtt { connection_id: 7, topic_id }
+    }
+
+    #[test]
+    fn a_known_switch_counts_when_it_goes_on_and_a_known_level_when_it_has_travelled() {
+        let mut rig = Rig::new();
+        rig.mqtt.apply_message(7, "k/switch", b"OFF", false);
+        rig.mqtt.apply_message(7, "k/dimmer", b"50", false);
+        let mut l = rig.learn();
+        rig.mqtt.apply_message(7, "k/switch", b"OFF", false);
+        rig.mqtt.apply_message(7, "k/dimmer", b"55", false);
+        assert_eq!(rig.poll(&mut l), None, "a touch is not a move, and no news is none");
+        rig.mqtt.apply_message(7, "k/dimmer", b"90", false);
+        assert_eq!(rig.poll(&mut l), Some(Learned { source: mqtt_source(2), setup_changed: false }));
+        let mut l = rig.learn();
+        rig.mqtt.apply_message(7, "k/switch", b"ON", false);
+        assert_eq!(rig.poll(&mut l), Some(Learned { source: mqtt_source(1), setup_changed: false }));
+        let mut l = rig.learn();
+        rig.mqtt.apply_message(7, "k/switch", b"OFF", false);
+        assert_eq!(rig.poll(&mut l), None, "a release alone says nothing");
+    }
+
+    #[test]
+    fn an_unknown_topic_is_added_to_its_connection_once_the_filter_has_settled() {
+        let mut rig = Rig::new();
+        let mut l = rig.learn();
+        // The broker has not answered the subscription yet: nothing counts.
+        rig.mqtt.apply_message(7, "garage/door/state", b"open", false);
+        assert_eq!(rig.poll(&mut l), None);
+        rig.mqtt.set_filter_ready(7, true);
+        // What the broker kept is state and carries the retain flag.
+        rig.mqtt.apply_message(7, "garage/door/state", b"closed", true);
+        assert_eq!(rig.poll(&mut l), None, "retained messages are not events");
+        rig.mqtt.apply_message(7, "garage/door/state", b"open", false);
+        let found = rig.poll(&mut l).expect("heard");
+        assert!(found.setup_changed);
+        let Source::Mqtt { connection_id: 7, topic_id } = found.source else { panic!("not an mqtt topic") };
+        let topics = rig.mqtt.export()[0].topics.clone();
+        let added = topics.iter().find(|t| t.id == topic_id).expect("it exists now");
+        assert_eq!((added.topic.as_str(), added.name.as_str(), added.binary), ("garage/door/state", "garage door", true));
+    }
+
+    #[test]
+    fn what_arrives_inside_the_settling_time_is_not_heard() {
+        let mut rig = Rig::new();
+        let mut l = Learn::start(&rig.mgr.shared, &rig.dmx, &rig.mqtt);
+        rig.mqtt.set_filter_ready(7, true);
+        rig.mqtt.apply_message(7, "a/b", b"ON", false);
+        assert_eq!(rig.poll(&mut l), None, "the broker may be handing over what it kept");
+        l.mqtt_settle = Duration::ZERO;
+        rig.mqtt.apply_message(7, "a/c", b"ON", false);
         assert!(rig.poll(&mut l).is_some());
     }
 

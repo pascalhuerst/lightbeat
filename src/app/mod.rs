@@ -13,3 +13,4 @@ pub(crate) mod bookmarks;
 pub(crate) mod help;
 pub(crate) mod setup_start;
 pub(crate) mod mappings;
+pub(crate) mod network;

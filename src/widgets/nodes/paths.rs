@@ -48,6 +48,8 @@ fn explicit(label: &str) -> Option<&'static str> {
         "Push 1" => "input/push1",
         "Launchpad S" => "input/launchpad",
         "MIDI Output" => "output/midi",
+        "MQTT Input" => "input/mqtt",
+        "MQTT Output" => "output/mqtt",
         "Link Clock" => "clock/link",
         "Internal Clock" => "clock/internal",
         "Clock Gen" => "clock/gen",

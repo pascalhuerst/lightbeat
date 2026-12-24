@@ -132,6 +132,29 @@ A small MIDI controller makes a good control surface for a show: faders for brig
 - Input Controller
 - triggers-and-gates
 
+# Node: MQTT Input
+Switches and sensors from an MQTT broker as outputs: a wall switch, a door contact, a dimmer, a temperature.
+
+## Why
+Light switches and sensors around the house, built on ESPHome or bought as Zigbee, report to a broker. This node brings them into the patch: a switch can start a scene or flash an effect, a dimmer can set a master, a door contact can fade the room. The connection and its topics are set up once in Setup, MQTT; the node only picks which of them it uses.
+
+## How
+- Pick the connection in the inspector, then press "Add output" for each topic you want and choose the topic. Topics are added in Setup, MQTT, by typing them or with Learn topic: flip the switch and it appears.
+- Choose what the output gives. A Value is 0 to 1 through the topic's min and max. A Gate is high while the switch is on. A trigger on press or on release gives a pulse each time it goes on or off.
+- A tap is never lost between two ticks: the presses and releases are counted as they arrive and the node reads the count. A switch that was already on when the connection came up is not a press.
+- Name an output to name its port. Without a name the ports are "out 1", "out 2" and so on. Up to 32 outputs.
+- This is for switches and sensors. A message takes a few milliseconds across the network and more through a busy broker, so it is not for anything that has to be on the beat.
+- To send values back, for example to light the lamp of a switch, use MQTT Output.
+
+## Outputs
+- out N: The topic you chose for output N. The type is a number, or a logic signal for gates and pulses.
+
+## See
+- mqtt
+- mappings
+- MQTT Output
+- triggers-and-gates
+
 # Node: Push 1
 The Ableton Push 1 pad grid and buttons, grouped as events with an address, and a way to light its LEDs.
 
@@ -566,6 +589,7 @@ The button is the basic control for triggering things by hand: a flash, a strobe
 
 ## How
 - In Trigger mode a click gives one short pulse. In Toggle mode a click flips the output between 1 and 0, and it stays.
+- A trigger is only a tick long, so the button flashes to show it fired: it lights while you hold the mouse down and fades out in a fraction of a second. It flashes the same when a key, a controller or the input fires it.
 - A new button has no input. Switch on Input enabled to wire a signal in. In Trigger mode a rising edge on the input fires the pulse as if you clicked. In Toggle mode the button follows the input: lit when the input is high.
 - With an input wired in Toggle mode you can take over by hand if you switch on Allow mouse override. A click then holds the button at the other state. Choose how it is given back with Reset.
 - Clear on reset: a double-click gives control back to the input. Pickup increase: control goes back when the input goes high while you hold the button off. Pickup decrease: when the input goes low while you hold it on.
@@ -601,6 +625,7 @@ For a row of scenes or flashes you do not want to wire twenty single Buttons. A 
 ## How
 - Rows and Cols in the inspector, 1 to 16 each. Cells are named "row,column", counted from 1, so 2,3 is the second row, third column.
 - Mode is Trigger or Toggle, for all cells together, and works like on a single Button: a click gives a pulse, or flips a switch.
+- In Trigger mode a cell flashes and fades when it fires, from a click, a mapped key or its input.
 - Switch on Inputs enabled to get an input port for each cell. They behave like the input of a Button. Allow mouse override and Reset also work as on a Button, in Toggle mode.
 - bus carries all cells on one wire, in rows from the left, lane 1 first. The bus has at most 64 lanes: a bigger grid is cut off at the 64th cell, but its cells keep their single outputs.
 - Feed the bus into a node that handles lanes, or take a cell out with Bus Pick. See the topic on buses.

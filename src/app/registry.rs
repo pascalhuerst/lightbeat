@@ -19,6 +19,8 @@ use crate::engine::nodes::io::dmx_input::DmxInputProcessNode;
 use crate::engine::nodes::io::input_controller::InputControllerProcessNode;
 use crate::engine::nodes::io::midi_input::MidiInputProcessNode;
 use crate::engine::nodes::io::midi_output::MidiOutputProcessNode;
+use crate::engine::nodes::io::mqtt_input::MqttInputProcessNode;
+use crate::engine::nodes::io::mqtt_output::MqttOutputProcessNode;
 use crate::engine::nodes::io::push1::Push1ProcessNode;
 use crate::engine::nodes::io::launchpad::LaunchpadProcessNode;
 use crate::engine::nodes::io::x1::X1ProcessNode;
@@ -93,6 +95,8 @@ use crate::widgets::nodes::io::dmx_input::DmxInputWidget;
 use crate::widgets::nodes::io::input_controller::InputControllerWidget;
 use crate::widgets::nodes::io::midi_input::MidiInputWidget;
 use crate::widgets::nodes::io::midi_output::MidiOutputWidget;
+use crate::widgets::nodes::io::mqtt_input::MqttInputWidget;
+use crate::widgets::nodes::io::mqtt_output::MqttOutputWidget;
 use crate::widgets::nodes::io::push1::Push1Widget;
 use crate::widgets::nodes::io::launchpad::LaunchpadWidget;
 use crate::widgets::nodes::io::x1::X1Widget;
@@ -158,6 +162,7 @@ pub(crate) struct NodeContext {
     pub input_controllers: crate::input_controller::SharedControllers,
     pub audio_inputs: crate::audio::manager::SharedAudioInputs,
     pub dmx_inputs: crate::dmx_input::DmxInputHub,
+    pub mqtt: crate::mqtt::MqttHub,
     pub midi_hub: crate::midi_io::MidiHub,
     pub midi_learned: widgets::nodes::io::midi_common::SharedLearned,
     pub gradient_library: widgets::nodes::math::gradient_source::SharedGradientLibrary,
@@ -166,6 +171,8 @@ pub(crate) struct NodeContext {
     pub stack_names: widgets::nodes::output::effect::SharedStackNames,
     pub portals: engine::nodes::meta::portal::SharedPortalRegistry,
     pub effect_hub: engine::effects::EffectHub,
+    /// What guests stream in, for Remote Layer.
+    pub layers: Arc<crate::net::layer::hub::LayerHub>,
     pub object_store: crate::dmx_io::SharedObjectStore,
     /// Beat subscriptions an engine constructor asked for. The beat clock is
     /// not a handle that can be cloned, so the app registers them afterwards.
@@ -290,6 +297,17 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         "Output", "MIDI Output", (32, 1),
         |id, s, ctx| Box::new(MidiOutputWidget::new(id, s, ctx.midi_hub.clone(), ctx.midi_learned.clone())),
         |id, ctx| Box::new(MidiOutputProcessNode::new(id, ctx.midi_hub.clone())),
+    ));
+    // The status port and up to 32 topics.
+    table.push(node(
+        "Input", "MQTT Input", (0, 33),
+        |id, s, ctx| Box::new(MqttInputWidget::new(id, s, ctx.mqtt.clone())),
+        |id, ctx| Box::new(MqttInputProcessNode::new(id, ctx.mqtt.clone())),
+    ));
+    table.push(node(
+        "Output", "MQTT Output", (32, 1),
+        |id, s, ctx| Box::new(MqttOutputWidget::new(id, s, ctx.mqtt.clone())),
+        |id, ctx| Box::new(MqttOutputProcessNode::new(id, ctx.mqtt.clone())),
     ));
     // 26 outputs (incl. "connected"), 21 inputs (see push1.rs). 32/32 gives headroom.
     table.push(node(
@@ -756,6 +774,14 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, s, ctx| Box::new(widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::CHASE_LOOP, ctx.stack_names.clone())),
         |id, ctx| Box::new(EffectNode::new(id, Chase::default(), ctx.effect_hub.clone())),
     ));
+    table.push(node(
+        "Effect", widgets::nodes::output::effect::REMOTE_LAYER.type_name, (1, 0),
+        |id, s, ctx| Box::new(
+            widgets::nodes::output::effect::EffectWidget::new(id, s, widgets::nodes::output::effect::REMOTE_LAYER, ctx.stack_names.clone())
+                .with_layers(ctx.layers.clone()),
+        ),
+        |id, ctx| Box::new(EffectNode::new(id, engine::effects::remote::RemoteLayer::new(ctx.layers.clone()), ctx.effect_hub.clone())),
+    ));
     // The panel starts a heading whenever the category changes, so the entries
     // of one group must be next to each other.
     table.sort_by_key(|d| CATEGORIES.iter().position(|c| *c == d.category).unwrap_or(CATEGORIES.len()));
@@ -788,6 +814,7 @@ impl LightBeatApp {
             input_controllers: self.input_controllers.shared.clone(),
             audio_inputs: self.audio_inputs.shared.clone(),
             dmx_inputs: self.dmx_inputs.clone(),
+            mqtt: self.mqtt.clone(),
             midi_hub: self.midi_hub.clone(),
             midi_learned: self.midi_learned.clone(),
             gradient_library: self.gradient_library.clone(),
@@ -796,6 +823,7 @@ impl LightBeatApp {
             stack_names: self.stack_names.clone(),
             portals: self.portals.clone(),
             effect_hub: self.effect_hub.clone(),
+            layers: self.net.layers().clone(),
             object_store: self.object_store.clone(),
             wanted_beats: Rc::new(RefCell::new(Vec::new())),
         }
@@ -893,6 +921,7 @@ pub(crate) fn test_context() -> NodeContext {
         input_controllers: crate::input_controller::InputControllerManager::new().shared,
         audio_inputs: crate::audio::manager::AudioInputManager::new().shared,
         dmx_inputs: crate::dmx_input::DmxInputHub::idle(),
+        mqtt: crate::mqtt::MqttHub::idle(),
         midi_hub: crate::midi_io::MidiHub::idle(),
         midi_learned: widgets::nodes::io::midi_common::new_shared_learned(),
         gradient_library: widgets::nodes::math::gradient_source::new_shared_gradient_library(),
@@ -901,6 +930,7 @@ pub(crate) fn test_context() -> NodeContext {
         stack_names: widgets::nodes::output::effect::new_shared_stack_names(),
         portals: Arc::new(parking_lot::Mutex::new(engine::nodes::meta::portal::PortalRegistry::default())),
         effect_hub: engine::effects::EffectHub::new(),
+        layers: Arc::new(crate::net::layer::hub::LayerHub::default()),
         object_store: crate::dmx_io::new_shared_object_store(),
         wanted_beats: Rc::new(RefCell::new(Vec::new())),
     }
@@ -927,6 +957,8 @@ mod tests {
         ("DMX Input", &["input", "outputs"]),
         ("MIDI Input", &["entries", "port"]),
         ("MIDI Output", &["entries", "port"]),
+        ("MQTT Input", &["connection", "entries"]),
+        ("MQTT Output", &["connection", "entries"]),
         ("Push 1", &["controller_id"]),
         ("X1", &["controller_id"]),
         ("Launchpad S", &["controller_id"]),
@@ -962,7 +994,7 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "mode", "name", "parent", "targets"]),
+        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "list_height", "mode", "name", "output", "parent", "surface_list_height", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
         ("Wave Loop", &["stack", "name"]),
@@ -971,6 +1003,7 @@ mod tests {
         ("Comet Burst", &["stack", "name"]),
         ("Flash Burst", &["stack", "name"]),
         ("Chase Loop", &["stack", "name"]),
+        ("Remote Layer", &["stack", "name", "guest", "layer"]),
     ];
 
     #[test]
@@ -1214,6 +1247,7 @@ mod tests {
         let mut expected = vec![
             // Hardware and setup-bound inputs.
             "Link Clock", "Internal Clock", "Input Controller", "DMX Input", "MIDI Input", "MIDI Output",
+            "MQTT Input", "MQTT Output",
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
             "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Picker", "Peak Level Meter",
@@ -1223,7 +1257,7 @@ mod tests {
             // The bus tools themselves.
             "Bus Merge", "Bus Split", "Bus Pick",
         ];
-        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop"]);
+        expected.extend(["Fill", "Bar", "Wave Loop", "Ripple Burst", "Spark Burst", "Comet Burst", "Flash Burst", "Chase Loop", "Remote Layer"]);
         expected.sort();
         assert_eq!(limited, expected);
     }
@@ -1348,6 +1382,7 @@ mod tests {
             if !widget.shows_on_surfaces() {
                 continue;
             }
+            widget.set_surface(true);
             let layout = widget.layout();
             let cell = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), widget.surface_size());
             let content = cell_content_rect(cell, &layout, 1.0);
@@ -1357,6 +1392,50 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "content outside its cell:\n{}", bad.join("\n"));
+    }
+
+    /// The Effect Stack with a picture and layers, at every zoom, on the canvas
+    /// and in a Desk cell, with the splitter anywhere from no list to a list
+    /// bigger than the node: its content never leaves its rect.
+    #[test]
+    fn an_effect_stack_stays_inside_its_rect_with_any_split_at_every_zoom() {
+        use crate::engine::effects::stack::{PreviewStrip, StackDisplay};
+        use widgets::nodes::node::StackMember;
+        let ctx = context();
+        let desc = node_table().into_iter().find(|d| d.name == "Effect Stack").unwrap();
+        let mut bad = Vec::new();
+        for on_surface in [false, true] {
+            for split in [None, Some(0.0), Some(10.0), Some(60.0), Some(500.0)] {
+                for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                    let shared = new_shared_state(desc.channels.0, desc.channels.1);
+                    let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
+                    shared.lock().display = Some(Box::new(StackDisplay {
+                        pixels: 32, preview: vec![strip(0), strip(1), strip(2)], rows: 3,
+                        levels: Vec::new(), scenes: None,
+                    }));
+                    let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
+                    let members = (1..=3u64)
+                        .map(|n| StackMember { node_id: NodeId(n), label: format!("fx {n}"), kind: "Burst", type_name: "Ripple Burst" })
+                        .collect();
+                    let key = if on_surface { "surface_list_height" } else { "list_height" };
+                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", key: split })), &[]);
+                    widget.set_stack_members(members);
+                    let (content, used) = if on_surface {
+                        widgets::nodes::node::NodeWidget::set_surface(widget.as_mut(), true);
+                        let layout = widget.layout();
+                        let cell = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), widget.surface_size() * zoom);
+                        let content = widgets::nodes::panel::cell_content_rect(cell, &layout, zoom);
+                        (content, draw_in(widget.as_mut(), content, zoom))
+                    } else {
+                        drawn_extent(widget.as_mut(), None, zoom)
+                    };
+                    if overflow(content, used) > 1.5 {
+                        bad.push(format!("surface {on_surface}, split {split:?}, zoom {zoom}: content {:?}, used {:?}", content.size(), used.size()));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "content outside its rect:\n{}", bad.join("\n"));
     }
 
     /// A group whose cells are mapped paints an LED in the corner of each, over

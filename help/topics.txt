@@ -118,6 +118,9 @@ An effect is a small node that draws a picture of light: a fill, a bar, a wave, 
 ## Stacks inside stacks
 A stack can be sent to another stack with "Send to" in its inspector. It then appears in that stack's list like an effect, with its own blend, opacity, mute and solo. Only root stacks write to fixtures. Two roots on one group is allowed but you are warned, since they would fight over it.
 
+## The picture
+A stack shows the image it makes, laid out like your group. A handle under it splits the node between the picture and the layer list: drag it, or double-click to reset. On the Desk the picture comes first and the list is hidden until you pull it up.
+
 ## Layers and scenes
 A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
 
@@ -354,6 +357,14 @@ Press Tab to switch between the Patch and the Desk, or use View, Desk. Tab does 
 - The snapshots of a node can be shown as a row of buttons.
 - Items are placed on the current page. Drag an item's title to move it, drag its corner to resize it. They snap to a grid. Right-click an item for Show in patch, Fit to content and Remove from Desk, and for Learn mapping, which makes a key, a controller or a DMX channel play it. A mapped item has a small LED in its corner; see Mappings.
 
+- An Effect Stack on the Desk is mainly its picture, and it grows with the item. Drag the grip at the item's bottom edge up to show the layer list under it, double-click the grip to hide it again.
+
+## Selecting and moving several
+- On an unlocked Desk, click an item's title strip or its frame to select it; a control inside the item keeps working as a control. Ctrl or Shift and a click add an item to the selection or take it out. A click on empty space clears it.
+- Drag on empty space to draw a band: every item it touches is selected, and Ctrl or Shift keeps what was selected. Drag the title of a selected item to move all selected items together; they keep their arrangement and stop together at the top left edge of the page.
+- Ctrl+A selects every item of the page, Esc clears the selection, Delete takes the selected items off the Desk (the nodes stay in the patch) and the arrow keys move them one grid cell. In Map mode and while a mapping waits to be learned, Esc belongs to those first.
+- A selected item shows its node in the inspector, when the node is on the level that is open in the patch. The right-click menu of a selected item works on all selected items. Lock or change the page and the selection is gone.
+
 ## Pages
 The tabs at the top are pages. Add a page with the Page button, double-click a tab to rename it, and use the arrows to move it. The pages are saved with the project.
 
@@ -374,7 +385,7 @@ Placement is not copied when you duplicate or paste, and it is per instance of a
 - XY Pad
 
 # Topic: mappings | Mappings
-A mapping makes a key, a control of a hardware controller or a channel of a DMX desk drive a setting or a control of a node. You do not wire it: you say "this one" and then press or move the thing, and from then on it works.
+A mapping makes a key, a control of a hardware controller, a channel of a DMX desk or an MQTT topic drive a setting or a control of a node. You do not wire it: you say "this one" and then press or move the thing, and from then on it works.
 
 ## Why
 - Play a fader or a button of the Desk from a keyboard key, a MIDI controller or a lighting desk, without a node for the device in the patch.
@@ -382,28 +393,28 @@ A mapping makes a key, a control of a hardware controller or a channel of a DMX 
 
 ## Learning one
 - Right-click the control and choose Learn mapping: a node in the patch, an item on the Desk, or the name of a setting in the inspector. A fader, a button and other controls with a single obvious control ask for nothing more. A node with several controls or settings, such as a fader group, offers them in a list.
-- The canvas shows a banner and the node pulses. Press a key, move a control of a controller, or move a channel on your DMX desk. The first one that moves is taken. Esc or Cancel stops.
+- The canvas shows a banner and the node pulses. Press a key, move a control of a controller, move a channel on your DMX desk, or flip a switch on an MQTT topic. The first one that moves is taken. Esc or Cancel stops.
 - The banner then says what was mapped, and tells you when the same source already drives something else (both keep working) or when the key took over a shortcut. The node is selected so its inspector shows the new mapping.
 - Learning again with the arrows button of a mapping replaces its source and keeps its range and options.
 
 ## The LED
 Everything that is mapped has a tiny LED in its top right corner, like the activity light of a MIDI interface: a node on the canvas, an item on the Desk, a cell of a front panel, each fader of a fader group and each button of a button group, the name of a setting in the inspector, and the first column of the lists of mappings. They all look and behave the same.
 - Dim: it is mapped and nothing is happening. It lights up and fades back over about a third of a second when the source does something, so you see which key or fader drives what.
-- A hollow orange ring: the controller, input or DMX channel of a mapping, or the setting or control it drives, is not there. The mapping is kept.
+- A hollow orange ring: the controller, input, DMX channel or MQTT topic of a mapping, or the setting or control it drives, is not there. The mapping is kept.
 - A pulsing ring: a learn waits for this control.
 - A thin ring: Map mode is on and this control has no mapping yet.
 - Hover the LED to read what drives what. Click it for a small window with the mappings of that one thing: Learn again, Remove, and Add another mapping. It closes on a click outside or Esc. On a locked Desk, and in the Desk's full screen, hovering works and clicking does nothing.
 - View, Show mapping LEDs hides the LEDs on the canvas and the Desk. The inspector and the lists always show them, and so does Map mode.
 
 ## Map mode
-Map mode, in the View menu and as a button in the status bar, puts a thin ring on every control without a mapping: control nodes on the canvas and the Desk, each cell of a group, and every setting in the inspector that can be mapped. Click a ring, then press a key or move a controller or a DMX channel: that is it, and Map mode stays on for the next one. A node with several controls, such as an XY pad, asks which one in a small window.
+Map mode, in the View menu and as a button in the status bar, puts a thin ring on every control without a mapping: control nodes on the canvas and the Desk, each cell of a group, and every setting in the inspector that can be mapped. Click a ring, then press a key, move a controller or a DMX channel, or flip an MQTT switch: that is it, and Map mode stays on for the next one. A node with several controls, such as an XY pad, asks which one in a small window.
 - Switching it on opens the Mappings window, to see what you are making. Switching it off leaves it open.
 - Esc leaves Map mode when nothing is waiting; while a learn waits, Esc cancels only the learn.
 - A locked Desk shows the rings but says so in the banner: unlock the Desk to map.
 
 ## Options
 - Range: the part of the setting's range the source covers, in the setting's own units. Swapping the ends inverts it.
-- When it moves: for a fader or a DMX channel, Jump sets the value at once and Pick up waits until the source has reached the value the setting has now, so nothing jumps.
+- When it moves: for a fader, a DMX channel or an MQTT level, Jump sets the value at once and Pick up waits until the source has reached the value the setting has now, so nothing jumps.
 - On a press: for a key or a button, Hold is on while it is down, Toggle flips each press, Step goes to the next option of a dropdown.
 
 ## Keys and shortcuts
@@ -421,6 +432,7 @@ A key that is the source of a mapping in the open project does not do its usual 
 ## See
 - desk
 - hardware
+- mqtt
 - promoted-params
 - snapshots
 - navigation
@@ -469,6 +481,7 @@ The picture under the group's name is where you arrange the group. It shows what
 - Click an item to select it. Its numbers appear under the picture: start, end, reverse and height for a strip, X and Y for a fixture.
 - Drag a strip by its body to move it left and right and up and down. Drag one end to change the start or the end. Drag an end past the other one and the strip is reversed.
 - Drag a fixture to place it.
+- Identify under the group's name, or beside the numbers of the selected item, lights the group or that item at full white and stays on until you click it again. The lit strips and dots are drawn in the lamp colour, and the group follows members you add or remove while it is on. A bar at the top of every Setup page says what is lit and has a Stop button.
 - Dragging snaps to 0, the middle, 1 and to the ends and heights of the other items. Hold Shift to drag freely.
 - Items you have not moved stand where the effects put them by themselves: strips in rows by their order and span, fixtures spread along the middle line. Moving one makes its place your own.
 - Spread evenly puts the fixtures along the axis in the order of the member list. Reset layout, which asks twice, goes back to the automatic places.
@@ -527,7 +540,7 @@ Setup is where you describe your hardware: what lights you have, where they are 
 ## Three areas and a start
 The list on the left holds the pages of the window, grouped under three captions. Each page starts with its name and one sentence that says what it is for. The Setup keeps the page you used last, and opens on Start while nothing is set up yet.
 - Start: a checklist with five steps from an empty setup to light. Each step has a button that takes you there.
-- Devices: DMX outputs, Audio inputs, Controllers and DMX inputs, the things that connect LightBeat to the outside.
+- Devices: DMX outputs, Audio inputs, Controllers, DMX inputs and MQTT, the things that connect LightBeat to the outside.
 - Rig: Fixture types, Fixtures and Groups, the lights you have and how they are arranged.
 - Library: Palettes and Gradients, colors you reuse.
 
@@ -541,19 +554,19 @@ When all five are done the page says that light is set up. The list stays, so yo
 
 ## Devices
 - DMX outputs: how DMX leaves the computer, Art-Net or sACN. It also lists Art-Net nodes it finds on the network.
-- Audio inputs, Controllers, DMX inputs: the inputs that nodes read.
+- Audio inputs, Controllers, DMX inputs, MQTT: the inputs that nodes read.
 
 ## Rig
 - Fixture types: what the channels of a kind of fixture are, including LED strips with their pixel layout. Add from preset starts from a ready-made one (dimmer, RGB, RGBW, moving head, LED strip) that you can edit.
-- Fixtures: the lights themselves, each of a fixture type with a DMX address and an output. Add fixtures makes a run of them at once, from a fixture type or a built-in one, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose output is missing is marked, because it sends nothing. A Ch cell in red means the fixture overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per fixture: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Hold the light bulb button of a row, or Identify for the selection, to light those fixtures at full white while you hold it.
-- Groups: the fixtures that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis. Each group and each selected member has its own Identify button.
+- Fixtures: the lights themselves, each of a fixture type with a DMX address and an output. Add fixtures makes a run of them at once, from a fixture type or a built-in one, and puts them in a group. Tick rows to change several together: output, universe, renumbering, a group, or delete. Shift+click ticks a range. A row whose output is missing is marked, because it sends nothing. A Ch cell in red means the fixture overlaps another or runs past channel 512; hover it to see which. Below the table, the universe map shows every universe as a bar of 512 channels with a block per fixture: click a block to select it, drag it to move its start channel, and see where the fixtures you are about to add will land. Click the light bulb button of a row, or Identify for the selection, to light those fixtures at full white. It stays on, the button and the fixtures are marked, and a bar at the top of every Setup page and a light in the status bar say so; click again, or press Stop, to turn it off.
+- Groups: the fixtures that act as one picture, arranged in the Space picture where each strip and fixture sits on the 0..1 axis. Each group and each selected member has its own Identify switch, which stays on until you click it again.
 
 ## Library
 - Palettes: sets of four colors. Under them, on the same page, the palette groups that Palette Select picks from.
 - Gradients: saved gradient presets.
 
 ## Seeing that a device works
-Every device row shows that it is alive, as in a DAW. A DMX output says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, a controller a light that blinks on every message from the device, and a DMX input a light and the packets per second of each universe. They only move while their page is open.
+Every device row shows that it is alive, as in a DAW. A DMX output says Sending with its rate and number of universes, Idle, or Error with the reason. An audio input has a level meter, a controller a light that blinks on every message from the device, a DMX input a light and the packets per second of each universe, and an MQTT connection a light on every message and its state. They only move while their page is open.
 
 ## Setup and project
 The setup is saved in setup.json and it is not part of the project. It is written a couple of seconds after a change and when you quit. Nodes in a project refer to setup things by number or name, so a project needs a setup that has them. File, Export setup writes the setup to a file you can carry, and Import setup replaces the setup with one from a file.
@@ -579,6 +592,7 @@ LightBeat reads controllers, MIDI devices, audio inputs and other lighting desks
 - Input Controller nodes read a virtual controller from Setup, Controllers, a slot that remembers learned controls even when the device is unplugged. The X1 and the pad controllers Launchpad S and Push 1 have their own nodes.
 - MIDI Input and MIDI Output are self-contained. The device and the list of controls belong to the node and are saved in the project. Press Learn and move a control to add it.
 - Audio Input reads an audio input from Setup, Audio inputs, and has analyzers: a beat clock, levels, spectrum bands, drum triggers, brightness, build-up and drop, loudness and key.
+- MQTT Input and MQTT Output read and write topics of an MQTT broker: wall switches, sensors and smart-home devices (see the MQTT topic).
 - DMX Input receives Art-Net from another lighting desk. List the universes in Setup, DMX inputs, then build the outputs of the node: values, colors, positions, gates, triggers and selectors.
 
 ## The connected output
@@ -599,11 +613,50 @@ Hardware that is not found shows as Waiting, with an empty meter or a dark light
 - Input Controller
 - MIDI Input
 - MIDI Output
+- MQTT Input
+- MQTT Output
 - Audio Input
 - DMX Input
 - X1
 - Launchpad S
 - Push 1
+- mqtt
+
+# Topic: mqtt | MQTT
+MQTT is how many switches, sensors and smart-home systems talk to each other: devices publish short messages to named topics at a broker, and whoever subscribes to a topic gets them. LightBeat connects to a broker as one more client, reads topics as signals, can learn a topic as the source of a mapping, and publishes values back.
+
+## Setting it up
+- The broker is a program on some computer, most often Mosquitto, which a Home Assistant installation has as an add-on. Setup, MQTT: add a connection, enter the broker's address, the port (1883 unless you changed it) and, if the broker wants one, a user name and password. The connection shows Connected when it works, or the reason when it does not, and tries again every few seconds up to half a minute apart.
+- The password is stored in setup.json in clear text, and also in an exported setup. Use a broker account that can only do what LightBeat needs.
+- Only plain TCP is supported. A broker that accepts only TLS connections cannot be reached; give it a plain port on the local network.
+
+## Topics
+- Add a topic by typing it, with Learn topic (press it, then flip the switch or move the sensor: the first topic that changes is added with a name taken from its last levels), or from Browse, which lists what the broker has been saying under the learn filter, each with Add. The learn filter is # (everything) by default; narrow it, for example to kitchen/#, on a busy broker.
+- Messages the broker kept (retained) arrive the moment a topic is subscribed. They set the value but are not taken for a press, and Learn ignores them.
+- A topic's payload becomes a number. Plain numbers are read as they are. The words ON, OFF, true, false, online, offline, open, closed, pressed, released and similar, in any case, are 1 and 0, and a topic that sends words is an on/off topic. A JSON payload is read at a key you give, such as state or attributes.brightness. Min and max say which numbers are 0 and 1, so 0 to 255 or 0 to 100 gives a level from 0 to 1; 0..1, 0..100 and 0..255 are one click.
+
+## ESPHome
+Give the device the mqtt: component with the broker's address. By default it publishes every entity under its own name: <device>/switch/<id>/state, <device>/binary_sensor/<id>/state and <device>/sensor/<id>/state, with the payloads ON and OFF for switches and binary sensors and a plain number for sensors. A switch can also be set with <device>/switch/<id>/command. A wall switch built as a binary_sensor is the usual source for a mapping.
+
+## Home Assistant
+Home Assistant does not put its own entities on the broker by itself. Turn on the mqtt_statestream integration to publish every state change as <base topic>/<domain>/<entity>/state, or read devices that talk MQTT directly, as ESPHome and Zigbee2MQTT do. To control a Home Assistant entity from LightBeat, publish to a topic its MQTT entity listens to with MQTT Output.
+
+## Using it
+- MQTT Input gives topics as outputs: values, gates, or pulses for presses and releases. MQTT Output publishes values.
+- Learn mapping also listens to MQTT: press Learn, flip the switch, and it drives the control. A topic that is not in the setup yet is added to its connection on the way. A switch counts when it goes on; a level has to travel a tenth of its range.
+- This is for switches and sensors, not for anything on the beat: a message crosses the network and the broker, which takes some milliseconds and varies. Use it to start scenes, set masters and read the room, and keep the timing in the clocks.
+
+## What commonly goes wrong
+- The connection says "refused the user name or password": the broker wants a login, or this one is wrong.
+- Connected, but a topic never moves: its name has to match exactly, with the same upper and lower case. Use Browse to see what is really sent.
+- A topic with a value but no number: the payload is JSON, and the topic needs a key such as state.
+
+## See
+- setup
+- mappings
+- hardware
+- MQTT Input
+- MQTT Output
 
 # Topic: dmx-output | DMX output
 LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the fixtures of its group, each fixture turns them into the channels of its fixture type, and its DMX output sends the universe.
@@ -626,7 +679,7 @@ Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, wi
 - Nothing arrives: the output is disabled, or the fixture points at another output.
 - The colors are wrong: the layout letters do not match the strip.
 - Two fixtures overlap on the same channels: the Fixtures page shows them in red and in the universe map. In the DMX monitor, tick Fixtures in the Channels view to see a frame around the channels of each fixture.
-- You do not know which fixture a row is: hold its light bulb button in Setup, Fixtures. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win.
+- You do not know which fixture a row is: click its light bulb button in Setup, Fixtures. It lights the fixture and stays on, with a bar at the top of the Setup page and an Identify light in the status bar, until you click again, press Stop or Esc in the Setup window, delete what it lights, or load a project or setup. It uses the same overrides as the monitor and gives back what was there before. Blackout and Bypass still win, and the bar says so.
 
 ## See
 - setup
@@ -690,3 +743,96 @@ Opening a project before the setup it needs shows missing fixtures. Keep the bac
 - setup
 - subgraphs
 - getting-started
+
+# Topic: network | Network
+LightBeat can share its setup and its project with other LightBeat instances on the same network, and find the others. It is off until you switch it on in View, Network.
+
+## Why
+- Take over the setup of the main computer on a second one, so that fixtures, outputs and palettes are the same.
+- Open the project of another computer without carrying a file around.
+
+## Sharing
+Switch on "Share on the network". LightBeat then listens on the port shown (7700 by default) and announces itself under the name you give it. The window lists the addresses other computers can use. If the port is taken, the window says so; choose another one.
+
+## The PIN
+A six-digit PIN is made when you first share. Anyone who knows it can read your setup and your project, and nobody can without it. Regenerate makes a new one at once. After five wrong tries from one computer it is refused for 30 seconds. The PIN is the only protection and the traffic is not encrypted, so use it on a trusted local network only, and switch sharing off when you do not need it.
+
+## Loading from another instance
+Under "On this network" each instance found shows its name, version and project. Load setup works like Import Setup: what the setup refers to on the other computer (audio devices, MIDI ports, network addresses) is matched to this one, what does not match is listed, and Edit, Undo brings your setup back. Open project asks about unsaved changes like Open does, and the project arrives untitled and unsaved, named after where it came from. Each asks for the PIN of that instance once per session; it is never written to disk.
+
+## Staying in step
+After Load setup, LightBeat remembers where the setup came from. When that instance's setup changes, the Network window and the status bar say so and offer Update. Your own edits change nothing by themselves; you decide. Forget stops the watching.
+
+## When nothing is found
+Some networks block discovery. Type the address of the other computer (for example 192.168.1.20:7700) under "Connect to address".
+
+## What commonly goes wrong
+- Wrong PIN: the other computer shows its PIN in its own Network window.
+- No answer in time: the other LightBeat answers only while its window is being drawn, so it must not be minimised.
+- A newer file format: update this LightBeat first.
+
+## See
+- files
+- setup
+- web-desk
+- playing-together
+
+# Topic: playing-together | Playing together
+Two people, two laptops, one rig: the host is connected to the lights, the guest plays on their own computer and sends the picture over the network. The host stays the master of what reaches the lights.
+
+## Why
+- A second player with their own project, controllers and effects, without a second set of cables.
+- Nothing fights over the fixtures: the guest's light goes to the host as a layer, not to the devices.
+- The tempo is shared already by Ableton Link, so both sides beat together.
+
+## The recipe
+- Host: switch on "Share on the network" in View, Network. Note the name and the PIN.
+- Guest: open View, Network, find the host under "On this network" and click Load setup, so both have the same fixtures, groups and outputs. Enter the host's PIN when asked.
+- Guest: select a root Effect Stack and set its Output to Network. Build the look in that stack as usual; it still shows its picture, and it no longer writes to the fixtures on the guest.
+- Guest: in View, Network, switch on "Send layers here" next to the host. The window says "Sending 1 layer to ...".
+- Host: add a Remote Layer (Effect group), pick one of the host's stacks, then the guest and the layer in its inspector. The layer joins that stack's list and has blend, opacity, mute and solo like any other.
+
+## What each side sees
+The guest sees its own stack picture as always. The host sees the same picture in the Remote Layer and in the stack it is linked to, blended with the host's own layers. The host's Network window lists the layers coming in with their pixel counts and rates. The guest can send several stacks at once, each as a layer of its own.
+
+## The guest's own outputs
+Because the guest loaded the host's setup, its DMX outputs are the same ones: its other stacks (Output: Fixtures) would send to the very devices the host sends to, and the two would fight. The Network window warns while layers are being sent and the guest's outputs are on. Switch on Bypass in the status bar of the guest, or turn its outputs off in Setup. LightBeat does not do it for you.
+
+## What commonly goes wrong
+- "sends 948 pixels, this stack has 632": the two setups or the groups of the stacks differ. Load the host's setup again on the guest, and use the same groups.
+- The node says "waiting": nothing has come for a second. Is "Send layers here" on, is the guest's stack a root with Output: Network, and is the guest's window being drawn?
+- Wrong PIN: the guest asks again and forgets the wrong one.
+- At most 8 guests, with 8 layers each, can send to one host.
+
+## See
+- network
+- effect-stacks
+- setup
+- Remote Layer
+- Effect Stack
+
+# Topic: web-desk | The Desk in a browser
+Play the pages of the Desk from a phone, a tablet or another computer, with a browser and nothing installed. It is part of Network sharing, so it is off until you switch sharing on.
+
+## Why
+- A tablet next to the rig as a remote with real multi-touch: two faders at once.
+- A second person plays while you patch.
+
+## Opening it
+Switch on "Share on the network" in View, Network. The window lists "Desk in a browser" addresses, one per network address of this computer, for example http://192.168.1.20:7700/. Open one in the browser, type the PIN, and the pages of the Desk appear as tabs. The browser remembers the login until you regenerate the PIN or switch sharing off and on. The window counts the browsers that are connected.
+
+## What it shows
+The items of the Desk's pages in the places and sizes they have there, scaled to the width of the browser. A fader is a fader, a button a button (lit when it is on, flashing when it fires), the XY Pad a pad, the Color Picker three sliders and a swatch. A setting pinned to the Desk is a slider, a switch or a menu, and a snapshot row is a row of buttons. Displays, meters, scopes and effect stacks show their title and, where there is a single number or a colour, that value; their pictures are on the Desk only.
+
+## Playing
+Touch a fader anywhere and drag: it moves by how far you move, so it never jumps. Double tap a slider to put it back to its default. When someone else moves a control, it moves in your browser too, unless you are holding it. A browser can only play: it cannot move, resize, add or remove anything, whatever the Desk's lock says.
+
+## What commonly goes wrong
+- "Wrong PIN" or a lock-out: five wrong tries from one computer block it for 30 seconds.
+- "Reconnecting": the page tries again every second. Like the other network functions it works only while this LightBeat window is being drawn, so it must not be minimised.
+- The PIN was changed: every browser must type the new one.
+
+## See
+- desk
+- network
+- mappings

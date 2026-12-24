@@ -92,7 +92,7 @@ impl Rig {
             1,
             vec![(10, MidiSource::Cc { channel: 1, controller: 7 }), (11, MidiSource::Note { channel: 1, note: 36 })],
         )]));
-        let hub = SourceHub::new(controllers, crate::dmx_input::DmxInputHub::idle());
+        let hub = SourceHub::new(controllers, crate::dmx_input::DmxInputHub::idle(), crate::mqtt::MqttHub::idle());
         install(hub.clone());
         Self { node: Probe::new(), mappings: NodeMappings::default(), hub }
     }

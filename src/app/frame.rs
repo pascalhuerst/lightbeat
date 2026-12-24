@@ -28,6 +28,7 @@ impl LightBeatApp {
     pub(crate) fn update_frame(&mut self, ctx: &egui::Context) {
         self.frame_bookkeeping(ctx);
         self.update_mappings(ctx);
+        self.update_network(ctx);
 
         self.show_menu_bar(ctx);
 
@@ -38,9 +39,11 @@ impl LightBeatApp {
         self.show_preferences_window(ctx);
 
         self.show_setup_window(ctx);
-        // After the window, so that a frame without the Setup window or without
-        // a held button gives the lights back.
-        self.identify.frame_end(&self.dmx_shared);
+        // After the window, so that this frame's click is applied at once, and
+        // outside it, so that identify keeps following the setup with the window
+        // closed.
+        self.identify_esc(ctx);
+        self.identify.update(&self.dmx_shared, &self.object_manager.objects, &self.group_manager.groups);
 
         self.input_controllers.reap_lost_sessions();
 
@@ -137,6 +140,7 @@ impl LightBeatApp {
             || self.config.show_setup != self.show_setup
             || self.config.show_dmx_monitor != self.show_dmx_monitor
             || self.config.show_mappings != self.mappings_window.open
+            || self.config.show_network != self.network_ui.open
             || self.config.setup_tab != self.setup_active_tab
             || self.config.left_tab != self.left_tab;
         if panels_changed {
@@ -144,6 +148,7 @@ impl LightBeatApp {
             self.config.show_setup = self.show_setup;
             self.config.show_dmx_monitor = self.show_dmx_monitor;
             self.config.show_mappings = self.mappings_window.open;
+            self.config.show_network = self.network_ui.open;
             self.config.setup_tab = self.setup_active_tab;
             self.config.left_tab = self.left_tab;
             self.save_settings();
@@ -440,6 +445,9 @@ impl LightBeatApp {
                     if ui.checkbox(&mut self.mappings_window.open, "Mappings").on_hover_text("Every mapping of the project on one list").changed() {
                         ui.close_menu();
                     }
+                    if ui.checkbox(&mut self.network_ui.open, "Network").on_hover_text("Share this instance on the local network and load a setup or project from another one").changed() {
+                        ui.close_menu();
+                    }
                     if ui.checkbox(&mut self.config.snap_to_grid, "Snap to grid").changed() {
                         self.save_settings();
                         ui.close_menu();
@@ -453,7 +461,7 @@ impl LightBeatApp {
                         ui.close_menu();
                     }
                     let mut map_mode = self.map_mode;
-                    if ui.checkbox(&mut map_mode, "Map mode").on_hover_text("Click a ring on any control or setting, then press a key or move a controller or a DMX channel (Esc leaves)").changed() {
+                    if ui.checkbox(&mut map_mode, "Map mode").on_hover_text("Click a ring on any control or setting, then press a key, move a controller or a DMX channel, or flip an MQTT switch (Esc leaves)").changed() {
                         self.set_map_mode(map_mode);
                         ui.close_menu();
                     }
@@ -498,6 +506,24 @@ impl LightBeatApp {
                 });
             });
         });
+    }
+
+    /// Esc in the Setup window stops identify, when nothing else is waiting for
+    /// that key: a text field, the help overlay, a learn or a Map mode.
+    fn identify_esc(&mut self, ctx: &egui::Context) {
+        let setup_layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("setup_window_areas"));
+        let in_setup = self.show_setup && ctx.memory(|m| m.areas().top_layer_id(egui::Order::Middle)) == Some(setup_layer);
+        if self.identify.active()
+            && in_setup
+            && self.help.is_none()
+            && !self.map_mode
+            && self.mapping_learn.is_none()
+            && !crate::widgets::mapping_led::popover_open(ctx)
+            && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.identify.stop();
+        }
     }
 
     fn show_setup_window(&mut self, ctx: &egui::Context) {
@@ -740,6 +766,15 @@ impl LightBeatApp {
                         toggle_map_mode = true;
                     }
 
+                    // Identify: only there while it is on, so the Setup window
+                    // may be closed or behind something and it is still found.
+                    if self.identify.active() {
+                        ui.separator();
+                        if self.identify.show_status(ui) {
+                            self.identify.stop();
+                        }
+                    }
+
                     ui.separator();
 
                     // Status text.
@@ -800,6 +835,14 @@ impl LightBeatApp {
                     }
                     if (drag.drag_stopped() || drag.lost_focus())
                         && let Err(e) = self.config.save() { self.settings_save_error = Some(e); }
+
+                    if let Some((id, name)) = self.linked_setup_update() {
+                        ui.separator();
+                        ui.colored_label(theme::SEM_WARNING, format!("Setup on {name} changed"));
+                        if ui.small_button("Update").on_hover_text("Load that setup again (asks for its PIN once)").clicked() {
+                            self.network_ui.update_requested = Some(id);
+                        }
+                    }
 
                     match self.updater.state() {
                         update::State::Available(release) => {
@@ -893,7 +936,10 @@ impl LightBeatApp {
                 // not draw it a second time under the sheet.
                 View::Patch if self.help.is_some() => self.graph.help_backdrop(),
                 View::Patch => self.graph.show(ui, self.config.snap_to_grid),
-                View::Desk => to_patch = self.graph.show_desk(ui).to_patch,
+                View::Desk => {
+                    self.graph.desk_keys_blocked = self.help.is_some();
+                    to_patch = self.graph.show_desk(ui).to_patch;
+                }
             }
         });
         if to_patch {

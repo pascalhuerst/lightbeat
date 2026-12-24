@@ -50,6 +50,7 @@ src/
 │   ├── help.rs                   # The F1 help overlay: state, keys, drawing.
 │   ├── undo.rs, preferences.rs, shortcuts.rs
 │   ├── mappings.rs               # Keys published to the engine, the Learn session (3g).
+│   ├── network.rs                # Answers the net threads, the View, Network window (3h).
 │   └── update_ui.rs              # Software update and About windows.
 ├── engine/
 │   ├── mod.rs                    # EngineHandle, ringbuf wiring, thread spawn.
@@ -108,7 +109,7 @@ src/
 │   │                             # buttons, item_header, status_badge,
 │   │                             # empty_state, dmx_address. USE THESE.
 │   ├── dmx_monitor.rs            # Per-universe channel grid w/ test universes.
-│   ├── identify.rs               # Identify (hold to light a fixture) through
+│   ├── identify.rs               # Identify (a toggle that lights fixtures) through
 │   │                             # the DMX overrides; encode_value lives here.
 │   ├── universe_map.rs           # The universe map of the Fixtures page.
 │   ├── fixture_list.rs           # Fixture template editor (channels incl. LedStrip).
@@ -126,6 +127,7 @@ src/
 │   ├── input_controller_list.rs  # Virtual MIDI/X1 controllers + learned inputs.
 │   ├── audio_input_list.rs       # Audio inputs + analyzer lists.
 │   ├── dmx_input_list.rs         # DMX inputs (Art-Net universes from a desk).
+│   ├── mqtt_list.rs              # MQTT connections, topics, Learn topic, Browse.
 │   ├── interface_list.rs         # ArtNet/sACN interface config.
 │   └── nodes/
 │       ├── graph/                # NodeGraph, split by concern: mod.rs (struct,
@@ -176,6 +178,10 @@ src/
 │                                 # driver. Hardware is looked for on rescan only.
 ├── midi_io.rs                    # MidiHub for the MIDI Input/Output nodes.
 ├── dmx_input/                    # DmxInputHub + Art-Net receiver (artnet.rs).
+├── mqtt/                         # MqttHub (connections, topics, counters),
+│                                 # client.rs (worker per connection), packet.rs
+│                                 # (own MQTT 3.1.1 codec), payload.rs (number
+│                                 # reading, topic filters). See Hardware / IO.
 ├── macros/                       # .lbm library of reusable subgraphs.
 ├── help/                         # Help texts: parser, lookup, page model,
 │                                 # coverage tests (section 3f). The texts
@@ -199,6 +205,11 @@ src/
 │                                 # controllers, audio inputs, DMX inputs) —
 │                                 # separate from project. adapt_to_machine.
 ├── paths.rs                      # data_file: where settings/setup/project live.
+├── net/                          # Network foundation, off by default: HTTP server,
+│                                 # mDNS, UI bridge, peers, client, and net/web/
+│                                 # (the Desk in a browser; page in web/desk.html) and
+│                                 # net/layer/ (remote layers between instances)
+│                                 # (section 3h).
 ├── update.rs, version.rs         # Self-update and version stamping.
 └── config.rs                     # AppConfig (settings.json).
 ```
@@ -215,7 +226,7 @@ node is selected. Bottom: the status bar (Blackout, Bypass, missing hardware +
 Rescan, Latency, update notice, perf gauges, zoom). Floating windows: **Setup**
 (View menu; a sidebar of pages under three areas, drawn by
 `show_setup_pages` in `app/panels.rs`: Start, then **Devices** (DMX outputs,
-Audio inputs, Controllers, DMX inputs), **Rig** (Fixture types, Fixtures,
+Audio inputs, Controllers, DMX inputs, MQTT), **Rig** (Fixture types, Fixtures,
 Groups) and **Library** (Palettes with the palette groups, Gradients);
 `SETUP_AREAS` holds titles and the one-sentence purpose of each page; all
 pages built from `widgets/setup_ui.rs`; the device pages show live feedback,
@@ -327,6 +338,14 @@ import; the project only when saved.
 - Names: a **Burst** is spawned by a trigger and lives for a while (ripple,
   comet); a **Loop** is a function of a phase (wave, chase). Fill and Bar take
   no phase and carry no suffix. Not "voices".
+- **Output of a root stack** (`StackConfig::output`, `hub::StackOutput`):
+  "Fixtures" (default) is today's behaviour; "Network" keeps the stack's
+  groups (it needs their geometry) and its picture, but `EffectHub::flatten`
+  skips it, and its final image is what `net::layer::sender` streams to
+  another LightBeat, where a **Remote Layer** (an `EffectKind` fed by the
+  `LayerHub`, see section 3h) shows it as one more layer with blend, opacity,
+  mute and solo. A network root counts for no conflict (`root_groups` is
+  empty). The key is plain config with a serde default, so no migrate step.
 - To add an effect: implement `EffectKind` (ports, params, `update` for state,
   `render`) in `engine/effects/`, give it an `EffectSpec` in
   `widgets/nodes/output/effect.rs`, add its entry to `node_table()`.
@@ -355,6 +374,20 @@ import; the project only when saved.
   (`effects/direction.rs`: Right, Left, Outward, Inward, Down, Up). Still 2D; 3D is not planned.
 - The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
   this stack marked, since the sending is by name and not visible as wires.
+- **The stack node is its picture plus a list, with a splitter.** The body is cut
+  by hand (`split_layout` in `effect_stack.rs`): picture, a thin handle, list.
+  The user pulls the handle; the height of the *list* is what is stored
+  (`StackConfig::list_height` on the canvas, `surface_list_height` in a Desk
+  item or front-panel cell, unzoomed px, `None` = default), so the picture takes
+  all the rest and grows when the node does, its rows sharing the height 3:1
+  with their gaps. Defaults: canvas = list at its natural height, surface = no
+  list (the picture is the point; a grip at the bottom edge shows the handle).
+  Two values because one would make the views fight. A list given less than one
+  row is not drawn; double-click on the handle resets. The widget knows it is on
+  a surface through `NodeWidget::set_surface`, called by `draw_cell` around
+  `show_content`. Both keys are plain config with a serde default, so old files
+  need no `src/migrate/` step (only changed port or param order, names and
+  types do).
 
 ### Subgraph (`engine/nodes/meta/subgraph.rs`)
 - Acts like a "module" with its own inner graph and configurable input/output
@@ -491,19 +524,29 @@ import; the project only when saved.
   blocks (`AddForm::preview`, set while the form is drawn, so it is a frame
   late; a repaint is requested when it changes). Geometry is pure functions at
   the top of the file, tested.
-- **Identify** (`widgets/identify.rs`, `setup_ui::identify_button`): while the
-  button is held, `Identify::hold(shared, objects, ids)` overrides the bytes of
-  those objects to full (colours white through `Channel::write_dmx` with the
-  white level at 1.0, dimmers 1.0, every strip pixel white; pan/tilt and raw
-  untouched) in `DmxSharedState::universes[..].overrides` on the UI thread; the
-  engine's DMX tick merges them as it does any override. It remembers per byte
-  what override was there before and restores that, so a monitor override
-  survives. `Identify::frame_end` runs every frame from `update_frame`, also
-  with the Setup window closed, and ends it in any frame where nothing called
-  `hold`. An object with no interface is not identified; Blackout and Bypass
-  still win (the hover text says so). The Groups page calls `hold` with a
-  group's member ids (button under the name) and with the member selected in
-  the Space picture (`group_space::IdentifyAsk`).
+- **Identify** (`widgets/identify.rs`, `setup_ui::identify_toggle`): a toggle.
+  One click turns it on and it stays on, a click on the same button turns it
+  off, a click on another switches to that. What is lit is a `Target` (Fixture,
+  Selection = the ticked ids sorted, Group, Member{group, object}); a button is
+  lit when `Identify::is_on(&target)`. `Identify::update(shared, objects,
+  groups)` runs every frame from `update_frame`, also with the Setup window
+  closed: it resolves the target (`resolve`; a group follows its members),
+  keeps the fixtures that are sent somewhere (`ids()`, also what rows, the
+  universe map and the Space picture mark) and overrides their bytes to full
+  (colours white through `Channel::write_dmx` with the white level at 1.0,
+  dimmers 1.0, every strip pixel white; pan/tilt and raw untouched) in
+  `DmxSharedState::universes[..].overrides` on the UI thread; the engine's DMX
+  tick merges them as it does any override. It remembers per byte what
+  override was there before and restores that, so a monitor override survives;
+  bytes no longer wanted (an address moved, a member removed) go back at once.
+  `stop()` only clears the target; the next `update` hands the bytes back.
+  It ends on Stop (the banner at the top of every Setup page, the lit
+  "Identify" button of the status bar, Esc while the Setup window is on top and
+  nothing else wants Esc), when what it names is deleted or none of it is sent
+  any more, on `apply_setup` (import, undo of the setup), on loading a project
+  and at exit. It does not end when the Setup window is closed or another page
+  is shown. An object with no interface is not identified (a group counts only
+  the rest); Blackout and Bypass still win, and the banner says so.
 
 ### Portals (`engine/nodes/meta/portal.rs`)
 - Wireless connections matched by name, two nodes: **Portal Send** (inputs; one
@@ -568,6 +611,46 @@ import; the project only when saved.
   lowest channel that moved on the desk. Values hold when the desk goes quiet;
   `connected` is high while a universe has had a packet in the last 5 s.
   sACN input would be another `DmxInputKind` feeding the same hub.
+- **MQTT** (switches and sensors from a broker such as Mosquitto; ESPHome and
+  Home Assistant speak it): a *connection* in the setup (`SetupFile::mqtt`,
+  `mqtt::MqttConnection { id, name, enabled, host, port, username, password,
+  client_id, learn_filter, topics }`, page "MQTT") with *topics* (`MqttTopic {
+  id, name, topic, value: { path }, binary, min, max }`). The password is kept
+  in clear text in `setup.json` and so in an exported setup (`setup::export_to`
+  writes the whole `SetupFile`); the page says so. No TLS. Like the DMX input
+  hub, `mqtt::MqttHub` is the source of truth for the list (`set_connections`,
+  `export`), `current_setup` reads it back. `set_connections` starts one worker
+  thread per enabled connection with a host (`client::run`) and ends it (the
+  slot's generation changes) when host, port, login, client id or the enabled
+  switch changes; topics and names are read live. No async runtime: `packet.rs`
+  is our own MQTT 3.1.1 codec (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PUBLISH at QoS 0,
+  PINGREQ, DISCONNECT; `Reader` collects split reads and skips a packet over
+  `MAX_PACKET`), the worker reconnects after 2 s doubling to 30 s (a timer is
+  right for a network, unlike USB), pings at half the 30 s keep-alive. A payload
+  becomes a number in `payload::read_payload` (plain number, or words ON/OFF/
+  open/closed/... as 1 and 0, or JSON at a key path); `to_unit` puts it between
+  min and max; a topic whose payloads are words is `binary`. Per topic the hub
+  keeps the value, raw text, a `changes` counter and `presses` / `releases`
+  (crossings of one half), so a tap shorter than a tick is never lost. **A
+  PUBLISH with the RETAIN flag is state, not an event** (the broker sets it only
+  on what it hands over at subscribe time): it sets the value but moves no
+  counter and makes no `Event`. The learn filter (`#` by default) is only
+  subscribed while somebody asks (`MqttHub::watch`, lingers 2 s, asked every
+  frame by the page's Browse and Learn topic and by a mapping Learn); what it
+  hears is in `seen()` and, when new, in the event log (`events_since`).
+  `adopt` turns such an event into a topic of its connection (name from the last
+  levels, kind from the words, range from `guess_range`), after
+  `LEARN_SETTLE` = 300 ms from the broker's SUBACK (`filter_ready`). Publishing:
+  `publish` queues for the worker, dropped while the connection is down.
+  Nodes: **MQTT Input** (`io/mqtt_input.rs`: connection, entries `{ id, name,
+  topic id, mode Value / Gate / TriggerPress / TriggerRelease }`, triggers from
+  the counters) and **MQTT Output** (`io/mqtt_output.rs`: entries `{ topic,
+  format Unit / Scaled / OnOff, min, max, retain }`, only wired inputs, only on a
+  changed payload, at most 20 messages a second per entry, `step(now)` is the
+  testable core, all sent again when `session` changes). Both have the leading
+  `connected` and `max_lanes() == 1`. The integration test is a fake broker on
+  an ephemeral port in `mqtt/client.rs`; nothing here has run against a real
+  Mosquitto.
 - **Finding Art-Net nodes**: the setup's DMX outputs page lists the nodes on
   the network under "Found on the network", each with "Add interface" (an
   Art-Net interface sending straight to that address). The hub's socket does
@@ -578,7 +661,7 @@ import; the project only when saved.
   devices send them in several lengths. Nothing is polled when the tab is not
   shown.
 - Every hardware node (Input Controller, Audio Input, MIDI Input, MIDI Output,
-  DMX Input, Launchpad S, Push 1, X1) has a leading **`connected`** Logic
+  DMX Input, MQTT Input, MQTT Output, Launchpad S, Push 1, X1) has a leading **`connected`** Logic
   output (port 0): high while the device has a live session. Build layouts
   with `io::status::with_status_port`; find the controller with
   `io::status::bind_controller`, and the widgets of Launchpad, Push 1 and X1
@@ -921,6 +1004,22 @@ declarations named below.
   `min_content_height`, no ports), never the canvas size; a saved size is
   kept, and the item's right-click "Fit to content" goes back to it
   (`fit_desk_item`). The content fills the cell it is given.
+  **Selection** (unlocked Desk only; UI state in `DeskUi`, never saved or
+  undone): a click on a title strip or an item's frame (an item-wide click
+  widget registered before the content, so a control inside wins) selects, Ctrl
+  or Shift toggles, a click on empty space clears; a drag on empty space is the
+  rubber band (a background widget registered before the items, touching
+  selects, Ctrl/Shift adds). Dragging a selected title moves the whole
+  selection by one snapped offset, clamped as a group at the top left
+  (`geometry::moved_group`), written in one frame so it is one undo step.
+  Esc (after Map mode, a waiting learn and an LED popover), Ctrl+A, Delete
+  (= "Remove from Desk" for all) and the arrows are in `desk_keys`;
+  `NodeGraph::desk_keys_blocked` is set by the app while the help sheet is
+  open. The selection is pruned to the page's items every frame, cleared by
+  the lock, and mirrored into the canvas selection (`selected_nodes`, active
+  level only) so the inspector shows the node. The pure rules (`touched`,
+  `click_select`, `press_select`, `lasso_selection`, `moved_group`) are in
+  `widgets/nodes/desk.rs`.
   A single setting of any node can be an item too: the second pin next to
   `in` in the inspector (`DeskItem::params`, drawn with
   `inspector::param_control` under a strip "<node>: <setting>"); like the
@@ -999,7 +1098,8 @@ declarations named below.
 ## 3g. Mappings
 
 - **What it is**: "Learn mapping". The user picks a target on a node, presses
-  a key, moves a control of a controller or moves a channel on a DMX desk, and
+  a key, moves a control of a controller, moves a channel on a DMX desk or flips
+  an MQTT topic, and
   from then on that source drives that target. Code: `engine/mappings/`
   (`model` the saved data, `sources` the keyboard and the per-tick snapshot,
   `runtime` the evaluation, `learn` the detector, `labels` the words and the
@@ -1013,8 +1113,10 @@ declarations named below.
   - `Source`: `Key { key, shift }` (egui's `Key::name()`), `Controller
     { controller_id, input_id }` (a learned input of a setup controller; the
     Launchpad, Push 1 and X1 are controllers too), `Dmx { input_id, universe,
-    channel }` (1 to 512). Keys and controller buttons are *binary*, faders
-    and DMX *continuous*.
+    channel }` (1 to 512), `Mqtt { connection_id, topic_id }` (a topic of a
+    setup MQTT connection; binary when the topic is, read with the hub's
+    press and release counters like a key). Keys and controller buttons are
+    *binary*, faders and DMX *continuous*.
   - `Target`: `Setting { name }` (a `params()` entry, never one of
     `non_promotable_params()`) or `Hand { name }`: what the mouse does on a
     control, from `ProcessNode::hand_controls` / `hand_value` /
@@ -1044,12 +1146,12 @@ declarations named below.
   release inside one tick (a tap shorter than 1 ms, kept by the keyboard's
   press and release counters) are delivered a tick apart. A missing source or
   target does nothing and the mapping is kept.
-- **Sources are global**: `sources::SourceHub { keyboard, controllers, dmx }`
+- **Sources are global**: `sources::SourceHub { keyboard, controllers, dmx, mqtt }`
   is installed on the engine thread (`EngineGraph::new`; tests call
   `sources::install`), like `engine::time`. The root graph calls `begin_tick`;
   the first mapping to need a kind of source takes one snapshot of it (one lock
-  for all controllers, one per DMX universe, none for the keys unless one
-  changed), the others read it. With no mapping a tick pays one flag check, and
+  for all controllers, one per DMX universe, one for all MQTT topics, none for
+  the keys unless one changed), the others read it. With no mapping a tick pays one flag check, and
   a node with none an `Option::take` inside the lock `take_pending` already
   holds. `KeyboardState` is fed by the UI each frame (`app::mappings::publish_keys`):
   `press(key, shift)`, `release`, `release_all` (focus lost, text field
@@ -1065,7 +1167,7 @@ declarations named below.
   lists what a node offers; `labels::source_label` / `target_label_in` give
   the words ("Key Q", "BCF2000: Fader 3", "Desk 0.0.1 ch 14", "(missing)
   ..."), from a `SetupNames::capture(&hub)` taken once per frame.
-- **Learn** (`learn::Learn`): `start`, then `poll(keys, &mut controllers, &dmx)`
+- **Learn** (`learn::Learn`): `start`, then `poll(keys, &mut controllers, &dmx, &mqtt)`
   each frame until it returns a `Learned { source, setup_changed }`; dropping it
   cancels. Keys: the first press. Controllers: read from the activity log
   every controller keeps (`ControllerRuntime::event_seq` counts events), not
@@ -1074,7 +1176,11 @@ declarations named below.
   button is pressed or a fader travelled 10%, an unknown control is added to
   its controller as a learned input (`InputControllerManager::add_input`,
   `setup_changed`). DMX: the lowest channel that changed since the start,
-  after 250 ms settling.
+  after 250 ms settling. MQTT: `start` asks the hub to watch every learn
+  filter; events of the hub's log after the start count (a known switch when it
+  goes on, a known level when it travelled 10%), and an unknown topic under the
+  filter is added to its connection (`MqttHub::adopt`, `setup_changed`) once the
+  filter has settled; retained messages are never events.
 
 - **The UI half** (`widgets/mapping_ui.rs`, `widgets/mappings_section.rs`,
   `widgets/mappings_window.rs`, `widgets/nodes/graph/mapping_index.rs`,
@@ -1180,6 +1286,169 @@ declarations named below.
     one root tick starts its mappings over (`NodeMappings::forget`, using
     `sources::tick_number`), so a key tapped while it was disabled does not
     fire when it is enabled again.
+
+---
+
+## 3h. Network (`net/`, `app/network.rs`)
+
+- **What it is**: an optional service, off by default (`AppConfig::network:
+  NetworkConfig`, in settings.json: `enabled`, `name`, `port` 7700, `pin`, the
+  install's `instance_id`, `linked_setup`). While enabled: an HTTP server on
+  `0.0.0.0:port` and an mDNS announcement of `_lightbeat._tcp.local.`
+  (TXT `instance_id`, `version`). While disabled nothing listens or announces.
+  First user feature: View, Network lists other instances and loads their setup
+  or project. Built so a web Desk and remote layers can sit on it.
+- **Modules** (plain threads, no async runtime): `router` (method, path to
+  `Route`, pure), `server` (`HttpServer`: an accept thread plus one thread per
+  request, at most 16; dropping it stops it; `Shared` holds PIN, `Info`,
+  lockout and the bridge), `bridge` (`UiBridge`, `UiRequest`), `lockout` (5
+  wrong PINs from one address block it for 30 s, pure), `discovery` (mdns-sd
+  daemon: announce, browse; the UI polls the channel), `peers` (`PeerList`:
+  merge, expiry, when to refetch info, linked-setup change, all pure),
+  `client` (ureq, blocking, only on worker threads), `config`, `ids` (random
+  ids and PIN from /dev/urandom, host name, SHA-256, local addresses). `NetService`
+  (`net/mod.rs`) is the one owner; `LightBeatApp::net`.
+- **Threading**: the project and setup live on the UI thread. A server thread
+  calls `UiBridge::ask(UiRequest, timeout)`: it queues the request, calls
+  `request_repaint` on the stored `egui::Context` and waits (3 s, then 503). The
+  app answers at the start of the next frame in `answer_network_requests`
+  (`app/network.rs`). `/api/info` is NOT asked of the UI: the UI publishes
+  `Info` (at most once a second, only while sharing) into `Shared`, so it works
+  while the window is busy. Only a frame being drawn answers the others, so a
+  minimised window gives 503.
+- **Routes**: `GET /api/info` (open: app, instance_id, name, version,
+  project_schema, setup_schema, project_name, setup_hash), `GET /api/setup`
+  and `GET /api/project` (header `X-LightBeat-Pin`; 403 wrong or missing, 429
+  while blocked; 404, 405 otherwise). `setup_hash` is the SHA-256 of exactly
+  the text `/api/setup` serves (`SetupFile::for_sharing()` serialized), so a
+  client hashes what it received and compares with the next info. Do not put a
+  map with unstable order in `SetupFile` or the hash would flap.
+- **Add a route**: a `Route` variant and a line in `router::route` (with a
+  test), an arm in `server::dispatch`; a private one runs `authorize` first.
+  **Add a UI request kind**: a `UiRequest` variant, an arm in
+  `answer_network_requests`, then `bridge.ask` from the route. A route that
+  keeps the connection (WebSocket at `/ws`): `dispatch` owns the
+  `tiny_http::Request`, so call `request.upgrade("websocket", response)` there
+  (it returns `Box<dyn ReadWrite + Send>`, the raw stream) and move it to the
+  session thread; check the PIN (or a token made from it) before upgrading.
+- **UI** (`app/network.rs`): `update_network` runs every frame (answer
+  requests, publish info, `NetService::sync`, apply finished downloads, draw
+  the window). Browsing runs while the window is open or a setup is linked
+  (the status bar notice "Setup on X changed" needs the instance seen).
+  Peers' PINs are kept in memory per `instance_id` for the session, never on
+  disk; a wrong PIN drops the remembered one. Load setup parses with the setup
+  `Schema` and goes through `adopt_imported_setup` (the same path as Import
+  Setup: `adapt_to_machine`, the notice window, undo); Open project goes
+  through `request_action(PendingAction::OpenRemote)` (the unsaved-changes
+  prompt) and becomes an untitled project with no baseline (`project_origin_title`
+  names the window). The window is plain layouts: no panels inside it.
+- **Security rules**: nothing but `/api/info` and the web page (`GET /`, no
+  secrets in it) is answered without the PIN or a token made from it; the
+  PIN is compared in constant time; no TLS (a trusted LAN is assumed, and the
+  window says so); secrets that must not leave go in `for_sharing()`; never
+  block the UI thread on a socket; bodies read from peers are capped (login
+  body 512 bytes, WebSocket messages 16 KiB). A web visitor can only play:
+  controls are the only thing a message can name, so nothing there can move,
+  resize, add or remove a Desk item, whatever the local lock says.
+- **Web Desk** (`net/web/`, `web/desk.html`, `widgets/nodes/graph/web_desk.rs`):
+  the Desk's pages played from a browser at `http://<host>:<port>/`.
+  - *Page*: one hand-written file, inline CSS and JS, no build step, no
+    external resource, embedded with `include_str!`; `net::web::page()` puts
+    the app's colours in as CSS variables (`/*THEME*/`, from `theme.rs`), so
+    the page has no colour constants (a test enforces it). Pointer Events with
+    capture per control give real multi-touch (egui tracks one pointer, which
+    is why this is not WebAssembly). The page knows only the generic kinds of
+    `protocol::Kind`: `fader`, `button`, `pad`, `slider`, `toggle`, `select`,
+    `swatch`, `snapshots`, `readout`.
+  - *Login*: a browser cannot set a header on a WebSocket, so `POST /api/login
+    {"pin"}` (same PIN rule and lockout as the header) returns a random token
+    (`web/tokens.rs`, in memory, 30 days, 64 at most, cleared when the PIN
+    changes or the server stops), kept in `localStorage` and passed as
+    `/ws?token=`. The handshake is always completed and a refusal is a `bye`
+    message (`token`, `locked`, `busy`), because a browser cannot read why an
+    upgrade failed. Every message re-checks the token.
+  - *Protocol*: `web/protocol.rs` (the JSON is described in its header). The
+    client sends `sync` about 30 times a second and `set` / `press` /
+    `release` (with the layout version `l` its ids come from; other versions
+    are dropped); the server answers a `sync` with the `layout` when the
+    client lacks the current one and a `values` with the readings that
+    changed. The session is client-driven because the stream `tiny_http`
+    hands over cannot be split or given a timeout: a thread waiting to read
+    cannot write. A silent browser leaves its thread waiting until the socket
+    breaks and stops being counted after 3 s (`hub::LIVE_FOR`).
+  - *Threads*: the UI thread describes the Desk (`NodeGraph::web_desk`: the
+    items of `collect_desk`, nodes on any level and instance) into
+    `WebDesk::publish` at most every 200 ms and only while the server runs
+    and a browser is connected or has asked for the page in the last 10 s
+    (`WebDesk::wanted`); the layout version moves only when
+    `Layout::signature` changes. A `Published` holds, per control, the node's
+    `Arc<Mutex<NodeSharedState>>`, so session threads read and write values
+    directly and a fader moves without a frame being drawn.
+  - *Writing* goes through the doors the mouse and the mappings use: a hand
+    control is queued in `NodeSharedState::pending_hand` (name, value; a level
+    replaces one waiting under its name, a press is always kept, in order) and
+    `InnerGraph::take_pending` applies it with `set_hand_control`
+    (`apply_hand`), so a press and its release in one tick both arrive; a
+    setting goes to `pending_params` (by name, converted with `promoted::Spec`),
+    a snapshot to `pending_recall`. Held buttons are released when the layout
+    changes or the session ends. Reading uses `NodeSharedState::hand_values`
+    (written next to `hand_controls` every 16th tick), the displays of the
+    button nodes (lit state, `fires` counter) and the mirrored params.
+  - *Controls are derived*, in ONE place, `web/controls.rs::derive`: from
+    `hand_controls` (Level: fader, Press: button, a group's cells as a grid
+    with its columns), from pinned settings (`DeskKind::Param`: Float/Int a
+    slider with range, unit and default, Bool a toggle, Choice a select), from
+    the snapshot row, and a readout for everything else (the first output, or
+    the first input of a display, if it is a number or a colour; else "Shown
+    on the Desk only"). Arms by `type_name` improve the list: XY Pad (one
+    pad), Color Picker (three sliders and a swatch), Fader (orientation).
+    **A new control node needs nothing** if it names its `hand_controls`; for
+    a better presentation add an arm in `node_controls` (and a test there),
+    and a kind to `protocol::Kind` + a builder in `desk.html` only if no
+    generic kind fits.
+  - *Another WebSocket route or message kind*: a `Route` variant and line in
+    `router::route`, an arm in `server::dispatch` (`websocket` shows the
+    upgrade and the thread hand-over); a message is a variant of `ClientMsg` /
+    `ServerMsg` and an arm in `session::apply` / `answer_sync`.
+- **Remote layers** (`net/layer/`, `engine/effects/remote.rs`): a guest's
+  root Effect Stack with Output "Network" appears on the host as a layer of
+  one of its stacks (a Remote Layer node). The host stays the master of the
+  lights; tempo is Link's business.
+  - *Wire*: `GET /layer?token=T` (`Route::Layer`, `server::layer_socket`; the
+    token from `/api/login`, same lockout, same `upgrade` as `/ws`, a refusal
+    is a text `{"bye": "token"|"locked"|"busy"|"hello"|"frame"}`). The guest
+    sends a text hello `{name, instance_id}` (`session::Hello`), then binary
+    messages, defined once in `layer/frame.rs`: kind (1 pixels, 2 keep-alive),
+    name length and name (a stack's name, 64 bytes at most), pixel count u32
+    LE (at most `MAX_PIXELS` = 32768, refused before anything is allocated),
+    and for kind 1 count x (r, g, b, alpha) as u16 LE, linear light, 0..65535,
+    in the stack geometry's target order. Alpha is the stack's coverage.
+  - *Guest*: `sender::LayerSender` (one thread, owned by `NetService::sender`)
+    streams to ONE host chosen in the Network window ("Send layers here" per
+    peer, PIN from the per-session memory or asked once). It reads
+    `network_layers(EffectHub)`: root stacks with `StackOutput::Network`
+    (`StackEntry::output`, from `StackConfig::output`, which `flatten` skips,
+    so the objects stay untouched), in the order they were made, at most 8.
+    `Streamer` sends pixels when a layer changed and a keep-alive every 250
+    ms when not (loop at 16 ms). Reconnects with a 1 s to 15 s backoff; a
+    wrong PIN stops it and the app forgets that PIN. The state
+    (`SenderState`) is what the window words. The window warns while layers
+    go out and the guest has enabled outputs and no Bypass; it changes
+    nothing by itself.
+  - *Host*: `session::run` (a thread per guest) reads frames into
+    `LayerHub` (`NodeContext::layers`, `NetService::layers()`): latest frame
+    per (guest, layer name), at most 8 guests (a returning instance id
+    replaces its old entry) and 8 layers each. `LayerHub::read(guest, layer,
+    now, ..)` gives a `Source` (`NoGuest`, `NoLayer`, `Silent` after 1 s
+    without a frame or keep-alive, `Live(count)`) with the pixels under one
+    lock. Guests are found by their instance NAME, late-bound like portals.
+  - *The node*: `RemoteLayer` is an `EffectKind` (no inputs, one `amount`
+    param). `EffectKind` got three defaults for it: `config()` /
+    `load_config()` (extra saved keys, `guest` and `layer`) and `status()`
+    (a line the node and its inspector show, `EffectDisplay::status`). The
+    widget is the shared `EffectWidget` with `with_layers(hub)`. It draws
+    only when the pixel count equals the stack geometry's, never resamples,
+    and says why when not.
 
 ---
 
@@ -1383,6 +1652,12 @@ declarations named below.
   struct each. A setting ("Operation", "Output type", "Style") turns one into its sibling in
   place; the widget follows the mirrored param in `NodeWidget::follow_params`,
   so `type_name()` and the saved name are the sibling's.
+- **Triggers flash.** A trigger pulse is a tick long and the mirror is read every
+  16th, so a control cannot be lit from the output. Button and Button Group
+  count their fires in the engine (`fires` in the display: mouse, a mapped
+  press and an input edge alike) and the widget runs a `widgets/flash.rs`
+  `Flash` from that counter (lit at once, 180 ms ease-out, repaints only while
+  fading); a held press is drawn lit. Use it for any new clickable trigger.
 - **Button and Fader settings are params** (mode, orientation, input, mouse
   override, bipolar), so they promote, snapshot and reset like any other.
 - **`cleanup_stale_connections`** runs every frame and now drops

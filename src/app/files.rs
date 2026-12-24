@@ -15,6 +15,16 @@ pub(crate) enum PendingAction {
     New,
     Open,
     OpenPath(PathBuf),
+    /// A project downloaded from another instance.
+    OpenRemote(RemoteProject),
+}
+
+/// A project fetched from another instance, as the JSON it sent (parsed when
+/// it is opened, so the unsaved-changes question can come first).
+#[derive(Debug, Clone)]
+pub(crate) struct RemoteProject {
+    pub title: String,
+    pub json: String,
 }
 
 impl PendingAction {
@@ -22,7 +32,7 @@ impl PendingAction {
         match self {
             PendingAction::Quit => "quitting",
             PendingAction::New => "starting a new project",
-            PendingAction::Open | PendingAction::OpenPath(_) => "opening another project",
+            PendingAction::Open | PendingAction::OpenPath(_) | PendingAction::OpenRemote(_) => "opening another project",
         }
     }
 }
@@ -53,6 +63,7 @@ impl LightBeatApp {
                 self.input_controllers.set_controllers(&s.input_controllers);
                 self.audio_inputs.set_inputs(&s.audio_inputs);
                 self.dmx_inputs.set_inputs(&s.dmx_inputs);
+                self.mqtt.set_connections(&s.mqtt);
                 // Reset history so undo doesn't go back to an empty setup.
                 self.setup_undoer = egui::util::undoer::Undoer::default();
             }
@@ -174,6 +185,7 @@ impl LightBeatApp {
             PendingAction::New => self.new_project(),
             PendingAction::Open => self.open_project(ctx),
             PendingAction::OpenPath(p) => self.load_project_from(&p),
+            PendingAction::OpenRemote(remote) => self.open_remote_project(remote),
         }
     }
 
@@ -228,7 +240,7 @@ impl LightBeatApp {
         let _ = std::fs::remove_file(&path);
     }
 
-    fn view_state(&self) -> project::ProjectViewState {
+    pub(crate) fn view_state(&self) -> project::ProjectViewState {
         project::ProjectViewState {}
     }
 
@@ -301,13 +313,15 @@ impl LightBeatApp {
     /// Replace the setup with one from a file, adapted to this computer. The
     /// old setup stays reachable with undo.
     fn import_setup(&mut self, path: &std::path::Path) {
-        let mut imported = match setup::import_from(path) {
-            Ok(s) => s,
-            Err(e) => {
-                self.setup_notice = Some(vec![format!("Could not import {}: {e}", path.display())]);
-                return;
-            }
-        };
+        match setup::import_from(path) {
+            Ok(imported) => self.adopt_imported_setup(imported),
+            Err(e) => self.setup_notice = Some(vec![format!("Could not import {}: {e}", path.display())]),
+        }
+    }
+
+    /// The rest of an import, shared by a file and another instance: adapt it
+    /// to this computer, apply it (undoable) and say what did not match.
+    pub(crate) fn adopt_imported_setup(&mut self, mut imported: setup::SetupFile) {
         let notes = setup::adapt_to_machine(&mut imported, &setup::Machine::probe());
         self.apply_setup(&imported);
         // The unreadable file was set aside at start, so this is the first
@@ -441,6 +455,7 @@ impl LightBeatApp {
         let recoverable = autosave.exists() && is_newer(&autosave, path);
         match project::load_from_file(path) {
             Ok((proj, migration)) => {
+                self.identify.stop();
                 self.apply_project(&proj);
                 self.check_links_after_load();
                 self.graph.fit_to_content();
@@ -484,6 +499,7 @@ impl LightBeatApp {
         };
         self.apply_project(&empty);
         self.project_path = None;
+        self.project_origin_title = None;
         // Drop undo history so the first undo doesn't resurrect the previous
         // project's graph.
         self.project_undoer = egui::util::undoer::Undoer::default();
@@ -491,6 +507,26 @@ impl LightBeatApp {
         // Baseline the dirty detector against the empty graph — a freshly
         // created project isn't "unsaved" until the user actually edits it.
         self.mark_project_saved();
+    }
+
+    /// A project from another instance becomes the open project: untitled,
+    /// and unsaved until the user saves it.
+    fn open_remote_project(&mut self, remote: RemoteProject) {
+        match crate::migrate::project::SCHEMA.parse::<project::ProjectFile>(&remote.json) {
+            Ok((proj, _)) => {
+                self.identify.stop();
+                self.apply_project(&proj);
+                self.check_links_after_load();
+                self.graph.fit_to_content();
+                self.project_path = None;
+                self.project_origin_title = Some(remote.title);
+                self.project_undoer = egui::util::undoer::Undoer::default();
+                self.graph.forget_places();
+                // No baseline: the dirty check then asks before it is lost.
+                self.last_saved_project_json = None;
+            }
+            Err(e) => self.report_error(format!("Could not open the project from the other instance: {e}")),
+        }
     }
 
     /// Build current SetupFile snapshot (used for both saving and feeding the undoer).
@@ -507,11 +543,14 @@ impl LightBeatApp {
             input_controllers: self.input_controllers.export(),
             audio_inputs: self.audio_inputs.export(),
             dmx_inputs: self.dmx_inputs.export(),
+            mqtt: self.mqtt.export(),
         }
     }
 
     /// Apply an in-memory SetupFile, rebuilding all managers and re-syncing engine state.
     pub(crate) fn apply_setup(&mut self, s: &setup::SetupFile) {
+        // Ids in the new setup may name other things; the next frame's update gives the bytes back.
+        self.identify.stop();
         self.fixture_manager = widgets::fixture_list::FixtureManager::from_fixtures(s.fixtures.clone());
         self.object_manager = widgets::object_list::ObjectManager::from_objects(s.objects.clone());
         self.interface_manager = widgets::interface_list::InterfaceManager::from_saved(s.interfaces.clone());
@@ -522,6 +561,7 @@ impl LightBeatApp {
         self.input_controllers.set_controllers(&s.input_controllers);
         self.audio_inputs.set_inputs(&s.audio_inputs);
         self.dmx_inputs.set_inputs(&s.dmx_inputs);
+        self.mqtt.set_connections(&s.mqtt);
 
         self.sync_group_context();
         self.sync_object_store();

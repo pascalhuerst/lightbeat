@@ -15,6 +15,8 @@ struct CellState {
     last_click_id: u64,
     /// Whether a hand control's press is down, so only its edge clicks.
     hand_down: bool,
+    /// Trigger fires so far, for the widget's flash; not saved.
+    fires: u64,
     /// Input value snapshot.
     input_value: f32,
     prev_input_value: f32,
@@ -31,6 +33,8 @@ pub struct ButtonGroupDisplay {
     pub inputs_enabled: bool,
     pub override_enabled: bool,
     pub reset_mode: MouseOverrideMode,
+    /// Per cell, how often its trigger has fired (see `ButtonDisplay::fires`).
+    pub fires: Vec<u64>,
 }
 
 pub struct ButtonGroupProcessNode {
@@ -150,6 +154,7 @@ impl ProcessNode for ButtonGroupProcessNode {
                         fire = true;
                     }
                     cell.trigger_pending = false;
+                    cell.fires += u64::from(fire);
                     if fire { 1.0 } else { 0.0 }
                 }
                 ButtonMode::Toggle => {
@@ -312,6 +317,7 @@ impl ProcessNode for ButtonGroupProcessNode {
             inputs_enabled: self.inputs_enabled,
             override_enabled: self.override_enabled,
             reset_mode: self.reset_mode,
+            fires: self.cells.iter().map(|c| c.fires).collect(),
         }));
     }
 }
@@ -333,6 +339,24 @@ mod hand_tests {
         n.process();
         assert_eq!(n.read_output(2), 0.0);
         n.set_hand_control(9, 1.0);
+    }
+
+    #[test]
+    fn a_cells_fire_counter_moves_once_per_fire() {
+        let mut n = ButtonGroupProcessNode::new(NodeId(1));
+        n.load_data(&serde_json::json!({ "clicks": { "0,1": 1 } }));
+        n.process();
+        n.process();
+        n.set_hand_control(3, 1.0);
+        n.process();
+        n.set_hand_control(3, 0.0);
+        n.process();
+        assert_eq!(n.cells.iter().map(|c| c.fires).collect::<Vec<_>>(), vec![0, 1, 0, 1]);
+        n.load_data(&serde_json::json!({ "inputs_enabled": true }));
+        n.write_input(0, 1.0);
+        n.process();
+        n.process();
+        assert_eq!(n.cells.iter().map(|c| c.fires).collect::<Vec<_>>(), vec![1, 1, 0, 1], "an input edge");
     }
 }
 

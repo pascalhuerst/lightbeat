@@ -130,6 +130,8 @@ pub struct MapInput<'a> {
     pub fixtures: &'a [Fixture],
     pub interface_names: &'a [(u32, String)],
     pub selected: &'a [u32],
+    /// The fixtures Identify is lighting: outlined in its colour.
+    pub identified: &'a [u32],
     pub ghosts: &'a [Ghost],
 }
 
@@ -168,7 +170,7 @@ struct Drag {
 /// Draws the map and handles clicks and drags. Moves are written to the
 /// objects as they happen.
 pub fn show(ui: &mut Ui, input: MapInput) -> MapOutput {
-    let MapInput { objects, fixtures, interface_names, selected, ghosts } = input;
+    let MapInput { objects, fixtures, interface_names, selected, identified, ghosts } = input;
     let mut out = MapOutput::default();
 
     let mut bars: HashMap<UniverseKey, Bar> = HashMap::new();
@@ -212,7 +214,7 @@ pub fn show(ui: &mut Ui, input: MapInput) -> MapOutput {
             None => setup_ui::MISSING,
         };
         let title = format!("{} {}.{}.{}", interface, key.net, key.subnet, key.universe);
-        show_bar(ui, *key, &title, bar, &mut Context { objects, index: &index, fixtures, selected, out: &mut out });
+        show_bar(ui, *key, &title, bar, &mut Context { objects, index: &index, fixtures, selected, identified, out: &mut out });
         ui.add_space(4.0);
     }
     if ghost_only > MAX_GHOST_BARS {
@@ -226,6 +228,7 @@ struct Context<'a> {
     index: &'a HashMap<u32, usize>,
     fixtures: &'a [Fixture],
     selected: &'a [u32],
+    identified: &'a [u32],
     out: &'a mut MapOutput,
 }
 
@@ -305,7 +308,7 @@ fn show_bar(ui: &mut Ui, key: UniverseKey, title: &str, bar: &mut Bar, cx: &mut 
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
 
-    paint_bar(ui, rect, bar, cx.selected);
+    paint_bar(ui, rect, bar, cx.selected, cx.identified);
 
     if let Some(i) = under.filter(|_| !response.dragged()) {
         let block = &bar.blocks[i];
@@ -322,7 +325,7 @@ fn show_bar(ui: &mut Ui, key: UniverseKey, title: &str, bar: &mut Bar, cx: &mut 
     }
 }
 
-fn paint_bar(ui: &Ui, rect: Rect, bar: &Bar, selected: &[u32]) {
+fn paint_bar(ui: &Ui, rect: Rect, bar: &Bar, selected: &[u32], identified: &[u32]) {
     let painter = ui.painter_at(rect.expand2(Vec2::new(0.0, TICK_HEIGHT)));
     painter.rect_filled(rect, 2.0, theme::DMX_CELL_BG);
 
@@ -353,6 +356,12 @@ fn paint_bar(ui: &Ui, rect: Rect, bar: &Bar, selected: &[u32]) {
     let spans: Vec<(usize, usize)> = bar.blocks.iter().map(|b| (b.first, b.last)).collect();
     for (_, _, first, last) in patch::intersecting(&spans) {
         painter.rect_filled(span_rect(rect, first, last), 1.0, theme::SEM_DANGER);
+    }
+
+    for block in bar.blocks.iter().filter(|b| identified.contains(&b.id)) {
+        let r = span_rect(rect, block.first, block.last);
+        painter.rect_filled(r, 2.0, theme::IDENTIFY_FILL);
+        painter.rect_stroke(r, 2.0, Stroke::new(2.0_f32, theme::IDENTIFY), StrokeKind::Outside);
     }
 
     for block in bar.blocks.iter().filter(|b| selected.contains(&b.id)) {

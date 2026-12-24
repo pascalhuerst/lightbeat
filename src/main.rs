@@ -9,7 +9,9 @@ mod engine;
 mod input_controller;
 mod macros;
 mod midi_io;
+mod mqtt;
 mod migrate;
+mod net;
 mod setup;
 mod interfaces;
 mod latency;
@@ -179,10 +181,12 @@ struct LightBeatApp {
     audio_inputs: AudioInputManager,
     /// DMX from other lighting desks (Art-Net).
     dmx_inputs: dmx_input::DmxInputHub,
+    /// MQTT brokers: switches and sensors in, values out.
+    mqtt: mqtt::MqttHub,
     /// What the mappings read: the keyboard (published by the UI each frame),
     /// the controllers and the DMX inputs. The engine thread has its own clone.
     sources: engine::mappings::sources::SourceHub,
-    /// A "Learn mapping" waiting for a key, a controller or a DMX channel.
+    /// A "Learn mapping" waiting for a key, a controller, a DMX channel or an MQTT topic.
     mapping_learn: Option<app::mappings::LearnSession>,
     /// Map mode: every control without a mapping shows a ring to click. Not saved.
     map_mode: bool,
@@ -190,6 +194,11 @@ struct LightBeatApp {
     mapping_note: Option<app::mappings::MappingNote>,
     /// View, Mappings: every mapping of the project on one list.
     mappings_window: widgets::mappings_window::MappingsWindow,
+    /// Sharing and finding other instances (View, Network).
+    net: net::NetService,
+    network_ui: app::network::NetworkUi,
+    /// Name shown for an untitled project that came from another instance.
+    project_origin_title: Option<String>,
     /// Portal Sends publish here by name; Portal Receives read.
     portals: engine::nodes::meta::portal::SharedPortalRegistry,
     library: LibraryManager,
@@ -215,7 +224,11 @@ impl LightBeatApp {
         egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
         cc.egui_ctx.set_fonts(fonts);
 
-        let config = AppConfig::load();
+        let mut config = AppConfig::load();
+        // The install's id must stay the same from now on, so it is saved at once.
+        if config.network.ensure_identity() && let Err(e) = config.save() {
+            eprintln!("settings: {e}");
+        }
         latency::set_lead_ms(config.latency_ms);
         if config.msaa_samples > 0 {
             cc.egui_ctx.tessellation_options_mut(|o| o.feathering = false);
@@ -223,6 +236,7 @@ impl LightBeatApp {
         let (open_add_nodes, open_setup, open_monitor, setup_tab, left_tab) =
             (config.show_add_nodes, config.show_setup, config.show_dmx_monitor, config.setup_tab, config.left_tab);
         let open_mappings = config.show_mappings;
+        let (open_network, net_name, net_port) = (config.show_network, config.network.name.clone(), config.network.port);
         let beat_clock = BeatClock::new(4.0);
         let snapshot = beat_clock.snapshot();
         let dmx_shared = dmx_io::new_shared_dmx_state();
@@ -237,10 +251,12 @@ impl LightBeatApp {
         let group_ctx = widgets::group_context::new_shared_group_context();
         let perf = perf::new_shared_perf_stats();
         let effect_hub = engine::effects::EffectHub::new();
+        let app_effect_hub = effect_hub.clone();
         let stack_names = widgets::nodes::output::effect::new_shared_stack_names();
         let input_controllers = InputControllerManager::new();
         let dmx_inputs = dmx_input::DmxInputHub::start();
-        let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone());
+        let mqtt = mqtt::MqttHub::start();
+        let sources = engine::mappings::sources::SourceHub::new(input_controllers.shared.clone(), dmx_inputs.clone(), mqtt.clone());
         widgets::mapping_ui::install_sources(&cc.egui_ctx, sources.clone());
         let engine = EngineHandle::start(dmx_shared.clone(), object_store.clone(), effect_hub.clone(), perf.clone(), sources.clone());
 
@@ -323,11 +339,15 @@ impl LightBeatApp {
             midi_learned: widgets::nodes::io::midi_common::new_shared_learned(),
             audio_inputs: AudioInputManager::new(),
             dmx_inputs,
+            mqtt,
             sources,
             mapping_learn: None,
             map_mode: false,
             mapping_note: None,
             mappings_window: widgets::mappings_window::MappingsWindow::new(open_mappings),
+            net: net::NetService::new(cc.egui_ctx.clone(), app_effect_hub),
+            network_ui: app::network::NetworkUi::new(open_network, net_name, net_port),
+            project_origin_title: None,
             portals: std::sync::Arc::new(parking_lot::Mutex::new(
                 engine::nodes::meta::portal::PortalRegistry::default(),
             )),
@@ -533,6 +553,7 @@ impl LightBeatApp {
             .as_ref()
             .and_then(|p| p.file_stem())
             .and_then(|s| s.to_str())
+            .or(self.project_origin_title.as_deref())
             .unwrap_or("untitled");
         format!("LightBeat - {}", name)
     }
@@ -565,6 +586,9 @@ impl eframe::App for LightBeatApp {
         // Setup (fixtures/interfaces/palettes/etc.) always persists on exit
         // — it's shared hardware config, not the user-authored project.
         self.save_setup();
+        self.net.shutdown();
+        self.identify.stop();
+        self.identify.update(&self.dmx_shared, &self.object_manager.objects, &self.group_manager.groups);
         // Clean exit: remove the crash-recovery autosave file. If we got
         // here after a Discard or Save the user already made an explicit
         // decision; if the user closed without prompting (clean no-op),

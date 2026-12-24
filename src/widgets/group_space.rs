@@ -12,6 +12,7 @@ use crate::objects::channel::ChannelKind;
 use crate::objects::group::{FixturePlacement, Group, StripLayout};
 use crate::objects::object::Object;
 use crate::theme;
+use crate::widgets::identify::{Identify, Target};
 use crate::widgets::setup_ui;
 
 /// How far from a strip's end the pointer still grabs the end, in points.
@@ -351,10 +352,10 @@ fn picture_height(ui: &Ui) -> f32 {
 }
 
 /// What the picture's Identify button needs from its caller: why it would
-/// show nothing (Blackout, Bypass) and where to put the ids that are held.
+/// show nothing (Blackout, Bypass) and the identify state it toggles.
 pub struct IdentifyAsk<'a> {
     pub blocked: Option<&'a str>,
-    pub held: &'a mut Vec<u32>,
+    pub identify: &'a mut Identify,
 }
 
 /// Draws and edits the picture and the row of numbers of the selected item.
@@ -450,13 +451,13 @@ pub fn show(ui: &mut Ui, group: &mut Group, objects: &[Object], identify: &mut I
     }
 
     let sel = selected(ui, group.id);
-    paint(ui, rect, inner, &items, hovered.map(|(k, _)| k), sel);
+    paint(ui, rect, inner, &items, hovered.map(|(k, _)| k), sel, identify.identify.ids());
 
     changed |= selected_row(ui, group, &items, objects, sel, identify);
     changed
 }
 
-fn paint(ui: &Ui, rect: Rect, inner: Rect, items: &[Item], hovered: Option<usize>, sel: Option<u32>) {
+fn paint(ui: &Ui, rect: Rect, inner: Rect, items: &[Item], hovered: Option<usize>, sel: Option<u32>, identified: &[u32]) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 3.0, theme::BG_DEEP);
     for k in 0..=4 {
@@ -480,7 +481,14 @@ fn paint(ui: &Ui, rect: Rect, inner: Rect, items: &[Item], hovered: Option<usize
         match item.shape {
             ItemShape::Strip { start, end } => {
                 let (a, b) = (to_screen(inner, start, item.y), to_screen(inner, end, item.y));
-                let color = if lit { theme::TEXT } else { theme::TEXT_MUTED };
+                let glowing = identified.contains(&item.id);
+                let color = if glowing {
+                    theme::IDENTIFY
+                } else if lit {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_MUTED
+                };
                 painter.line_segment([a, b], Stroke::new(6.0_f32, color));
                 // The last LED end gets an arrowhead, LED 0 a dot: which way it runs.
                 let dir = (b - a).normalized();
@@ -508,7 +516,11 @@ fn paint(ui: &Ui, rect: Rect, inner: Rect, items: &[Item], hovered: Option<usize
             }
             ItemShape::Fixture { x } => {
                 let p = to_screen(inner, x, item.y);
-                painter.circle_filled(p, if lit { 7.0 } else { 6.0 }, theme::TYPE_COLOR);
+                if identified.contains(&item.id) {
+                    painter.circle_stroke(p, 9.0, Stroke::new(2.0_f32, theme::IDENTIFY));
+                }
+                let fill = if identified.contains(&item.id) { theme::IDENTIFY } else { theme::TYPE_COLOR };
+                painter.circle_filled(p, if lit { 7.0 } else { 6.0 }, fill);
                 if chosen {
                     painter.circle_stroke(p, 10.0, Stroke::new(1.5_f32, theme::SEM_PRIMARY));
                 }
@@ -585,13 +597,15 @@ fn selected_row(ui: &mut Ui, group: &mut Group, items: &[Item], objects: &[Objec
             }
         }
         let sends = objects.iter().any(|o| o.id == item.id && o.interface_id != 0);
+        let target = Target::Member { group: group.id, object: item.id };
+        let on = identify.identify.is_on(&target);
         let hover = if sends {
-            format!("Identify: lights {} while held{}", item.name, identify.blocked.map_or(String::new(), |b| format!("\n{b}")))
+            setup_ui::identify_hover(&item.name, on, identify.blocked)
         } else {
             "Identify needs a DMX output: this one is not sent anywhere".to_string()
         };
-        if setup_ui::identify_button_captioned(ui, "Identify", sends, &hover) {
-            identify.held.push(item.id);
+        if setup_ui::identify_toggle_captioned(ui, "Identify", on, sends, &hover) {
+            identify.identify.toggle(target);
         }
         if ui.button("Remove from group").clicked() {
             group.object_ids.retain(|id| *id != item.id);

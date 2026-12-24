@@ -9,9 +9,12 @@ You need at least one stack for any effect to be seen. Make one stack per group 
 ## How
 - Link an effect to a stack by picking the stack's name in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
 - Name the stack in its inspector. The effects find it by that name.
+- Under the picture is a thin handle. Drag it up or down to give the picture or the list more room, double-click it to put it back. A list pulled down to less than one row is hidden and the node is the picture alone. Make the node taller and the picture grows with it.
+- On the Desk and on a front panel the picture is the point: a stack starts there with no list, and a small grip at the bottom edge shows the handle. Drag it up to bring the list. The Desk keeps its own split, apart from the one on the canvas.
 - The list is blended from the bottom up, and the top of the list is drawn on top. Each layer has a blend mode (Override, Add, Max, Min, Multiply), an opacity, and Mute and Solo.
 - Solo a layer to see only it, mute one to take it out for a while. Muted layers and layers nobody sees are not even drawn, which saves work.
 - Pick the groups the stack writes to in the Groups part of the inspector. Only a root stack, one that is not sent to another stack, writes to groups.
+- A root stack has an Output setting. "Fixtures (this computer)" is the usual one. "Network" writes nothing to the fixtures here: the finished picture is sent to another LightBeat, where a Remote Layer shows it, once you switch on "Send layers here" for that computer in View, Network. The stack still needs its groups, for the shape of the picture, and still shows it.
 - To mix whole looks, make several stacks and send them to a parent stack with "Send to". The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
 - Set the mode to Scenes to play one child at a time. The scene input picks which one, counted from 0 in the order of the list, and the fade input moves smoothly from the old scene to the new one. Without a wire on fade the change is a cut.
 - A smooth change of scene needs a phase: wire a Time to Phase through a Transition into fade, and set scene from a fader or a counter.
@@ -284,3 +287,26 @@ A flash is the simplest hit: everything goes bright on the beat and falls back. 
 - triggers-and-gates
 - Fill
 - Comet Burst
+
+# Node: Remote Layer
+Shows the picture another LightBeat on the network sends from one of its Effect Stacks, as one more layer of a stack here.
+
+## Why
+Two people can play one rig. The guest builds a look on their own computer, with their own project and their own tempo-synced effects, and sends the finished picture here instead of to the lights. On this computer it is a layer like any other: it sits in a stack's list, with its own blend, opacity, mute and solo, so you stay in charge of what reaches the fixtures.
+
+## How
+- Pick a stack in the inspector, like for any effect. Then pick the guest and the layer: the menus list who is sending to this computer right now, and a name that is not connected is kept and shown as "(not connected)", so it picks up again when the guest comes back.
+- The guest sets one of its root stacks to Output: Network, and in View, Network switches on "Send layers here" for this computer. The Network window here lists who is sending, which layers, and how often.
+- The picture is copied pixel for pixel. It is only drawn when it has exactly as many pixels as this stack, which means both computers need the same setup and the same groups. If not, the node and its inspector say how many pixels each side has, and nothing is drawn. Load the host's setup on the guest (View, Network, Load setup) to get there.
+- When nothing has come for one second the layer goes transparent and the node says "waiting". It comes back by itself.
+- Turn amount down to fade the guest's layer, or promote it to an input to play it from a fader.
+- The picture is not resampled and it is not delayed on purpose; on a local network it is a few frames behind the guest.
+
+## Settings
+- amount: How opaque the layer is, 0 to 1. It scales the opacity of every pixel before the stack blends it.
+
+## See
+- playing-together
+- effect-stacks
+- network
+- Effect Stack

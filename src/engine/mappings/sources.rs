@@ -1,12 +1,12 @@
 //! Where the values of a mapping's sources come from, as the engine sees them.
 //!
 //! The sources are global (one keyboard, the setup's controllers, the DMX
-//! input hub), so a `SourceHub` is installed once on the engine thread and
+//! input hub, the MQTT hub), so a `SourceHub` is installed once on the engine thread and
 //! every `InnerGraph`, at any depth, reads it from there, the way `engine::time`
 //! hands out the tick's length. The root graph starts each tick with
 //! `begin_tick`; the first mapping that needs a kind of source in that tick
 //! takes a snapshot of it (one lock for every controller, one per DMX universe,
-//! none for the keys unless one changed), the rest read the snapshot. A project
+//! one for all the MQTT topics, none for the keys unless one changed), the rest read the snapshot. A project
 //! with no mappings never reaches any of this.
 
 use std::cell::RefCell;
@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use super::model::Source;
 use crate::dmx_input::DmxInputHub;
 use crate::input_controller::SharedControllers;
+use crate::mqtt::{ConnectionSnapshot, MqttHub};
 
 /// The sources, as the app shares them with the engine thread.
 #[derive(Clone)]
@@ -25,11 +26,12 @@ pub struct SourceHub {
     pub keyboard: KeyboardState,
     pub controllers: SharedControllers,
     pub dmx: DmxInputHub,
+    pub mqtt: MqttHub,
 }
 
 impl SourceHub {
-    pub fn new(controllers: SharedControllers, dmx: DmxInputHub) -> Self {
-        Self { keyboard: KeyboardState::default(), controllers, dmx }
+    pub fn new(controllers: SharedControllers, dmx: DmxInputHub, mqtt: MqttHub) -> Self {
+        Self { keyboard: KeyboardState::default(), controllers, dmx, mqtt }
     }
 }
 
@@ -183,6 +185,8 @@ struct Installed {
     ctrl_epoch: u64,
     ctrl: Vec<CtrlSnap>,
     dmx: Vec<DmxSnap>,
+    mqtt_epoch: u64,
+    mqtt: Vec<ConnectionSnapshot>,
 }
 
 impl Installed {
@@ -213,6 +217,14 @@ impl Installed {
                 c.inputs.iter().enumerate().map(|(i, input)| (input.id, c.values.get(i).copied().unwrap_or(0.0), input.source.is_binary())),
             );
         }
+    }
+
+    fn sync_mqtt(&mut self) {
+        if self.mqtt_epoch == self.epoch {
+            return;
+        }
+        self.mqtt_epoch = self.epoch;
+        self.hub.mqtt.snapshot_into(&mut self.mqtt);
     }
 
     fn dmx_universe(&mut self, input_id: u32, universe: u16) -> &DmxSnap {
@@ -250,6 +262,21 @@ impl Installed {
                     Some(&(_, value, false)) => Reading::Continuous(value),
                 }
             }
+            Source::Mqtt { connection_id, topic_id } => {
+                self.sync_mqtt();
+                let found = self
+                    .mqtt
+                    .iter()
+                    .find(|c| c.connection_id == *connection_id)
+                    .and_then(|c| c.topics.iter().find(|t| t.0 == *topic_id));
+                match found {
+                    // A topic that has not spoken has no value to follow.
+                    Some((_, read, _)) if !read.present => Reading::Missing,
+                    Some((_, read, true)) => Reading::Binary { held: read.held, counts: Some((read.presses, read.releases)) },
+                    Some((_, read, false)) => Reading::Continuous(read.value),
+                    None => Reading::Missing,
+                }
+            }
             Source::Dmx { input_id, universe, channel } => {
                 let snap = self.dmx_universe(*input_id, *universe);
                 match (snap.present, snap.data.get(usize::from(*channel).wrapping_sub(1))) {
@@ -277,6 +304,8 @@ pub fn install(hub: SourceHub) {
             ctrl_epoch: u64::MAX,
             ctrl: Vec::new(),
             dmx: Vec::new(),
+            mqtt_epoch: u64::MAX,
+            mqtt: Vec::new(),
         });
     });
 }
@@ -342,7 +371,7 @@ pub(crate) mod tests {
             1,
             vec![(10, MidiSource::Cc { channel: 1, controller: 7 }), (11, MidiSource::Note { channel: 1, note: 36 })],
         )]));
-        let h = SourceHub::new(controllers, DmxInputHub::idle());
+        let h = SourceHub::new(controllers, DmxInputHub::idle(), MqttHub::idle());
         install(h.clone());
         h
     }
@@ -440,6 +469,33 @@ pub(crate) mod tests {
         assert_eq!(read(&Source::Dmx { input_id: 9, universe: 0, channel: 3 }, None), Reading::Missing, "no such input");
         assert_eq!(read(&Source::Dmx { input_id: 4, universe: 1, channel: 3 }, None), Reading::Missing, "not one of its universes");
         assert_eq!(read(&Source::Dmx { input_id: 4, universe: 0, channel: 600 }, None), Reading::Missing);
+    }
+
+    #[test]
+    fn an_mqtt_topic_reads_as_a_level_or_with_the_counters_of_a_switch() {
+        use crate::mqtt::{MqttConnection, MqttTopic};
+        let h = hub();
+        let mut c = MqttConnection::new(2, "Home");
+        c.topics = vec![
+            MqttTopic { id: 1, topic: "k/switch".into(), binary: true, ..MqttTopic::new(1) },
+            MqttTopic { id: 2, topic: "k/dimmer".into(), max: 100.0, ..MqttTopic::new(2) },
+        ];
+        h.mqtt.set_connections(&[c]);
+        let switch = Source::Mqtt { connection_id: 2, topic_id: 1 };
+        let dimmer = Source::Mqtt { connection_id: 2, topic_id: 2 };
+        begin_tick();
+        assert_eq!(read(&switch, None), Reading::Missing, "nothing received yet");
+        h.mqtt.apply_message(2, "k/switch", b"OFF", false);
+        h.mqtt.apply_message(2, "k/dimmer", b"25", false);
+        begin_tick();
+        assert_eq!(read(&switch, None), Reading::Binary { held: false, counts: Some((0, 0)) });
+        assert_eq!(read(&dimmer, None), Reading::Continuous(0.25));
+        h.mqtt.apply_message(2, "k/switch", b"ON", false);
+        h.mqtt.apply_message(2, "k/switch", b"OFF", false);
+        begin_tick();
+        assert_eq!(read(&switch, None), Reading::Binary { held: false, counts: Some((1, 1)) }, "a tap between two ticks is kept");
+        assert_eq!(read(&Source::Mqtt { connection_id: 9, topic_id: 1 }, None), Reading::Missing);
+        assert_eq!(read(&Source::Mqtt { connection_id: 2, topic_id: 9 }, None), Reading::Missing);
     }
 
     #[test]

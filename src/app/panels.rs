@@ -27,6 +27,7 @@ pub(crate) enum SetupTab {
     #[serde(rename = "InputControllers")]
     Controllers,
     DmxInputs,
+    Mqtt,
     /// Last, because `other` has to be.
     #[default]
     #[serde(other)]
@@ -77,6 +78,11 @@ pub(crate) const SETUP_AREAS: &[(Option<&str>, &[SetupPage])] = &[
             title: "DMX inputs",
             about: "Universes that another lighting desk sends to LightBeat.",
         },
+        SetupPage {
+            tab: SetupTab::Mqtt,
+            title: "MQTT",
+            about: "Brokers that carry switches and sensors, and the topics you read from them.",
+        },
     ]),
     (Some("Rig"), &[
         SetupPage {
@@ -122,7 +128,7 @@ const SETUP_SIDEBAR_WIDTH: f32 = 150.0;
 
 /// The pages whose content moves on its own (meters, lights, rates).
 fn is_live_page(tab: SetupTab) -> bool {
-    matches!(tab, SetupTab::DmxOutputs | SetupTab::AudioInputs | SetupTab::Controllers | SetupTab::DmxInputs)
+    matches!(tab, SetupTab::DmxOutputs | SetupTab::AudioInputs | SetupTab::Controllers | SetupTab::DmxInputs | SetupTab::Mqtt)
 }
 
 /// Payload carried during a node-registry → canvas drag (Add Nodes panel).
@@ -356,6 +362,13 @@ impl LightBeatApp {
     fn show_setup_page(&mut self, ui: &mut egui::Ui) {
         let tab = self.setup_active_tab;
         let page = page_of(tab);
+        // Above every page, so that someone who went to another page still sees it.
+        if self.identify.active() {
+            let notice = widgets::identify::Identify::blocked_notice(&self.dmx_shared);
+            if self.identify.show_banner(ui, notice) {
+                self.identify.stop();
+            }
+        }
         ui.label(egui::RichText::new(page.title).strong().size(16.0));
         ui.colored_label(theme::TEXT_DIM, page.about);
         ui.separator();
@@ -432,6 +445,7 @@ impl LightBeatApp {
                     rescan |= widgets::input_controller_list::show(ui, &mut self.input_controllers, &missing);
                 }
                 SetupTab::DmxInputs => widgets::dmx_input_list::show(ui, &self.dmx_inputs),
+                SetupTab::Mqtt => widgets::mqtt_list::show(ui, &self.mqtt),
             }
         });
         if rescan {

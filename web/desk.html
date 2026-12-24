@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>LightBeat Desk</title>
+<style>
+/*THEME*/
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 14px system-ui, sans-serif; overscroll-behavior: none; }
+button, select, input { font: inherit; color: inherit; }
+#bar { display: flex; align-items: center; gap: 12px; padding: 6px 10px; position: sticky; top: 0; z-index: 5;
+  background: var(--panel); border-bottom: 1px solid var(--stroke); }
+#name { font-weight: 600; white-space: nowrap; }
+#tabs { display: flex; gap: 4px; overflow-x: auto; flex: 1; }
+#tabs button { background: var(--raised); border: 1px solid var(--stroke); border-radius: 4px; padding: 6px 12px; white-space: nowrap; }
+#tabs button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#state { color: var(--dim); white-space: nowrap; }
+#state.bad { color: var(--warn); }
+#wrap { position: relative; overflow: hidden; width: 100%; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#stage.stale { opacity: .45; pointer-events: none; }
+.empty { padding: 24px; color: var(--dim); }
+
+.item { position: absolute; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--stroke); border-radius: 4px; }
+.item > h2 { margin: 0; padding: 2px 6px; font-size: 11px; font-weight: 600; color: var(--dim);
+  border-bottom: 1px solid var(--stroke); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.body { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 6px; }
+.body.grid { display: grid; }
+/* touch-action none: the browser must not scroll or zoom under a finger that is playing. */
+.c { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 3px;
+  touch-action: none; user-select: none; -webkit-user-select: none; }
+.lbl { font-size: 11px; color: var(--dim); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.track { position: relative; flex: 1; min-height: 28px; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--stroke); border-radius: 3px; }
+.fill { position: absolute; background: var(--fill); }
+.track.held .fill { background: var(--active); }
+.val { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; pointer-events: none; text-shadow: 0 0 3px var(--bg); }
+
+.btn { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px;
+  background: var(--raised); border: 1px solid var(--stroke); border-radius: 4px; }
+.btn.down { background: var(--active); color: var(--on-accent); }
+.btn.on { background: var(--accent); color: var(--on-accent); }
+.btn.flash { animation: flash .18s ease-out; }
+@keyframes flash { from { background: var(--active); } to { background: var(--raised); } }
+
+.pad { position: relative; flex: 1; min-height: 60px; background: var(--bg); border: 1px solid var(--stroke); border-radius: 3px; }
+.knob { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--fill); pointer-events: none; }
+.pad.held .knob { background: var(--active); }
+
+.swatch { flex: 1; min-height: 24px; border: 1px solid var(--stroke); border-radius: 3px; }
+select { flex: 1; background: var(--raised); border: 1px solid var(--stroke); border-radius: 4px; padding: 4px; }
+.snaps { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; }
+.snaps .btn { flex: 0 0 auto; min-width: 70px; padding: 6px 10px; }
+.read { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 22px; font-variant-numeric: tabular-nums; overflow: hidden; }
+.read.note { font-size: 12px; color: var(--dim); }
+
+#login { max-width: 320px; margin: 15vh auto 0; padding: 16px; text-align: center; }
+#login input { width: 100%; padding: 10px; margin: 8px 0; text-align: center; font-size: 24px; letter-spacing: 6px;
+  background: var(--panel); border: 1px solid var(--stroke); border-radius: 4px; }
+#login button { width: 100%; padding: 10px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px; }
+#msg { color: var(--danger); min-height: 1.4em; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header id="bar">
+  <span id="name">LightBeat</span>
+  <nav id="tabs"></nav>
+  <span id="state"></span>
+</header>
+<div id="wrap"><div id="stage"></div></div>
+<form id="login" hidden>
+  <h1>LightBeat</h1>
+  <p>Enter the PIN shown in the Network window.</p>
+  <input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="PIN">
+  <button type="submit">Open</button>
+  <p id="msg"></p>
+</form>
+<script>
+'use strict';
+// The page speaks the protocol described at the top of src/net/web/protocol.rs
+// and knows nothing about node types: it draws the generic kinds it is sent.
+
+const $ = (id) => document.getElementById(id);
+const SYNC_MS = 33;     // how often the page asks for changes and sends queued drags
+const HOLD_AFTER_MS = 250; // after a release, ignore incoming values a moment so a stale one cannot snap the control back
+const DOUBLE_TAP_MS = 320;
+
+let token = localStorage.getItem('lb_token');
+let ws = null;
+let layout = null;
+let pageId = Number(localStorage.getItem('lb_page')) || null;
+let controls = {};            // control id -> {c, update(reading), held, until}
+const queue = new Map();      // control id -> latest {v, w} not yet sent
+let timer = null;
+
+// ---------------------------------------------------------------- connection
+
+function setState(text, bad) {
+  $('state').textContent = text;
+  $('state').classList.toggle('bad', !!bad);
+}
+
+function send(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function connect() {
+  if (!token) return showLogin('');
+  setState('Connecting', true);
+  const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(scheme + location.host + '/ws?token=' + encodeURIComponent(token));
+  let refused = false;
+  ws.onopen = () => {
+    setState('Connected', false);
+    $('stage').classList.remove('stale');
+    timer = setInterval(tick, SYNC_MS);
+  };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'layout') { layout = m; $('name').textContent = m.name || 'LightBeat'; drawPage(); }
+    else if (m.t === 'values') applyValues(m.v);
+    else if (m.t === 'bye') {
+      refused = true;
+      if (m.why === 'token') { token = null; localStorage.removeItem('lb_token'); showLogin('The PIN was changed. Enter it again.'); }
+      else if (m.why === 'locked') { refused = false; setState('Locked out for a while (wrong PINs)', true); }
+      else setState('Busy: too many browsers', true);
+    }
+  };
+  ws.onclose = () => {
+    clearInterval(timer);
+    // Held controls are lost with the socket; the server releases its end.
+    for (const id in controls) controls[id].held = false;
+    $('stage').classList.add('stale');
+    if (refused && !token) return;
+    setState('Reconnecting', true);
+    setTimeout(connect, 1000);
+  };
+}
+
+// Queued drags go out at the sync rate (a drag makes a move event per frame),
+// presses and releases go out at once so that their order is kept.
+function tick() {
+  for (const [id, q] of queue) send({ t: 'set', l: layout ? layout.version : 0, id, v: q.v, w: q.w });
+  queue.clear();
+  send({ t: 'sync' });
+}
+
+function setValue(id, v, w) { queue.set(id, { v, w: w || 0 }); }
+function press(id, down) {
+  send({ t: down ? 'press' : 'release', l: layout ? layout.version : 0, id });
+}
+
+function applyValues(list) {
+  const now = performance.now();
+  for (const r of list) {
+    const s = controls[r.id];
+    if (s && !s.held && now >= s.until) s.update(r);
+  }
+}
+
+// ---------------------------------------------------------------- login
+
+function showLogin(message) {
+  $('login').hidden = false;
+  $('msg').textContent = message;
+  $('pin').focus();
+}
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const res = await fetch('/api/login', { method: 'POST', body: JSON.stringify({ pin: $('pin').value.trim() }) });
+  if (res.ok) {
+    token = (await res.json()).token;
+    localStorage.setItem('lb_token', token);
+    $('login').hidden = true;
+    $('pin').value = '';
+    connect();
+  } else if (res.status === 429) {
+    $('msg').textContent = 'Too many wrong PINs. Try again in 30 seconds.';
+  } else {
+    $('msg').textContent = 'Wrong PIN';
+  }
+});
+
+// ---------------------------------------------------------------- the page
+
+function drawTabs() {
+  const tabs = $('tabs');
+  tabs.textContent = '';
+  for (const p of layout.pages) {
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.classList.toggle('on', p.id === pageId);
+    b.onclick = () => { pageId = p.id; localStorage.setItem('lb_page', pageId); drawPage(); };
+    tabs.appendChild(b);
+  }
+}
+
+function drawPage() {
+  if (!layout) return;
+  if (!layout.pages.some((p) => p.id === pageId)) pageId = layout.pages.length ? layout.pages[0].id : null;
+  drawTabs();
+  const stage = $('stage');
+  stage.textContent = '';
+  controls = {};
+  // A page that does not exist (no pages yet) shows whatever is on the Desk.
+  const items = layout.items.filter((i) => pageId === null || i.page === pageId);
+  if (!items.length) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = 'Nothing on this page.';
+    stage.appendChild(d);
+  }
+  for (const item of items) stage.appendChild(buildItem(item));
+  fit();
+}
+
+// The Desk's coordinates are its own pixels. The stage is that size and is
+// scaled as a whole to the width of the browser, so every item keeps its place.
+function fit() {
+  if (!layout) return;
+  const items = layout.items.filter((i) => pageId === null || i.page === pageId);
+  const w = Math.max(1, ...items.map((i) => i.x + i.w));
+  const h = Math.max(1, ...items.map((i) => i.y + i.h));
+  const scale = Math.min(2, $('wrap').clientWidth / w);
+  const stage = $('stage');
+  stage.style.width = w + 'px';
+  stage.style.height = h + 'px';
+  stage.style.transform = 'scale(' + scale + ')';
+  $('wrap').style.height = h * scale + 'px';
+}
+window.addEventListener('resize', fit);
+
+function buildItem(item) {
+  const el = document.createElement('section');
+  el.className = 'item';
+  Object.assign(el.style, { left: item.x + 'px', top: item.y + 'px', width: item.w + 'px', height: item.h + 'px' });
+  const h = document.createElement('h2');
+  h.textContent = item.title;
+  el.appendChild(h);
+  const body = document.createElement('div');
+  body.className = 'body';
+  if (item.columns) {
+    body.classList.add('grid');
+    body.style.gridTemplateColumns = 'repeat(' + item.columns + ', 1fr)';
+  }
+  for (const c of item.controls) body.appendChild(build(c));
+  el.appendChild(body);
+  return el;
+}
+
+// ---------------------------------------------------------------- controls
+
+function build(c) {
+  const make = { fader: slider, slider, button, pad, toggle, select, swatch, snapshots, readout }[c.kind] || readout;
+  const root = document.createElement('div');
+  root.className = 'c';
+  const s = { c, held: false, until: 0, update() {} };
+  controls[c.id] = s;
+  make(root, s, c);
+  if (c.label && c.kind !== 'button' && c.kind !== 'toggle') {
+    const l = document.createElement('div');
+    l.className = 'lbl';
+    l.textContent = c.label;
+    root.appendChild(l);
+  }
+  return root;
+}
+
+// A control is "held" from the finger going down until it lifts. While held,
+// values from elsewhere are ignored (this client is the last writer), and for a
+// moment after, so that a reading from before the release cannot undo it.
+function hold(s, on) {
+  s.held = on;
+  if (!on) s.until = performance.now() + HOLD_AFTER_MS;
+}
+
+// Pointer events with capture: each finger belongs to the control it went down
+// on, so two faders can be moved at once.
+function drag(el, s, { down, move, up }) {
+  let id = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (id !== null) return;
+    id = e.pointerId;
+    el.setPointerCapture(id);
+    hold(s, true);
+    down(e);
+  });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    hold(s, false);
+    if (up) up(e);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+const fmt = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v) < 10 ? 2 : 1));
+
+// Fader and slider are one control: a track, in the range the server sent.
+function slider(root, s, c) {
+  const lo = c.min ?? 0, hi = c.max ?? 1;
+  const track = document.createElement('div');
+  track.className = 'track';
+  const fill = document.createElement('div');
+  fill.className = 'fill';
+  const val = document.createElement('div');
+  val.className = 'val';
+  track.append(fill, val);
+  root.appendChild(track);
+  let value = lo;
+
+  const show = (v) => {
+    value = v;
+    const f = clamp01((v - lo) / (hi - lo || 1));
+    const from = c.bipolar ? Math.min(f, 0.5) : 0;
+    const to = c.bipolar ? Math.max(f, 0.5) : f;
+    const st = fill.style;
+    if (c.vertical) Object.assign(st, { left: 0, right: 0, bottom: from * 100 + '%', height: (to - from) * 100 + '%', top: 'auto', width: 'auto' });
+    else Object.assign(st, { top: 0, bottom: 0, left: from * 100 + '%', width: (to - from) * 100 + '%', right: 'auto', height: 'auto' });
+    val.textContent = c.kind === 'slider' ? fmt(v) + (c.unit ? ' ' + c.unit : '') : '';
+  };
+  const place = (e) => {
+    const r = track.getBoundingClientRect();
+    return c.vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+  };
+  const toValue = (f) => {
+    let v = lo + clamp01(f) * (hi - lo);
+    if (c.step) v = lo + Math.round((v - lo) / c.step) * c.step;
+    return Math.min(hi, Math.max(lo, Number(v.toFixed(6))));
+  };
+  // Relative: the control moves by how far the finger moved from where it
+  // landed, so touching a fader never makes it jump.
+  let grab = 0, base = 0, lastDown = 0;
+  drag(track, s, {
+    down(e) {
+      grab = place(e);
+      base = clamp01((value - lo) / (hi - lo || 1));
+      track.classList.add('held');
+      const now = performance.now();
+      if (now - lastDown < DOUBLE_TAP_MS && c.default !== undefined) { show(c.default); setValue(c.id, c.default); }
+      lastDown = now;
+    },
+    move(e) {
+      const v = toValue(base + place(e) - grab);
+      show(v);
+      setValue(c.id, v);
+    },
+    up() { track.classList.remove('held'); },
+  });
+  s.update = (r) => show(r.v);
+  show(lo);
+}
+
+function button(root, s, c) {
+  const b = document.createElement('div');
+  b.className = 'btn';
+  b.textContent = c.label || '';
+  root.appendChild(b);
+  let fires = null;
+  drag(b, s, {
+    down() { b.classList.add('down'); press(c.id, true); },
+    move() {},
+    up() { b.classList.remove('down'); press(c.id, false); },
+  });
+  s.update = (r) => {
+    b.classList.toggle('on', !!r.on);
+    // The trigger itself is a millisecond long; the counter is what shows it happened.
+    if (fires !== null && (r.fires || 0) !== fires) {
+      b.classList.remove('flash');
+      void b.offsetWidth;
+      b.classList.add('flash');
+    }
+    fires = r.fires || 0;
+  };
+}
+
+function pad(root, s, c) {
+  const p = document.createElement('div');
+  p.className = 'pad';
+  const knob = document.createElement('div');
+  knob.className = 'knob';
+  p.appendChild(knob);
+  root.appendChild(p);
+  const show = (x, y) => { knob.style.left = x * 100 + '%'; knob.style.top = y * 100 + '%'; };
+  const at = (e) => {
+    const r = p.getBoundingClientRect();
+    // y runs from the top, as on the pad in the app.
+    const x = clamp01((e.clientX - r.left) / r.width), y = clamp01((e.clientY - r.top) / r.height);
+    show(x, y);
+    setValue(c.id, x, y);
+  };
+  drag(p, s, { down(e) { p.classList.add('held'); at(e); }, move: at, up() { p.classList.remove('held'); } });
+  s.update = (r) => show(r.v, r.w || 0);
+  show(0.5, 0.5);
+}
+
+function toggle(root, s, c) {
+  const b = document.createElement('div');
+  b.className = 'btn';
+  b.textContent = c.label;
+  root.appendChild(b);
+  let on = false;
+  const show = (v) => { on = v; b.classList.toggle('on', on); };
+  drag(b, s, { down() { show(!on); setValue(c.id, on ? 1 : 0); }, move() {} });
+  s.update = (r) => show(r.v >= 0.5);
+}
+
+function select(root, s, c) {
+  const el = document.createElement('select');
+  c.options.forEach((name) => el.appendChild(new Option(name)));
+  root.appendChild(el);
+  el.addEventListener('focus', () => hold(s, true));
+  el.addEventListener('blur', () => hold(s, false));
+  el.addEventListener('change', () => setValue(c.id, el.selectedIndex));
+  s.update = (r) => { el.selectedIndex = Math.round(r.v); };
+}
+
+function swatch(root, s) {
+  const el = document.createElement('div');
+  el.className = 'swatch';
+  root.appendChild(el);
+  s.update = (r) => { if (r.text) el.style.background = r.text; };
+}
+
+function snapshots(root, s, c) {
+  const row = document.createElement('div');
+  row.className = 'snaps';
+  const buttons = c.options.map((name, i) => {
+    const b = document.createElement('div');
+    b.className = 'btn';
+    b.textContent = name;
+    b.onclick = () => setValue(c.id, i);
+    row.appendChild(b);
+    return b;
+  });
+  if (!buttons.length) { row.className = 'read note'; row.textContent = c.note; }
+  root.appendChild(row);
+  // Taps are not drags, so nothing is ever "held" here.
+  s.update = (r) => buttons.forEach((b, i) => b.classList.toggle('on', i === Math.round(r.v)));
+}
+
+function readout(root, s, c) {
+  const el = document.createElement('div');
+  el.className = c.note ? 'read note' : 'read';
+  el.textContent = c.note || '';
+  root.appendChild(el);
+  s.update = (r) => { if (!c.note) el.textContent = r.text || ''; };
+}
+
+connect();
+</script>
+</body>
+</html>

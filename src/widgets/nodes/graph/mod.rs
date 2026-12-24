@@ -16,6 +16,7 @@ mod outline;
 mod panel;
 mod desk;
 mod desk_view;
+mod web_desk;
 mod help_node;
 mod instances;
 mod mapping_index;
@@ -346,6 +347,9 @@ pub struct NodeGraph {
     desk: super::desk::DeskDoc,
     /// Which page is shown and the Desk's other session state (not saved).
     desk_ui: desk_view::DeskUi,
+    /// Set by the app while something else (the help sheet) owns the keyboard,
+    /// so the Desk does not react to Delete or Esc behind it.
+    pub desk_keys_blocked: bool,
 }
 
 #[derive(Clone)]
@@ -427,6 +431,7 @@ impl NodeGraph {
             engine_factory: None,
             desk: Default::default(),
             desk_ui: Default::default(),
+            desk_keys_blocked: false,
         }
     }
 

@@ -12,7 +12,7 @@ use crate::engine::param_spec::FloatParam;
 use crate::dmx_io::SharedObjectStore;
 use crate::engine::types::*;
 
-use super::hub::{StackEntry, blend_layer, clear};
+use super::hub::{StackEntry, StackOutput, blend_layer, clear};
 use super::{EffectHub, Geometry, LayerBuffer, RenderGate, TargetSpec, layer_level};
 
 fn one() -> f32 {
@@ -150,6 +150,10 @@ pub struct StackConfig {
     /// How a root blends over other roots on the same objects.
     #[serde(default)]
     pub blend: BlendMode,
+    /// Where a root's image goes: the objects here, or another LightBeat.
+    /// A network root still picks groups, for their geometry.
+    #[serde(default)]
+    pub output: StackOutput,
     /// The effects and stacks sent here, top first, as the list reads on screen.
     #[serde(default)]
     pub layers: Vec<LayerConfig>,
@@ -158,6 +162,15 @@ pub struct StackConfig {
     pub folded: bool,
     #[serde(default)]
     pub mode: StackMode,
+    /// The height the user pulled the layer list to on the canvas, in
+    /// unzoomed pixels; the picture takes the rest. `None` is the list at the
+    /// height its rows need.
+    #[serde(default)]
+    pub list_height: Option<f32>,
+    /// The same for a Desk item or a front-panel cell. Its own value because
+    /// there the picture is the point: `None` is no list at all.
+    #[serde(default)]
+    pub surface_list_height: Option<f32>,
 }
 
 /// One target in the preview: where it sits and what it shows.
@@ -544,6 +557,7 @@ impl ProcessNode for EffectStackProcessNode {
                 entry.blend = self.config.blend;
                 entry.amount = amount;
                 entry.white = self.white;
+                entry.output = self.config.output;
                 entry.geometry = geometry;
                 entry.buf.clone_from(&self.composed);
             }
@@ -556,6 +570,7 @@ impl ProcessNode for EffectStackProcessNode {
                         blend: self.config.blend,
                         amount,
                         white: self.white,
+                        output: self.config.output,
                         geometry,
                         buf: self.composed.clone(),
                     },

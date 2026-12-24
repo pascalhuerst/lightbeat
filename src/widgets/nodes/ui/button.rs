@@ -5,6 +5,7 @@ use crate::engine::nodes::ui::common::MouseOverrideMode;
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::fader::highlight_alpha;
+use crate::widgets::flash::{lit, lit_text, Flash};
 use crate::widgets::nodes::node::{Detail, param_usize, NodeLayout, NodeWidget, node_identity, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
@@ -25,6 +26,7 @@ pub struct ButtonWidget {
     /// Monotonic counter pushed to engine on click.
     click_id: u64,
     last_interact_time: Option<f64>,
+    flash: Flash,
 }
 
 impl ButtonWidget {
@@ -42,6 +44,7 @@ impl ButtonWidget {
             reset_mode: MouseOverrideMode::ClearOnReset,
             click_id: 0,
             last_interact_time: None,
+            flash: Flash::default(),
         }
     }
 
@@ -129,7 +132,9 @@ impl NodeWidget for ButtonWidget {
     }
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
+        let now = ui.ctx().input(|i| i.time);
         // Sync state and label from engine display.
+        let flash = &mut self.flash;
         with_display::<ButtonDisplay, _>(&self.shared, |d| {
             self.label = d.label.clone();
             self.mode = d.mode;
@@ -139,15 +144,8 @@ impl NodeWidget for ButtonWidget {
             self.override_enabled = d.override_enabled;
             self.override_active = d.override_active;
             self.reset_mode = d.reset_mode;
+            flash.observe(d.fires, now);
         });
-
-        let pressed = matches!(self.mode, ButtonMode::Toggle) && self.state;
-        let fill = if pressed {
-            theme::SEM_PRIMARY
-        } else {
-            theme::OFF_GREY
-        };
-        let text_color = if pressed { theme::ON_LIGHT } else { theme::TEXT_BRIGHT };
 
         let avail = ui.available_size();
         if avail.x <= 0.0 || avail.y <= 0.0 { return; }
@@ -159,6 +157,17 @@ impl NodeWidget for ButtonWidget {
         };
         let sense = if interactive { egui::Sense::click() } else { egui::Sense::hover() };
         let (rect, resp) = ui.allocate_exact_size(avail, sense);
+        let held = interactive && resp.is_pointer_button_down_on();
+        self.flash.set_held(held);
+        // A trigger is lit by its flash; a toggle by its state, and a press
+        // on it shows half way until the state has flipped.
+        let level = match self.mode {
+            ButtonMode::Trigger => self.flash.level(now),
+            ButtonMode::Toggle if self.state => 1.0,
+            ButtonMode::Toggle => if held { 0.5 } else { 0.0 },
+        };
+        let fill = lit(theme::OFF_GREY, level);
+        let text_color = lit_text(theme::TEXT_BRIGHT, level);
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 3.0 * zoom, fill);
         let border = if self.override_active {
@@ -201,7 +210,9 @@ impl NodeWidget for ButtonWidget {
         }
 
         if interactive {
-            let now = ui.ctx().input(|i| i.time);
+            if resp.clicked() || resp.double_clicked() {
+                self.flash.click(now);
+            }
             if resp.double_clicked() {
                 self.last_interact_time = Some(now);
                 if self.mode == ButtonMode::Toggle && self.inputs_enabled && self.override_enabled {
@@ -218,6 +229,7 @@ impl NodeWidget for ButtonWidget {
                 self.push_settings();
             }
         }
+        self.flash.keep_alive(ui, now);
     }
 
     fn show_inspector(&mut self, ui: &mut Ui) {
