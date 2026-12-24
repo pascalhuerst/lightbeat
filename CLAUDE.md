@@ -768,7 +768,10 @@ import; the project only when saved.
   which also stamps the commit) and publishes `SHA256SUMS` with the packages. A
   build from a checkout has no release stamp, so it never checks or installs.
 - Help menu: About (version), Check for Updates, automatic checks and the
-  channel (Beta = the rolling `beta` pre-release, compared by commit; Stable =
+  channel (Beta = the rolling `beta` pre-release, another commit with a higher
+  build count (`LIGHTBEAT_BUILD`, CI's run number, shared by tagged and rolling
+  builds and read from the release title "Beta (build N, sha)"; rolling builds
+  are versioned `0.3.0-build.N`, tags `0.3.0-beta.N`); Stable =
   latest `v*` release, compared by version). The menu bar shows the version.
   Automatic checks are the only network use of their own accord, at start and
   every 6 h, and can be switched off (`AppConfig::check_for_updates`).

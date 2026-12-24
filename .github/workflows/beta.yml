@@ -42,7 +42,8 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
           else
             base=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            version="${base}-beta.${GITHUB_RUN_NUMBER}"
+            # Not "beta.N": that is what the tagged releases count, by hand.
+            version="${base}-build.${GITHUB_RUN_NUMBER}"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -63,6 +64,8 @@ jobs:
         env:
           # Compiled in, so the app knows which release it is when it looks for a newer one.
           LIGHTBEAT_RELEASE: ${{ steps.version.outputs.version }}
+          # Tagged and rolling builds share this counter, so it orders them.
+          LIGHTBEAT_BUILD: ${{ github.run_number }}
         run: cargo build --release --locked --features vendored-usb
 
       - name: Package (Linux)

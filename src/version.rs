@@ -11,6 +11,12 @@ pub fn commit() -> &'static str {
     env!("LIGHTBEAT_COMMIT")
 }
 
+/// CI's count of the build, which tagged and rolling builds share; None for
+/// a build made by hand and for releases from before it was stamped.
+pub fn build() -> Option<u64> {
+    option_env!("LIGHTBEAT_BUILD")?.parse().ok()
+}
+
 pub fn short_commit() -> &'static str {
     let c = commit();
     &c[..c.len().min(7)]
