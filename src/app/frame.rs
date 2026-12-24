@@ -46,6 +46,7 @@ impl LightBeatApp {
         self.identify.update(&self.dmx_shared, &self.object_manager.objects, &self.group_manager.groups);
 
         self.input_controllers.reap_lost_sessions();
+        self.audio_inputs.poll_network();
 
         // "Add Nodes" side panel (left) — unified node-registry + macro library.
         if self.show_add_nodes && add_nodes_panel_allowed(self.view) {

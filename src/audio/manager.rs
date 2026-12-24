@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ use crate::audio::analyzers::{
 use crate::audio::backend::{
     AudioBackendKind, DEFAULT_SAMPLE_RATE, InputStream, StreamRequest, backend_for, mk_subscriber,
 };
+use crate::audio::network;
+use crate::audio::network::stream::Link;
 use crate::engine::types::{ParamDef, ParamValue};
 
 // ---------- persistent config (SetupFile) ----------------------------------
@@ -73,6 +76,10 @@ pub struct AudioInputRuntime {
     /// Audio Input node id currently bound to this input (None = available).
     /// Used by the node inspector to enforce exclusive selection.
     pub bound_to: Option<u64>,
+    /// The open network stream, for the Setup page.
+    pub network: Option<Link>,
+    /// Why the last attempt to open failed.
+    pub error: Option<String>,
 }
 
 impl AudioInputRuntime {
@@ -93,6 +100,8 @@ impl AudioInputRuntime {
             actual_sample_rate: 0,
             actual_buffer_frames: 0,
             bound_to: None,
+            network: None,
+            error: None,
         }
     }
 
@@ -171,6 +180,8 @@ pub struct AudioInputManager {
     /// Cached device names per backend so we don't re-enumerate on every UI
     /// frame (backend enumeration can be slow and stderr-noisy).
     cached_devices: HashMap<AudioBackendKind, Vec<String>>,
+    /// When `poll_network` last looked for announced streams.
+    network_checked: Instant,
 }
 
 struct ActiveStream {
@@ -195,6 +206,7 @@ impl AudioInputManager {
             shared: Arc::new(Mutex::new(Vec::new())),
             streams: Vec::new(),
             cached_devices: HashMap::new(),
+            network_checked: Instant::now(),
         }
     }
 
@@ -243,7 +255,13 @@ impl AudioInputManager {
     }
 
     fn rescan_devices(&mut self) {
+        let network_used = self.shared.lock().iter().any(|c| c.backend == AudioBackendKind::Network);
         for kind in AudioBackendKind::ALL {
+            // Listing the network starts to listen for announcements, which
+            // nobody without a network input needs.
+            if *kind == AudioBackendKind::Network && !network_used {
+                continue;
+            }
             let names = backend_for(*kind).list_input_names();
             self.cached_devices.insert(*kind, names);
         }
@@ -282,6 +300,8 @@ impl AudioInputManager {
             actual_sample_rate: 0,
             actual_buffer_frames: 0,
             bound_to: None,
+            network: None,
+            error: None,
         });
         drop(state);
         self.reconcile();
@@ -312,7 +332,7 @@ impl AudioInputManager {
                 if c.enabled == enabled { return; }
                 c.enabled = enabled;
                 if !enabled {
-                    c.analyzer_handles.clear(); c.analyzer_frame = None;
+                    c.analyzer_handles.clear(); c.analyzer_frame = None; c.network = None; c.error = None;
                     c.status = ConnectionStatus::Disabled;
                     c.actual_sample_rate = 0;
                     c.actual_buffer_frames = 0;
@@ -332,7 +352,7 @@ impl AudioInputManager {
                 c.backend = backend;
                 c.device_name = String::new();
                 c.status = ConnectionStatus::Disconnected;
-                c.analyzer_handles.clear(); c.analyzer_frame = None;
+                c.analyzer_handles.clear(); c.analyzer_frame = None; c.network = None; c.error = None;
             }
         }
         self.reconcile();
@@ -344,7 +364,7 @@ impl AudioInputManager {
             if let Some(c) = state.iter_mut().find(|c| c.id == id) {
                 c.device_name = device_name;
                 c.status = ConnectionStatus::Disconnected;
-                c.analyzer_handles.clear(); c.analyzer_frame = None; // analyzer threads are tied to a stream — start fresh
+                c.analyzer_handles.clear(); c.analyzer_frame = None; c.network = None; c.error = None; // analyzer threads are tied to a stream — start fresh
             }
         }
         self.reconcile();
@@ -355,7 +375,7 @@ impl AudioInputManager {
             let mut state = self.shared.lock();
             if let Some(c) = state.iter_mut().find(|c| c.id == id) {
                 c.sample_rate = rate;
-                c.analyzer_handles.clear(); c.analyzer_frame = None;
+                c.analyzer_handles.clear(); c.analyzer_frame = None; c.network = None; c.error = None;
             }
         }
         self.reconcile();
@@ -396,6 +416,47 @@ impl AudioInputManager {
         self.reconcile();
     }
 
+    /// Called every frame. A network stream is waiting while no packets come,
+    /// and may be announced at any time, also with other settings than before,
+    /// so unlike a sound card it is looked for without a Rescan.
+    pub fn poll_network(&mut self) {
+        {
+            let mut state = self.shared.lock();
+            for c in state.iter_mut() {
+                if let Some(link) = &c.network {
+                    c.status = if link.stats.receiving() { ConnectionStatus::Connected } else { ConnectionStatus::Waiting };
+                    c.actual_buffer_frames = self.streams.iter()
+                        .find(|s| s.input_id == c.id)
+                        .map_or(0, |s| s._stream.observed_chunk_frames());
+                }
+            }
+        }
+        if self.network_checked.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.network_checked = Instant::now();
+        let wanted: Vec<u32> = self.shared.lock()
+            .iter()
+            .filter(|c| c.enabled && c.backend == AudioBackendKind::Network && !c.device_name.is_empty())
+            .map(|c| c.id)
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let names = backend_for(AudioBackendKind::Network).list_input_names();
+        self.cached_devices.insert(AudioBackendKind::Network, names);
+        // A stream that is announced differently now is opened again. One that
+        // is no longer announced stays: its packets may well still come.
+        self.streams.retain(|s| {
+            s._stream.network().is_none_or(|link| {
+                network::resolve(&s.device_name).map_or(true, |now| now == link.params)
+            })
+        });
+        if wanted.iter().any(|id| !self.streams.iter().any(|s| s.input_id == *id)) {
+            self.reconcile_internal(Some(AudioBackendKind::Network));
+        }
+    }
+
     /// Names of enabled inputs that have a device configured but no open
     /// stream. Device lists are only re-enumerated on setup changes and
     /// `force_rescan`, never on a timer: enumerating ALSA probes every
@@ -404,17 +465,19 @@ impl AudioInputManager {
         let state = self.shared.lock();
         state
             .iter()
-            .filter(|c| c.enabled && c.status == ConnectionStatus::Waiting)
+            // A network stream that is open but silent is not missing.
+            .filter(|c| c.enabled && c.status == ConnectionStatus::Waiting && c.network.is_none())
             .map(|c| c.name.clone())
             .collect()
     }
 
     fn reconcile(&mut self) {
         self.rescan_devices();
-        self.reconcile_internal();
+        self.reconcile_internal(None);
     }
 
-    fn reconcile_internal(&mut self) {
+    /// `only` limits which backend's missing streams are opened.
+    fn reconcile_internal(&mut self, only: Option<AudioBackendKind>) {
         // Snapshot desired configs from the persistent kind list (not the
         // live `analyzers` vec — that's only populated after a successful
         // stream open).
@@ -451,9 +514,10 @@ impl AudioInputManager {
                     && *sr == s.requested_sample_rate
                     && *bs == s.buffer_size
                     && *kinds == s.analyzer_kinds
-                    && cached.get(&s.backend)
-                        .map(|names| names.iter().any(|n| n == &s.device_name))
-                        .unwrap_or(false)
+                    // An open network stream does not depend on being announced.
+                    && (s.backend == AudioBackendKind::Network
+                        || cached.get(&s.backend)
+                            .is_some_and(|names| backend_for(s.backend).has_device(&s.device_name, names)))
             })
         });
 
@@ -469,6 +533,7 @@ impl AudioInputManager {
                     c.analyzer_handles.clear();
                     c.analyzer_frame = None;
                     c.peak = None;
+                    c.network = None;
                 }
             }
         }
@@ -492,11 +557,11 @@ impl AudioInputManager {
                 continue;
             }
             let already_open = self.streams.iter().any(|s| s.input_id == *id);
-            if already_open {
+            if already_open || only.is_some_and(|o| o != *backend) {
                 continue;
             }
             let available_for_backend = cached.get(backend).cloned().unwrap_or_default();
-            if !available_for_backend.iter().any(|n| n == device_name) {
+            if !backend_for(*backend).has_device(device_name, &available_for_backend) {
                 let mut state = self.shared.lock();
                 if let Some(c) = state.iter_mut().find(|c| c.id == *id) {
                     c.status = ConnectionStatus::Waiting;
@@ -523,6 +588,7 @@ impl AudioInputManager {
                     let handles = worker.handles.clone();
                     let frame = worker.frame.clone();
                     let peak = worker.peak.clone();
+                    let link = stream.network().cloned();
 
                     self.streams.push(ActiveStream {
                         input_id: *id,
@@ -540,16 +606,23 @@ impl AudioInputManager {
                         c.analyzer_handles = handles;
                         c.analyzer_frame = Some(frame);
                         c.peak = Some(peak);
-                        c.status = ConnectionStatus::Connected;
+                        // Nothing has arrived over the network yet.
+                        c.status = if link.is_some() { ConnectionStatus::Waiting } else { ConnectionStatus::Connected };
+                        c.network = link;
+                        c.error = None;
                         c.actual_sample_rate = actual_sr;
                         c.actual_buffer_frames = actual_bs;
                     }
                 }
                 Err(e) => {
-                    eprintln!("[audio/{}] open '{}': {}", backend.label(), device_name, e);
                     let mut state = self.shared.lock();
                     if let Some(c) = state.iter_mut().find(|c| c.id == *id) {
                         c.status = ConnectionStatus::Waiting;
+                        // Network streams are retried every few seconds; say it once.
+                        if c.error.as_ref() != Some(&e) {
+                            eprintln!("[audio/{}] open '{}': {}", backend.label(), device_name, e);
+                            c.error = Some(e);
+                        }
                     }
                 }
             }

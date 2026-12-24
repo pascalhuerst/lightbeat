@@ -5,6 +5,7 @@
 //! - `cpal_device` implements `AudioBackend` via cpal. Additional backends
 //!   (pipewire, alsa) can be added as peer modules implementing the same
 //!   trait.
+//! - `network` implements it for Dante multicast flows and AES67 streams.
 //! - `analyzers` contains the analyzer implementations. Each analyzer runs
 //!   on its own thread, consumes f32 audio chunks, writes outputs into
 //!   shared state.
@@ -16,5 +17,6 @@ pub mod backend;
 pub mod cpal_device;
 pub mod jack_device;
 pub mod manager;
+pub mod network;
 pub mod references;
 pub mod tracker;

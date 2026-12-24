@@ -575,6 +575,7 @@ This is how the lights hear the room. A microphone or a line from a mixer goes i
 - `Key: confidence`: How sure the analyzer is of the key, 0 to 1.
 
 ## See
+- network-audio
 - hardware
 - setup
 - time-and-tempo
