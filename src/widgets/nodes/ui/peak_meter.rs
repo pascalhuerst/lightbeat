@@ -32,6 +32,9 @@ const CLIP_OFF_COLOR: Color32 = theme::BG;
 const SCALE_LABEL_COLOR: Color32 = theme::TEXT_DIM;
 const SCALE_TICK_COLOR: Color32 = theme::PLOT_GRID;
 
+/// Size of the dB scale's numbers, unzoomed.
+const SCALE_FONT: f32 = 8.0;
+
 const DB_TICKS: &[i32] = &[0, -3, -6, -12, -18, -24, -36, -48, -60];
 
 // ---- helpers ---------------------------------------------------------------
@@ -252,9 +255,12 @@ fn draw_vertical(
         Pos2::new(rect.min.x + scale_w, rect.min.y),
         Pos2::new(rect.max.x, rect.min.y + clip_h),
     );
+    // The scale's lowest number is centred on the bar's bottom edge, so with
+    // the scale the bar ends half a line of text above the node's.
+    let bottom_pad = if scale_w > 0.0 { SCALE_FONT * 0.6 * zoom } else { 0.0 };
     let bar_rect = Rect::from_min_max(
         Pos2::new(rect.min.x + scale_w, rect.min.y + clip_h + 2.0 * zoom),
-        Pos2::new(rect.max.x, rect.max.y),
+        Pos2::new(rect.max.x, rect.max.y - bottom_pad),
     );
 
     // Clip indicator (top).
@@ -322,7 +328,7 @@ fn draw_vertical(
                 Pos2::new(bar_rect.min.x - 4.0 * zoom, y),
                 egui::Align2::RIGHT_CENTER,
                 if db == 0 { "0".to_string() } else { format!("{}", db) },
-                egui::FontId::monospace(8.0 * zoom),
+                egui::FontId::monospace(SCALE_FONT * zoom),
                 SCALE_LABEL_COLOR,
             );
         }
