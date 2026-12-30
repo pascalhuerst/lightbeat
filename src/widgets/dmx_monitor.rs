@@ -170,13 +170,16 @@ impl DmxMonitor {
 
             ui.separator();
 
-            if ui.small_button("Clear overrides").clicked()
+            if ui.small_button("Clear overrides").on_hover_text("Hand every channel of this universe back").clicked()
                 && let Some(key) = &self.selected_key {
                     let mut state = shared.lock();
                     if let Some(uni) = state.universes.get_mut(key) {
                         uni.overrides.clear_all();
                     }
                 }
+            if ui.small_button("Clear all universes").on_hover_text("Hand every channel of every universe back").clicked() {
+                shared.lock().clear_all_overrides();
+            }
 
             ui.checkbox(&mut self.show_objects, "Fixtures")
                 .on_hover_text("Frame the channels of every fixture and show under them what they add up to: a colour, a level, a position");
@@ -609,10 +612,8 @@ impl DmxMonitor {
 
         ui.horizontal(|ui| {
             ui.colored_label(theme::TEXT_DIM, "Ctrl+drag a value to override, Ctrl+double-click to clear, Shift for fine steps");
-            if ui.small_button("Clear overrides").on_hover_text("Hand every channel of every universe back").clicked() {
-                for uni in shared.lock().universes.values_mut() {
-                    uni.overrides.clear_all();
-                }
+            if ui.small_button("Clear all universes").on_hover_text("Hand every channel of every universe back").clicked() {
+                shared.lock().clear_all_overrides();
             }
         });
         ui.separator();

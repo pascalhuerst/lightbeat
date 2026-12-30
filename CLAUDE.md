@@ -531,6 +531,11 @@ import; the project only when saved.
   modes, the Separate white level, 16 bit), so a wrong white is found by asking
   for a known colour. A channel with an overridden byte shows its name in the
   override colour and a Release button; each object has one for all its bytes.
+  "Clear overrides" (Channels view) clears the shown universe, "Clear all
+  universes" (both views) every one. Overrides outlive the window, so the
+  status bar says "N DMX channels overridden" with a Release button while any
+  byte is overridden by hand (`Identify::manual_overrides`, which leaves out
+  identify's own bytes; `release_manual_overrides`).
 - The Channels grid has an "Objects" checkbox (`overlay_marks`): a frame in
   the object's colour around its channels and, along the bottom of every group
   of channels that make one value, that value: the colour sent (per pixel on
