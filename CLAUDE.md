@@ -1766,6 +1766,15 @@ declarations named below.
   at the colour's brightness (`fade`, `line_stops`), or the one colour without
   a line. The start is the picked colour; a colour changed from elsewhere
   becomes the start. `color` is appended-to, so no migrate step.
+- **Step Sequencer and buttons** (`transport/step_sequencer.rs`): the node
+  holds the pattern, also when it is played from hardware. `toggle` (a bus of
+  `Any`, one lane per step: a rise switches the step between 0 and 1) and
+  `lights` (a bus of Color: `light()` mixes Off to On by the step's value and
+  lays Playing over the current step per channel; the three colours are the
+  config key `lights`, edited in the inspector). Both follow Steps, come last
+  and are `apart`, so the node is `max_lanes() == 1`. The Launchpad S has
+  `row 1..8` outputs and `LED row 1..8` inputs (8 lanes each, appended) to
+  fit them; a pad shows the brighter of its own LED input and its row lane.
 - **Operation switch**: Add/Sub/Mul/Div, the four compares, AND/OR/XOR, the
   three Consts and Level Meter / Gauge are separate node types over one engine
   struct each. A setting ("Operation", "Output type", "Style") turns one into its sibling in

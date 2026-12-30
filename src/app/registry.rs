@@ -331,7 +331,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     // 80 LED feedback inputs, each `Color` (3 channels) = 240
     // channels. 256 gives a bit of headroom.
     table.push(node(
-        "Input", "Launchpad S", (256, 146),
+        "Input", "Launchpad S", (240 + 64 * 3, 146 + 64),
         |id, s, ctx| Box::new(LaunchpadWidget::new(id, s, ctx.input_controllers.clone())),
         |id, ctx| Box::new(LaunchpadProcessNode::new(id, ctx.input_controllers.clone())),
     ));
@@ -395,7 +395,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, _| Box::new(LfoProcessNode::new(id)),
     ));
     table.push(node(
-        "Signal", "Step Sequencer", (2, 3),
+        "Signal", "Step Sequencer", (2 + 64, 3 + 64 * 3),
         |id, s, _| Box::new(StepSequencerWidget::new(id, s)),
         |id, _| Box::new(StepSequencerProcessNode::new(id)),
     ));
@@ -987,7 +987,7 @@ mod tests {
         ("Color Picker", &["line", "mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
-        ("Step Sequencer", &["mode", "values"]),
+        ("Step Sequencer", &["lights", "mode", "values"]),
         ("Toggle Bank", &["n"]),
         ("Trigger Bank", &["n"]),
         ("Formula", &["formula"]),
@@ -1269,7 +1269,7 @@ mod tests {
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
             "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Angle Dial", "Color Picker", "Peak Level Meter",
-            "Trigger Bank", "Toggle Bank",
+            "Trigger Bank", "Toggle Bank", "Step Sequencer",
             // Structure.
             "Subgraph", "Portal Send", "Portal Receive", "Effect Stack", "Output",
             // The bus tools themselves.

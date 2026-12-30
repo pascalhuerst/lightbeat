@@ -59,11 +59,11 @@ pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
 }
 
 /// The grid's 64 pads as one bus, right after `connected`, next to the single
-/// pad ports. A bus of all 64 and not eight rows: any shape can be made from
-/// 64 lanes (Bus Pick by row * 8 + column), while a row bus cannot be turned
-/// into another (Bus Merge takes single wires only).
+/// pad ports, and each row of 8 as a bus of its own at the end: a row is one
+/// track of a step sequencer, and a bus input takes only its own width.
 fn outputs_with_status_and_bus(mut outputs: Vec<PortDef>) -> Vec<PortDef> {
     outputs.insert(0, PortDef::new("pads", PortType::Logic).with_lanes(pad_lanes()).apart());
+    outputs.extend((1..=N_ROWS).map(|row| PortDef::new(format!("row {row}"), PortType::Logic).with_lanes(ROW_LANES).apart()));
     with_status_port(outputs)
 }
 
@@ -164,8 +164,15 @@ impl ProcessNode for LaunchpadProcessNode {
         for (pi, &rt_idx) in self.in_to_runtime.iter().enumerate() {
             if rt_idx == usize::MAX { continue; }
             let base = pi * 3;
-            let r = self.in_values.get(base).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-            let g = self.in_values.get(base + 1).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+            // A pad is lit by its own input and by its lane of the row bus;
+            // the brighter of the two shows, so either can be left unwired.
+            let row_base = (pi < N_PADS).then_some((N_CONTROLS + pi) * 3);
+            let channel = |c: usize| {
+                let own = self.in_values.get(base + c).copied().unwrap_or(0.0);
+                let row = row_base.and_then(|b| self.in_values.get(b + c)).copied().unwrap_or(0.0);
+                own.max(row).clamp(0.0, 1.0)
+            };
+            let (r, g) = (channel(0), channel(1));
             let red_level = (r * 3.0).round().clamp(0.0, 3.0) as u8;
             let green_level = (g * 3.0).round().clamp(0.0, 3.0) as u8;
             let byte: u8 = 0x0C | red_level | (green_level << 4);
@@ -179,11 +186,14 @@ impl ProcessNode for LaunchpadProcessNode {
         // Channel 0 is `connected`, then the pad bus, then the single ports
         // from "any change" on, which `out_values` holds.
         let bus = pad_lanes();
+        let singles = 1 + bus + out_count();
         match ch {
             0 => level(self.connected),
             // The pads follow "any change" in `out_values`.
             c if c <= bus => self.out_values.get(c).copied().unwrap_or(0.0),
-            c => self.out_values.get(c - 1 - bus).copied().unwrap_or(0.0),
+            c if c < singles => self.out_values.get(c - 1 - bus).copied().unwrap_or(0.0),
+            // The row buses: the pads once more, row by row.
+            c => self.out_values.get(1 + c - singles).copied().unwrap_or(0.0),
         }
     }
     fn read_input(&self, pi: usize) -> f32 {
@@ -219,6 +229,8 @@ const N_PADS: usize = 64;
 const N_SIDE: usize = 8;
 const N_TOP: usize = 8;
 const N_CONTROLS: usize = N_PADS + N_SIDE + N_TOP; // 80
+const N_ROWS: usize = 8;
+const ROW_LANES: usize = 8;
 
 fn out_count() -> usize { N_CONTROLS + 1 }  // +1 for "any change"
 
@@ -262,6 +274,7 @@ fn build_inputs() -> Vec<PortDef> {
     for label in TOP_LABELS {
         v.push(PortDef::new(format!("LED top {}", label), PortType::Color));
     }
+    v.extend((1..=N_ROWS).map(|row| PortDef::new(format!("LED row {row}"), PortType::Color).with_lanes(ROW_LANES).apart()));
     v
 }
 
@@ -339,7 +352,23 @@ mod bus_tests {
             assert_eq!(own(pad), (pad + 1) as f32 / 100.0);
         }
         assert_eq!(n.read_output(port_base_index(n.outputs(), 2)), 0.0, "any change is out_values[0]");
-        // The last port, top "Mixer".
-        assert_eq!(n.read_output(total_channels(n.outputs()) - 1), 80.0 / 100.0);
+        // The last single port, top "Mixer".
+        let rows = port_base_index(n.outputs(), n.outputs().len() - 8);
+        assert_eq!(n.read_output(rows - 1), 80.0 / 100.0);
+        // Row 2 is pads 9 to 16.
+        let row2 = n.outputs().iter().position(|p| p.name == "row 2").unwrap();
+        assert_eq!(n.outputs()[row2].lanes, 8);
+        assert_eq!(n.read_output(port_base_index(n.outputs(), row2) + 3), own(11));
+        assert_eq!(n.read_output(total_channels(n.outputs()) - 1), own(63));
+    }
+
+    #[test]
+    fn the_led_rows_follow_the_single_led_inputs() {
+        let n = node();
+        let ins = n.inputs();
+        assert_eq!(ins.len(), 80 + 8);
+        assert_eq!((ins[80].name.as_str(), ins[80].lanes, ins[80].port_type), ("LED row 1", 8, PortType::Color));
+        assert_eq!(port_base_index(ins, 80), 240);
+        assert_eq!(total_channels(ins), 240 + 64 * 3);
     }
 }
