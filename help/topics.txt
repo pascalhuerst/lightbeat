@@ -711,7 +711,7 @@ A large patch needs ways to get around it. LightBeat has a canvas you can pan an
 - Wires of selected nodes stay bright and the rest dims. Hover a wire to light it up from its source to everything it feeds.
 - Several wires between the same two nodes are drawn as one cable with a count, and open when you point at it or select either node. View, Collapse parallel wires turns this off.
 - H hides the ports that have no wire on the selected nodes, and shows them again.
-- Frames group nodes visually and can be given a color.
+- Frames group nodes visually and can be given a color. A frame is moved by its title and resized by its corner. Its inside is canvas: drag there to select the nodes on it, click to select the frame.
 
 ## What commonly goes wrong
 Keys such as F, M and H do nothing while you are typing in a text field, and nothing in a project where a mapping has taken that key (see mappings; View, Mappings lists them). A bookmark whose level has been deleted cannot be used.
