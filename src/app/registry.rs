@@ -1010,7 +1010,7 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["folded", "layers", "list_height", "mode", "name", "parent", "surface_list_height"]),
+        ("Effect Stack", &["folded", "layers", "list_height", "mode", "name", "parent", "scene_input", "surface_list_height"]),
         ("Output", &["fixture_ids", "group_ids", "group_names", "mode", "name", "priority", "senders", "target", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
@@ -1365,7 +1365,7 @@ mod tests {
         let ctx = context();
         let mut bad = Vec::new();
         for desc in node_table() {
-            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+            for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                 let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
                 let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
                 if overflow(content, used) > 1.5 {
@@ -1424,19 +1424,20 @@ mod tests {
         let mut bad = Vec::new();
         for on_surface in [false, true] {
             for split in [None, Some(0.0), Some(10.0), Some(60.0), Some(500.0)] {
-                for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                     let shared = new_shared_state(desc.channels.0, desc.channels.1);
                     let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
                     shared.lock().display = Some(Box::new(StackDisplay {
                         pixels: 32, preview: vec![strip(0), strip(1), strip(2)], rows: 3,
-                        levels: Vec::new(), scenes: None,
+                        levels: Vec::new(), scenes: Some((Vec::new(), 1)), scene_wired: false,
                     }));
                     let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
                     let members = (1..=3u64)
                         .map(|n| StackMember { node_id: NodeId(n), label: format!("fx {n}"), kind: "Burst", type_name: "Ripple Burst" })
                         .collect();
                     let key = if on_surface { "surface_list_height" } else { "list_height" };
-                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", key: split })), &[]);
+                    // Scenes: the rows then carry their play button as well.
+                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", "mode": "scenes", key: split })), &[]);
                     widget.set_stack_members(members);
                     let (content, used) = if on_surface {
                         widgets::nodes::node::NodeWidget::set_surface(widget.as_mut(), true);
@@ -1468,7 +1469,7 @@ mod tests {
         let ctx = context();
         for (name, cell_name) in [("Fader Group", "fader"), ("Button Group", "button")] {
             let desc = node_table().into_iter().find(|d| d.name == name).unwrap();
-            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+            for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                 let shared = new_shared_state(desc.channels.0, desc.channels.1);
                 for n in [1, 2] {
                     let mut s = shared.lock();

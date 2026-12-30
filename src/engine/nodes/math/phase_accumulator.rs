@@ -1,5 +1,5 @@
-//! Phase Accumulator — turns a wrapping 0..1 input (X1 encoders, LFOs in
-//! phase mode, etc.) into a clamped non-wrapping integer-ish counter.
+//! Phase Accumulator — turns a wrapping phase (X1 encoders, an LFO's
+//! phase, etc.) into a clamped non-wrapping integer-ish counter.
 //!
 //! On each tick it unwraps the delta across the 0↔1 boundary, scales it,
 //! adds it to the running value, and clamps to `[min, max]`. A rising
@@ -39,7 +39,7 @@ pub struct PhaseAccumulatorProcessNode {
 pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
     (
         vec![
-            PortDef::new("in", PortType::Untyped),
+            PortDef::new("in", PortType::Phase),
             PortDef::new("reset", PortType::Logic),
         ],
         vec![PortDef::new("out", PortType::Untyped)],

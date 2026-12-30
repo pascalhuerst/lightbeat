@@ -347,7 +347,12 @@ import; the project only when saved.
   `take_stack_rename`).
 - A stack has a **mode**. *Layers* blends its children bottom to top. *Scenes*
   shows one child at a time (the first in the list is scene 0): the `scene`
-  input picks it, and when it changes the stack fades from the old scene to the
+  input picks it (`StackConfig::scene_input`: `Number`, or `Unit` = 0..1 spread
+  over however many scenes there are, `scene_asked`); with no wire there the
+  scene picked by hand shows: one `Press` hand control per scene ("scene N",
+  so mappable, buttons in the web Desk, and the play button of a list row goes
+  through `pending_hand` too). The pick is the engine's (`picked`, saved as the
+  running-state key `scene`, not part of `StackConfig`). When it changes the stack fades from the old scene to the
   new one by the `fade` phase input (easing: put a Transition node in front of
   it; no `fade` wire means a cut). `fade` is ignored for `FADE_SETTLE_TICKS`
   after a change because the node producing it restarts a tick or two later.
@@ -733,6 +738,12 @@ import; the project only when saved.
   `io::status::bind_controller`, and the widgets of Launchpad, Push 1 and X1
   share `widgets/nodes/io/controller_binding.rs`. The Link Clock has none (it
   has `bpm` and `peers`).
+- **An endless encoder that wraps is a Phase port**: the X1's four encoders
+  (X1 node, and a learned X1 encoder on the Input Controller node:
+  `InputSource::wraps`, `port_type_for`), which is what the Phase Accumulator's
+  `in` takes. MIDI relative encoders (Push 1 `enc val`, a BCF, the MIDI Input
+  node's "Relative encoder") are added up and stop at 0 and 1, so they are
+  numbers.
 - **Format changes go through `src/migrate/`.** Every kind of file has a
   `Schema` (`migrate/project.rs`, `migrate/setup.rs`): a version number and
   an ordered list of steps, each rewriting the JSON of one version into the
@@ -1609,11 +1620,11 @@ declarations named below.
   is multiplied by `zoom`, and `min_content_height` states what the content
   really needs at zoom 1 (count the rows). Never clamp an `available_*()` with
   a fixed pixel minimum. **Level of detail**: `Detail::of(zoom)`
-  (`Minimal` below 0.45, `Reduced` below 0.7, else `Full`): Reduced drops
+  (`Minimal` below 0.3, `Reduced` below 0.55, else `Full`): Reduced drops
   captions, read-outs and small controls, Minimal keeps only the picture of
   the state (fill, lit state, level, swatch, trace); a hidden control is not
   drawn and so does not react. Two registry tests draw every widget at
-  zooms 0.25 to 3 and in its Desk cell and fail when the content leaves its rect.
+  zooms 0.25 to 3 (both borders included) and in its Desk cell and fail when the content leaves its rect.
 - **Comments** describe *why*, not what. Don't narrate steps. Don't add
   comments that just restate the next line.
 - **No backward-compat aliases** and no tolerance for old formats in loading
@@ -1729,6 +1740,10 @@ declarations named below.
   fading); a held press is drawn lit. Use it for any new clickable trigger.
 - **Button and Fader settings are params** (mode, orientation, input, mouse
   override, bipolar), so they promote, snapshot and reset like any other.
+  The Fader's Orientation has a third look, **Knob** (drag up/right), and
+  **Steps** (0 = smooth): with N it stands on N places and outputs the place's
+  number from 0 (`fader::step_of`); the hand value stays 0..1, and
+  `FaderDisplay::position` is what the widget draws.
 - **`cleanup_stale_connections`** runs every frame and now drops
   type-incompatible wires too. This is what makes mode switching "feel right".
 

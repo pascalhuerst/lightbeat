@@ -286,7 +286,7 @@ fn the_list_of_what_a_node_offers_comes_from_the_engine() {
         crate::engine::mappings::labels::targets_of(&w.shared(id).lock()).iter().map(|t| t.target.name().to_string()).collect()
     };
     assert_eq!(names(b), ["Button mode", "Allow mouse override", "Reset", "press"], "Input enabled reshapes the node and is left out");
-    assert_eq!(names(fader), ["Orientation", "Mouse override", "Bipolar", "value"]);
+    assert_eq!(names(fader), ["Orientation", "Mouse override", "Bipolar", "Steps", "value"]);
     assert!(w.shared(b).lock().add_mapping(key("Z"), setting("Input enabled")).is_none());
 }
 

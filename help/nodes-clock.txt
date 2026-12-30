@@ -201,7 +201,7 @@ Turns a wrapping phase into a running counter that stops at a minimum and a maxi
 An endless encoder, such as a knob on an X1 or a Push 1, sends a phase that wraps around from 1 to 0 as you turn it. That is no use as a master brightness or a speed. The Phase Accumulator follows the turning in both directions and adds it up into a value that moves up and down between limits and stays there.
 
 ## How
-- Wire the phase of an encoder, or any wrapping value, into in. Turning forward counts up, backward counts down. The jump from 1 to 0 counts as a small step forward and the jump from 0 to 1 as a small step back.
+- Wire the phase of an encoder, or any other phase, into in. Turning forward counts up, backward counts down. The jump from 1 to 0 counts as a small step forward and the jump from 0 to 1 as a small step back.
 - The result is held between Min and Max. At the limit it stops, and turning back moves it right away.
 - Scale says how far the output moves for one full turn of the input phase. With 24, which matches the 24 clicks of an X1 encoder, one click is exactly 1.
 - Defaults are Min -5 and Max 5. For a 0 to 1 control use Min 0, Max 1 and a Scale of 1 or less, so that one turn goes across the range.

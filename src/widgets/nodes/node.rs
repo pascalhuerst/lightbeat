@@ -186,8 +186,8 @@ pub enum Detail {
 }
 
 impl Detail {
-    pub const REDUCED_BELOW: f32 = 0.45;
-    pub const FULL_FROM: f32 = 0.7;
+    pub const REDUCED_BELOW: f32 = 0.3;
+    pub const FULL_FROM: f32 = 0.55;
 
     pub fn of(zoom: f32) -> Self {
         if zoom < Self::REDUCED_BELOW {

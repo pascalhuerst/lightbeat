@@ -11,10 +11,10 @@
 use egui::{self, Color32, Rect, Sense, Ui, Vec2};
 
 use crate::color::BlendMode;
-use crate::engine::effects::stack::{LayerConfig, PreviewStrip, StackConfig, StackDisplay, StackMode};
+use crate::engine::effects::stack::{LayerConfig, PreviewStrip, SceneInput, StackConfig, StackDisplay, StackMode, scene_control};
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::setup_ui;
+use crate::widgets::{mapping_led, setup_ui};
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
 use crate::widgets::nodes::output::effect::{NAME_CLASH, SharedStackNames, link_name_field};
 use crate::widgets::nodes::types::UiPortDef;
@@ -51,6 +51,7 @@ struct StackDisplaySnapshot {
     rows: usize,
     levels: Vec<(u64, f32)>,
     scenes: Option<(Vec<(u64, f32)>, usize)>,
+    scene_wired: bool,
 }
 
 /// A row of the layer list and of the header, unzoomed.
@@ -249,6 +250,7 @@ impl EffectStackWidget {
             rows: d.rows,
             levels: d.levels.clone(),
             scenes: d.scenes.clone(),
+            scene_wired: d.scene_wired,
         })
     }
 }
@@ -354,8 +356,8 @@ impl NodeWidget for EffectStackWidget {
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let detail = Detail::of(zoom);
-        let StackDisplaySnapshot { pixels, preview, rows, levels, scenes } =
-            self.display().unwrap_or(StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None });
+        let StackDisplaySnapshot { pixels, preview, rows, levels, scenes, scene_wired } =
+            self.display().unwrap_or(StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None, scene_wired: false });
         let scenes_mode = self.config.mode == StackMode::Scenes;
         let on_surface = self.on_surface;
         let mut changed = false;
@@ -461,6 +463,9 @@ impl NodeWidget for EffectStackWidget {
             let mut solo_toggle: Option<usize> = None;
             let mut select: Option<u64> = None;
             let mut grabbed: Option<u64> = None;
+            let mut show_scene: Option<usize> = None;
+            let title = self.display_title().to_string();
+            let scene_leds = scenes_mode && mapping_led::cells_wanted(ui.ctx(), &self.shared, zoom);
 
             if layers.is_empty() {
                 ui.colored_label(theme::TEXT_DIM, "Nothing linked. Pick this stack in an effect's or a stack's inspector.");
@@ -502,6 +507,17 @@ impl NodeWidget for EffectStackWidget {
                                 // (on the press, since a drag is never a click).
                                 if handle.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
                                     grabbed = Some(layer.node_id);
+                                }
+
+                                if scenes_mode {
+                                    // Shows this scene; lit on the one asked for.
+                                    let icon = egui::RichText::new(egui_phosphor::regular::PLAY)
+                                        .color(if asked { theme::TEXT_BRIGHT } else { theme::TEXT_DIM });
+                                    let go = egui::Button::new(icon).small().fill(if asked { theme::SEM_PRIMARY } else { theme::CLEAR });
+                                    let hint = if scene_wired { "The wire on the scene input picks the scene" } else { "Show this scene" };
+                                    if ui.add_enabled(!scene_wired, go).on_hover_text(hint).on_disabled_hover_text(hint).clicked() {
+                                        show_scene = Some(i);
+                                    }
                                 }
 
                                 let mute_text = if layer.muted { egui_phosphor::regular::EYE_SLASH } else { egui_phosphor::regular::EYE };
@@ -568,6 +584,9 @@ impl NodeWidget for EffectStackWidget {
                     if selected {
                         ui.painter().rect_stroke(rect, 2.0 * zoom, egui::Stroke::new(1.5 * zoom, theme::SEM_PRIMARY), egui::StrokeKind::Inside);
                     }
+                    if scene_leds {
+                        mapping_led::cell(ui, &self.shared, &title, &scene_control(i), rect, zoom);
+                    }
                 });
                 if let Some(from) = dropped {
                     moved = Some((*from, i));
@@ -594,6 +613,11 @@ impl NodeWidget for EffectStackWidget {
             if let Some(n) = select.or(grabbed) {
                 self.selected = Some(n);
             }
+            // Through the door a mapped button and the web Desk use, so the
+            // pick is the engine's and all three agree.
+            if let Some(i) = show_scene {
+                self.shared.lock().pending_hand.push((scene_control(i), 1.0));
+            }
                     });
             }
         }
@@ -615,8 +639,16 @@ impl NodeWidget for EffectStackWidget {
         }
         if setup_ui::choice_combo(ui, ("stack_mode", self.id.0), "Mode", &mut self.config.mode, &[
             (StackMode::Layers, "Layers", "Blend everything sent here, bottom to top"),
-            (StackMode::Scenes, "Scenes", "Show one at a time; the scene input picks it (the first in the list is 0) and the fade input fades to it"),
+            (StackMode::Scenes, "Scenes", "Show one at a time: the scene input picks it, or the play button of a row while nothing is wired there; the fade input fades to it"),
         ]) {
+            changed = true;
+        }
+        if self.config.mode == StackMode::Scenes
+            && setup_ui::choice_combo(ui, ("stack_scene_input", self.id.0), "Scene input", &mut self.config.scene_input, &[
+                (SceneInput::Number, "Number", "The scene input is the scene's number; the first in the list is 0"),
+                (SceneInput::Unit, "0..1", "The scene input goes from 0 to 1 over all scenes in the list, however many there are: a fader reaches every one"),
+            ])
+        {
             changed = true;
         }
         ui.horizontal(|ui| {

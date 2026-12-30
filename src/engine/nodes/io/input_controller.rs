@@ -254,6 +254,33 @@ pub fn base_outputs() -> Vec<PortDef> {
     with_status_port(vec![PortDef::new("any change", PortType::Logic)])
 }
 
-fn port_type_for(source: &crate::input_controller::InputSource) -> PortType {
-    if source.is_binary() { PortType::Logic } else { PortType::Untyped }
+/// The type of a learned input's port, for both halves of the node.
+pub fn port_type_for(source: &crate::input_controller::InputSource) -> PortType {
+    if source.is_binary() {
+        PortType::Logic
+    } else if source.wraps() {
+        PortType::Phase
+    } else {
+        PortType::Untyped
+    }
+}
+
+#[cfg(test)]
+mod port_type_tests {
+    use super::*;
+    use crate::input_controller::InputSource;
+    use crate::input_controller::midi::MidiSource;
+    use crate::input_controller::x1::{X1ButtonId, X1EncoderId, X1PotId, X1Source};
+
+    #[test]
+    fn an_endless_x1_encoder_is_a_phase_and_everything_that_stops_is_a_number() {
+        let x1 = |s| port_type_for(&InputSource::X1(s));
+        assert_eq!(x1(X1Source::Encoder(X1EncoderId::Deck1Browse)), PortType::Phase);
+        assert_eq!(x1(X1Source::Pot(X1PotId::Deck1DryWet)), PortType::Untyped);
+        assert_eq!(x1(X1Source::Button(X1ButtonId::Deck1On)), PortType::Logic);
+        // A MIDI relative encoder is added up between 0 and 1 and stops there.
+        let midi = |s| port_type_for(&InputSource::Midi(s));
+        assert_eq!(midi(MidiSource::CcRelative { channel: 1, controller: 14 }), PortType::Untyped);
+        assert_eq!(midi(MidiSource::Cc { channel: 1, controller: 14 }), PortType::Untyped);
+    }
 }
