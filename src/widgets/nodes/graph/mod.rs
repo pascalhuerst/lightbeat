@@ -81,6 +81,9 @@ struct DragState {
     drawing_conn: Option<DrawingConnection>,
     /// Selection rectangle (canvas-space start pos).
     selection_rect_start: Option<Pos2>,
+    /// The frame whose body the selection rectangle was started on: let go
+    /// without having moved, that press was a click on the frame.
+    frame_press: Option<u64>,
     /// Index of node being resized.
     resizing_node: Option<usize>,
     /// Panning the canvas via left-click drag.

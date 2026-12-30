@@ -602,6 +602,14 @@ impl NodeGraph {
             }
             if primary_released {
                 self.drag.selection_rect_start = None;
+                // Not moved: a click, which selects the frame under it.
+                if let Some(id) = self.drag.frame_press.take()
+                    && pointer_pos.distance(start) <= BODY_DRAG_THRESHOLD
+                {
+                    self.selected_nodes.clear();
+                    self.selected_connections.clear();
+                    self.selected_frames.insert(id);
+                }
             }
             return;
         }
@@ -836,10 +844,15 @@ impl NodeGraph {
                         // the pointer has travelled far enough not to be a click.
                         self.drag.body_press = Some(pointer_pos);
                     }
-                } else if let Some(hit) = self.frame_hit_at(pointer_pos, self.canvas_rect) {
-                    // Click landed on a decorative frame (and no node was hit
-                    // first). Selection follows ctrl/shift conventions; drag
-                    // semantics depend on which part of the frame was clicked.
+                } else if let Some(hit) = self
+                    .frame_hit_at(pointer_pos, self.canvas_rect)
+                    .filter(|hit| !matches!(hit, FrameHit::Body(_)))
+                {
+                    // The title or the corner of a frame (and no node was hit
+                    // first). Selection follows ctrl/shift conventions; the
+                    // title moves the frame and the corner resizes it. Its
+                    // body is canvas, handled below: a frame may fill the
+                    // whole view, and nodes on it must still be reachable.
                     let id = match hit {
                         FrameHit::TitleBar(i) | FrameHit::Corner(i) | FrameHit::Body(i) => i,
                     };
@@ -918,6 +931,10 @@ impl NodeGraph {
                             self.selected_connections.clear();
                         }
                         self.drag.selection_rect_start = Some(pointer_pos);
+                        self.drag.frame_press = match self.frame_hit_at(pointer_pos, self.canvas_rect) {
+                            Some(FrameHit::Body(id)) => Some(id),
+                            _ => None,
+                        };
                     }
                 }
             }

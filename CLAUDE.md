@@ -1665,6 +1665,11 @@ declarations named below.
   to move the view; `show_minimap`, `content_bounds`); `Alt+Left`/`Alt+Right`
   go back/forward through visited places, `Ctrl+1..9` / `Ctrl+Shift+1..9` go to /
   store bookmarks (section 3e).
+- **Frames**: only a frame's title (move, with the nodes on it) and corner
+  (resize) take a press. Its body is canvas (`interact.rs`): a drag there is
+  the selection rectangle, pan and wire clicks work, and a click without a
+  drag selects the frame (`DragState::frame_press`), so a frame that fills
+  the view does not block anything.
 - **Reset to default**: double-clicking a setting's name or its slider in the
   inspector (also for several selected nodes) puts it back to what the node was
   made with. The engine records that in `NodeSharedState::default_params` when a
