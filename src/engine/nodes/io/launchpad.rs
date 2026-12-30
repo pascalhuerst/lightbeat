@@ -1,9 +1,9 @@
 //! Dedicated Novation Launchpad S node.
 //!
 //! Binds to an `InputControllerKind::LaunchpadS` runtime and surfaces every
-//! physical button as a named port — 64 grid pads (Untyped, 0..1 velocity),
-//! 8 side scene-launch buttons (same shape), 8 top mode CC buttons (0..1
-//! from CC value), plus an `any change` trigger. Every button has a
+//! physical button as a named port — 64 grid pads, 8 side scene-launch
+//! buttons and 8 top mode buttons, all Logic (a button is down or up; the
+//! Launchpad S does not sense how hard), plus an `any change` trigger. Every button has a
 //! matching LED-feedback input typed as `Color` — the node quantizes the
 //! RGB input to the Mk1's 4-level red × 4-level green palette (blue is
 //! ignored; the hardware can't do it). Amber / yellow / orange fall out
@@ -63,7 +63,7 @@ pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
 /// 64 lanes (Bus Pick by row * 8 + column), while a row bus cannot be turned
 /// into another (Bus Merge takes single wires only).
 fn outputs_with_status_and_bus(mut outputs: Vec<PortDef>) -> Vec<PortDef> {
-    outputs.insert(0, PortDef::new("pads", PortType::Untyped).with_lanes(pad_lanes()).apart());
+    outputs.insert(0, PortDef::new("pads", PortType::Logic).with_lanes(pad_lanes()).apart());
     with_status_port(outputs)
 }
 
@@ -138,11 +138,8 @@ impl ProcessNode for LaunchpadProcessNode {
 
         // Read runtime values into output slots (skip slot 0 — the trigger).
         for (pi, &rt_idx) in self.out_to_runtime.iter().enumerate().skip(1) {
-            self.out_values[pi] = if rt_idx == usize::MAX {
-                0.0
-            } else {
-                c.values.get(rt_idx).copied().unwrap_or(0.0)
-            };
+            // Down or up, whatever velocity or CC value the device sent with it.
+            self.out_values[pi] = level(rt_idx != usize::MAX && c.values.get(rt_idx).is_some_and(|v| *v > 0.0));
         }
 
         // "any change" trigger — one-tick pulse whenever any control
@@ -237,14 +234,14 @@ fn build_outputs() -> Vec<PortDef> {
     v.push(PortDef::new("any change", PortType::Logic));
     for row in 0..8u8 {
         for col in 0..8u8 {
-            v.push(PortDef::new(pad_name(row, col), PortType::Untyped));
+            v.push(PortDef::new(pad_name(row, col), PortType::Logic));
         }
     }
     for row in 0..8u8 {
-        v.push(PortDef::new(side_name(row), PortType::Untyped));
+        v.push(PortDef::new(side_name(row), PortType::Logic));
     }
     for label in TOP_LABELS {
-        v.push(PortDef::new(format!("top {}", label), PortType::Untyped));
+        v.push(PortDef::new(format!("top {}", label), PortType::Logic));
     }
     v
 }
@@ -323,7 +320,7 @@ mod bus_tests {
         let n = node();
         let out = n.outputs();
         assert_eq!(out[0].name, "connected");
-        assert_eq!((out[1].name.as_str(), out[1].lanes, out[1].port_type), ("pads", 64, PortType::Untyped));
+        assert_eq!((out[1].name.as_str(), out[1].lanes, out[1].port_type), ("pads", 64, PortType::Logic));
         assert_eq!(out[2].name, "any change");
         assert_eq!(out[3].name, "pad r1c1");
     }

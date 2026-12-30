@@ -185,15 +185,16 @@ Each press turns something on, the next press turns it off. With a pad controlle
 
 ## How
 - Set Channels to the number of switches. A new node has 4.
-- Each rising edge on `trigger N` flips the switch N. The level of the input does not matter, only the edge.
+- Each rising edge on `trigger N` flips the switch N. The level of the input does not matter, only the edge. A trigger takes any signal: a logic trigger, or a number, which counts as an edge when it rises past one half.
 - `out N` is the state of one switch. `bus` is all of them on one wire, one lane per switch, so a bus-capable node can use the whole row at once.
 - Feed it from buttons, or from the pads of a Launchpad S or a Push 1.
 - The states are saved with the project, and they are still on after loading. A dot in the node shows each state.
+- Set Output type to Number when the states should go into number inputs, such as an amount. Logic is for gates and other logic inputs. Changing it removes the wires that no longer fit.
 - There is no reset input. To clear a switch, trigger it again.
 - Changing Channels rebuilds the ports. Wires that no longer fit are removed.
 
 ## Inputs
-- trigger N: The trigger for switch N. A rising edge flips it.
+- trigger N: The trigger for switch N. A rising edge flips it. Any type of signal can be wired in.
 
 ## Outputs
 - bus: All the states as one bus with a lane per switch.
@@ -201,6 +202,7 @@ Each press turns something on, the next press turns it off. With a pad controlle
 
 ## Settings
 - Channels: How many switches there are, 1 to 16.
+- Output type: Logic or Number. Decides the type of `bus` and of every `out N`. The values are the same, 1 for on and 0 for off.
 
 ## See
 - bus

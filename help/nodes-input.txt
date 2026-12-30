@@ -239,9 +239,9 @@ The X1 has two decks of buttons, four encoders and eight pots. It gives you hand
 ## How
 - Add an X1 in the Setup (Controllers). It needs no port settings: the X1 is found over USB. On Linux it needs the udev rule from `contrib/70-lightbeat-x1.rules`. Then choose it in this node.
 - The device is looked for when the setup loads, after edits and when you press Rescan in the status bar, not all the time. If the X1 is missing, the outputs read 0.
-- The names say what and where: D1 and D2 are deck 1 and deck 2. Buttons give 1 while held. Pots give 0 to 1.
+- The names say what and where: D1 and D2 are deck 1 and deck 2. Buttons are logic outputs, on while held. Pots give 0 to 1.
 - The four encoders, Browse and Loop on each deck, give a phase that wraps: 24 clicks make one round. Their outputs are phase ports, so they go straight into anything that takes a phase. Put a Phase Accumulator behind one to get a counter with limits, for example for a speed or an effect index.
-- Light an LED by wiring any 0 to 1 signal into the input of the same name: a Button or a Fader, or a state from your patch. A Shift, Fx or Hotcue LED works like the others. The four encoder push buttons, Enc Load and Enc Loop, have no LED.
+- Light an LED by wiring any signal into the input of the same name: a Button or a Fader, a state from your patch, or the X1's own button to light it while held. A level between 0 and 1 dims it. A Shift, Fx or Hotcue LED works like the others. The four encoder push buttons, Enc Load and Enc Loop, have no LED.
 - any change is a pulse of one tick whenever anything on the X1 changed. It is handy to know that the surface is being used.
 
 ## Inputs
@@ -342,7 +342,7 @@ The Launchpad is a grid of buttons that can light up. It is a good surface for a
 ## How
 - Add a Launchpad S in the Setup (Controllers) with its input and output port, then choose it in this node. The device is looked for when the setup loads, after edits and when you press Rescan, not all the time.
 - The pads are named by row and column: pad r1c1 is the top left pad, r1c8 the top right, r8c1 the bottom left. Rows count from the top.
-- A pad gives the velocity of the hit, 0 to 1, and 0 when released. To use a pad as a button, compare it with a threshold, or take the rising edge.
+- Every pad and button is a logic output: on while it is held, off otherwise. It goes straight into a trigger or gate input. The Launchpad S does not sense how hard a pad is hit.
 - pads is the whole grid as a bus of 64 lanes. Lane 1 is pad r1c1, lane 2 is r1c2 and lane 9 is r2c1. Use Bus Pick to take one pad out of it, or feed the bus to a node that handles lanes. See the topic on buses.
 - The side buttons are numbered from the top, 1 to 8. The top buttons are Up, Down, Left, Right, Session, User 1, User 2 and Mixer.
 - To light an LED, send a Color into its input. The Launchpad S has a red and a green LED in each button and shows 4 levels of each. Mixes of the two give amber, yellow and orange. Blue is ignored. Red and green are each rounded to 4 levels, so a level below about 0.17 shows as off.
@@ -431,80 +431,80 @@ The Launchpad is a grid of buttons that can light up. It is a good surface for a
 - LED top Mixer: The color of the LED of the round top button Mixer. Red and green are used, in 4 levels each.
 
 ## Outputs
-- pads: All 64 pads on one bus, row by row from the top left. Lane 1 is pad r1c1, lane 9 is pad r2c1.
+- pads: All 64 pads on one logic bus, row by row from the top left. Lane 1 is pad r1c1, lane 9 is pad r2c1.
 - any change: A pulse of one tick whenever any pad or button changed.
-- pad r1c1: The pad in row 1, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c2: The pad in row 1, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c3: The pad in row 1, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c4: The pad in row 1, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c5: The pad in row 1, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c6: The pad in row 1, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c7: The pad in row 1, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r1c8: The pad in row 1, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c1: The pad in row 2, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c2: The pad in row 2, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c3: The pad in row 2, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c4: The pad in row 2, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c5: The pad in row 2, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c6: The pad in row 2, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c7: The pad in row 2, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r2c8: The pad in row 2, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c1: The pad in row 3, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c2: The pad in row 3, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c3: The pad in row 3, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c4: The pad in row 3, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c5: The pad in row 3, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c6: The pad in row 3, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c7: The pad in row 3, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r3c8: The pad in row 3, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c1: The pad in row 4, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c2: The pad in row 4, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c3: The pad in row 4, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c4: The pad in row 4, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c5: The pad in row 4, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c6: The pad in row 4, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c7: The pad in row 4, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r4c8: The pad in row 4, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c1: The pad in row 5, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c2: The pad in row 5, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c3: The pad in row 5, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c4: The pad in row 5, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c5: The pad in row 5, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c6: The pad in row 5, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c7: The pad in row 5, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r5c8: The pad in row 5, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c1: The pad in row 6, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c2: The pad in row 6, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c3: The pad in row 6, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c4: The pad in row 6, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c5: The pad in row 6, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c6: The pad in row 6, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c7: The pad in row 6, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r6c8: The pad in row 6, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c1: The pad in row 7, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c2: The pad in row 7, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c3: The pad in row 7, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c4: The pad in row 7, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c5: The pad in row 7, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c6: The pad in row 7, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c7: The pad in row 7, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r7c8: The pad in row 7, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c1: The pad in row 8, column 1: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c2: The pad in row 8, column 2: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c3: The pad in row 8, column 3: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c4: The pad in row 8, column 4: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c5: The pad in row 8, column 5: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c6: The pad in row 8, column 6: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c7: The pad in row 8, column 7: how hard it was hit, 0 to 1, and 0 while it is not held.
-- pad r8c8: The pad in row 8, column 8: how hard it was hit, 0 to 1, and 0 while it is not held.
-- side 1: The side button 1, counted from the top, 0 to 1.
-- side 2: The side button 2, counted from the top, 0 to 1.
-- side 3: The side button 3, counted from the top, 0 to 1.
-- side 4: The side button 4, counted from the top, 0 to 1.
-- side 5: The side button 5, counted from the top, 0 to 1.
-- side 6: The side button 6, counted from the top, 0 to 1.
-- side 7: The side button 7, counted from the top, 0 to 1.
-- side 8: The side button 8, counted from the top, 0 to 1.
+- pad r1c1: The pad in row 1, column 1: on while it is held.
+- pad r1c2: The pad in row 1, column 2: on while it is held.
+- pad r1c3: The pad in row 1, column 3: on while it is held.
+- pad r1c4: The pad in row 1, column 4: on while it is held.
+- pad r1c5: The pad in row 1, column 5: on while it is held.
+- pad r1c6: The pad in row 1, column 6: on while it is held.
+- pad r1c7: The pad in row 1, column 7: on while it is held.
+- pad r1c8: The pad in row 1, column 8: on while it is held.
+- pad r2c1: The pad in row 2, column 1: on while it is held.
+- pad r2c2: The pad in row 2, column 2: on while it is held.
+- pad r2c3: The pad in row 2, column 3: on while it is held.
+- pad r2c4: The pad in row 2, column 4: on while it is held.
+- pad r2c5: The pad in row 2, column 5: on while it is held.
+- pad r2c6: The pad in row 2, column 6: on while it is held.
+- pad r2c7: The pad in row 2, column 7: on while it is held.
+- pad r2c8: The pad in row 2, column 8: on while it is held.
+- pad r3c1: The pad in row 3, column 1: on while it is held.
+- pad r3c2: The pad in row 3, column 2: on while it is held.
+- pad r3c3: The pad in row 3, column 3: on while it is held.
+- pad r3c4: The pad in row 3, column 4: on while it is held.
+- pad r3c5: The pad in row 3, column 5: on while it is held.
+- pad r3c6: The pad in row 3, column 6: on while it is held.
+- pad r3c7: The pad in row 3, column 7: on while it is held.
+- pad r3c8: The pad in row 3, column 8: on while it is held.
+- pad r4c1: The pad in row 4, column 1: on while it is held.
+- pad r4c2: The pad in row 4, column 2: on while it is held.
+- pad r4c3: The pad in row 4, column 3: on while it is held.
+- pad r4c4: The pad in row 4, column 4: on while it is held.
+- pad r4c5: The pad in row 4, column 5: on while it is held.
+- pad r4c6: The pad in row 4, column 6: on while it is held.
+- pad r4c7: The pad in row 4, column 7: on while it is held.
+- pad r4c8: The pad in row 4, column 8: on while it is held.
+- pad r5c1: The pad in row 5, column 1: on while it is held.
+- pad r5c2: The pad in row 5, column 2: on while it is held.
+- pad r5c3: The pad in row 5, column 3: on while it is held.
+- pad r5c4: The pad in row 5, column 4: on while it is held.
+- pad r5c5: The pad in row 5, column 5: on while it is held.
+- pad r5c6: The pad in row 5, column 6: on while it is held.
+- pad r5c7: The pad in row 5, column 7: on while it is held.
+- pad r5c8: The pad in row 5, column 8: on while it is held.
+- pad r6c1: The pad in row 6, column 1: on while it is held.
+- pad r6c2: The pad in row 6, column 2: on while it is held.
+- pad r6c3: The pad in row 6, column 3: on while it is held.
+- pad r6c4: The pad in row 6, column 4: on while it is held.
+- pad r6c5: The pad in row 6, column 5: on while it is held.
+- pad r6c6: The pad in row 6, column 6: on while it is held.
+- pad r6c7: The pad in row 6, column 7: on while it is held.
+- pad r6c8: The pad in row 6, column 8: on while it is held.
+- pad r7c1: The pad in row 7, column 1: on while it is held.
+- pad r7c2: The pad in row 7, column 2: on while it is held.
+- pad r7c3: The pad in row 7, column 3: on while it is held.
+- pad r7c4: The pad in row 7, column 4: on while it is held.
+- pad r7c5: The pad in row 7, column 5: on while it is held.
+- pad r7c6: The pad in row 7, column 6: on while it is held.
+- pad r7c7: The pad in row 7, column 7: on while it is held.
+- pad r7c8: The pad in row 7, column 8: on while it is held.
+- pad r8c1: The pad in row 8, column 1: on while it is held.
+- pad r8c2: The pad in row 8, column 2: on while it is held.
+- pad r8c3: The pad in row 8, column 3: on while it is held.
+- pad r8c4: The pad in row 8, column 4: on while it is held.
+- pad r8c5: The pad in row 8, column 5: on while it is held.
+- pad r8c6: The pad in row 8, column 6: on while it is held.
+- pad r8c7: The pad in row 8, column 7: on while it is held.
+- pad r8c8: The pad in row 8, column 8: on while it is held.
+- side 1: The side button 1, counted from the top: on while it is held.
+- side 2: The side button 2, counted from the top: on while it is held.
+- side 3: The side button 3, counted from the top: on while it is held.
+- side 4: The side button 4, counted from the top: on while it is held.
+- side 5: The side button 5, counted from the top: on while it is held.
+- side 6: The side button 6, counted from the top: on while it is held.
+- side 7: The side button 7, counted from the top: on while it is held.
+- side 8: The side button 8, counted from the top: on while it is held.
 - top Up: The round top button Up: 1 while it is held, 0 otherwise.
 - top Down: The round top button Down: 1 while it is held, 0 otherwise.
 - top Left: The round top button Left: 1 while it is held, 0 otherwise.

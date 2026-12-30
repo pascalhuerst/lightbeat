@@ -1,11 +1,11 @@
 use egui::{self, Ui};
 
 use crate::engine::nodes::math::toggle_bank::{
-    ports_for, MAX_CHANNELS, MIN_CHANNELS, ToggleBankDisplay,
+    ports_for, MAX_CHANNELS, MIN_CHANNELS, OUTPUT_TYPES, ToggleBankDisplay,
 };
 use crate::engine::types::*;
 use crate::theme;
-use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, with_display};
+use crate::widgets::nodes::node::{Detail, NodeWidget, node_identity, param_usize, with_display};
 use crate::widgets::nodes::types::UiPortDef;
 
 pub struct ToggleBankWidget {
@@ -13,16 +13,20 @@ pub struct ToggleBankWidget {
     shared: SharedState,
     n: usize,
     states: Vec<bool>,
+    output_type: PortType,
 }
 
 impl ToggleBankWidget {
     pub fn new(id: NodeId, shared: SharedState) -> Self {
-        Self { id, shared, n: 4, states: vec![false; 4] }
+        Self { id, shared, n: 4, states: vec![false; 4], output_type: PortType::Logic }
     }
 }
 
 impl NodeWidget for ToggleBankWidget {
-    fn restore_from_save(&mut self, data: Option<&serde_json::Value>, _params: &[(usize, crate::engine::types::ParamValue)]) {
+    fn restore_from_save(&mut self, data: Option<&serde_json::Value>, params: &[(usize, crate::engine::types::ParamValue)]) {
+        if let Some((output_type, _)) = param_usize(params, 1).and_then(|i| OUTPUT_TYPES.get(i)) {
+            self.output_type = *output_type;
+        }
         let Some(data) = data else { return };
         if let Some(n) = data.get("n").and_then(|v| v.as_u64()) {
             self.n = (n as usize).clamp(MIN_CHANNELS, MAX_CHANNELS);
@@ -33,15 +37,16 @@ impl NodeWidget for ToggleBankWidget {
     node_identity!("Toggle Bank");
     fn description(&self) -> &'static str {
         "Bank of independent toggle flip-flops. Each input is a rising-edge \
-         trigger; each trigger flips its matching output between 0 and 1. \
+         trigger (logic, or a number rising past one half); each trigger flips \
+         its matching output between 0 and 1, sent as logic or as a number. \
          A small LED per channel shows the current state."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> {
-        UiPortDef::from_defs(&ports_for(self.n).0)
+        UiPortDef::from_defs(&ports_for(self.n, self.output_type).0)
     }
     fn ui_outputs(&self) -> Vec<UiPortDef> {
-        UiPortDef::from_defs(&ports_for(self.n).1)
+        UiPortDef::from_defs(&ports_for(self.n, self.output_type).1)
     }
 
     fn min_width(&self) -> f32 { 120.0 }
@@ -53,6 +58,7 @@ impl NodeWidget for ToggleBankWidget {
         with_display::<ToggleBankDisplay, _>(&self.shared, |d| {
             self.n = d.n;
             self.states = d.states.clone();
+            self.output_type = d.output_type;
         });
 
         let avail = ui.available_size();
