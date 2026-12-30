@@ -1,6 +1,7 @@
 //! Effect Stack: the effects and other stacks linked to one name, blended in
-//! order. A stack with nothing to send to is a root and writes to its groups;
-//! the others blend into their parent, so stacks form a tree.
+//! order. A stack only composes. It is sent to another stack, which blends it
+//! in, or to an Output, which delivers it; either gives it its layout. A stack
+//! sent nowhere draws nothing.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -8,19 +9,14 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::color::BlendMode;
-use crate::engine::param_spec::FloatParam;
-use crate::dmx_io::SharedObjectStore;
 use crate::engine::types::*;
 
-use super::hub::{StackEntry, StackOutput, blend_layer, clear};
+use super::hub::{StackEntry, blend_layer, clear};
 use super::{EffectHub, Geometry, LayerBuffer, RenderGate, TargetSpec, layer_level};
 
 fn one() -> f32 {
     1.0
 }
-
-/// The level every white LED of a fixture in "Separate level" mode gets.
-const WHITE: FloatParam = FloatParam::new("White", 0.0, 1.0, 0.01, "").clamped();
 
 /// How the stack treats one of its effects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -136,24 +132,10 @@ pub struct StackConfig {
     /// The name effects link to.
     #[serde(default)]
     pub name: String,
-    #[serde(default)]
-    pub group_ids: Vec<u32>,
-    #[serde(default)]
-    pub group_names: Vec<String>,
-    #[serde(default)]
-    pub targets: Vec<TargetSpec>,
-    /// The stack this one is sent to, by name. Empty for a root, which is the
-    /// only kind that writes to the groups (the others take their geometry
-    /// from their parent).
+    /// The stack or output this one is sent to, by name. Its geometry comes
+    /// from there.
     #[serde(default)]
     pub parent: String,
-    /// How a root blends over other roots on the same objects.
-    #[serde(default)]
-    pub blend: BlendMode,
-    /// Where a root's image goes: the objects here, or another LightBeat.
-    /// A network root still picks groups, for their geometry.
-    #[serde(default)]
-    pub output: StackOutput,
     /// The effects and stacks sent here, top first, as the list reads on screen.
     #[serde(default)]
     pub layers: Vec<LayerConfig>,
@@ -201,11 +183,9 @@ pub struct StackDisplay {
 pub struct EffectStackProcessNode {
     id: NodeId,
     hub: EffectHub,
-    store: SharedObjectStore,
     config: StackConfig,
     inputs: Vec<PortDef>,
     amount: f32,
-    white: f32,
     amount_wired: bool,
     scene_in: f32,
     fade_in: f32,
@@ -230,11 +210,10 @@ pub struct EffectStackProcessNode {
 }
 
 impl EffectStackProcessNode {
-    pub fn new(id: NodeId, hub: EffectHub, store: SharedObjectStore) -> Self {
+    pub fn new(id: NodeId, hub: EffectHub) -> Self {
         Self {
             id,
             hub,
-            store,
             config: StackConfig::default(),
             inputs: vec![
                 PortDef::new("amount", PortType::Untyped),
@@ -242,7 +221,6 @@ impl EffectStackProcessNode {
                 PortDef::new("fade", PortType::Phase),
             ],
             amount: 1.0,
-            white: 0.0,
             amount_wired: false,
             scene_in: 0.0,
             fade_in: 0.0,
@@ -258,20 +236,6 @@ impl EffectStackProcessNode {
             levels: Vec::new(),
             published_name: String::new(),
         }
-    }
-
-    /// What a child of this stack publishes: its image, how bright it is, and
-    /// how much it is scaled by its own `amount` (1 for an effect).
-    fn child_image<'a>(
-        hub: &'a super::hub::HubState,
-        name: &str,
-        node_id: u64,
-    ) -> Option<(&'a LayerBuffer, f32, f32)> {
-        if let Some(e) = hub.layers.get(&node_id) {
-            return (e.stack == name).then_some((&e.buf, e.level, 1.0));
-        }
-        let e = hub.stacks.get(&node_id)?;
-        (e.parent == name).then(|| (&e.buf, layer_level(&e.buf), e.amount))
     }
 
     /// Tell the children whether anything shows them, so the ones that do not
@@ -315,13 +279,13 @@ impl EffectStackProcessNode {
         // The list reads top first, so draw it bottom first.
         for layer in self.config.layers.iter().rev() {
             let shows = !layer.muted && !(soloed && !layer.solo) && layer.opacity > 0.0;
-            let Some((buf, level, amount)) = Self::child_image(&hub, &self.config.name, layer.node_id) else {
+            let Some((buf, level, amount)) = hub.sent_to(&self.config.name, layer.node_id) else {
                 // Not published at all: an effect that has not started, but
                 // not one that belongs to another stack.
                 pending |= shows && !hub.layers.contains_key(&layer.node_id) && !hub.stacks.contains_key(&layer.node_id);
                 continue;
             };
-            self.levels.push((layer.node_id, level));
+            self.levels.push((layer.node_id, level.unwrap_or_else(|| layer_level(buf))));
             if !shows {
                 continue;
             }
@@ -350,9 +314,9 @@ impl EffectStackProcessNode {
         // Per scene, top of the list first: what it shows, if it can.
         let mut images: Vec<Option<(&LayerBuffer, f32)>> = Vec::new();
         for layer in &self.config.layers {
-            let child = Self::child_image(&hub, &self.config.name, layer.node_id);
-            if let Some((_, level, _)) = child {
-                self.levels.push((layer.node_id, level));
+            let child = hub.sent_to(&self.config.name, layer.node_id);
+            if let Some((buf, level, _)) = child {
+                self.levels.push((layer.node_id, level.unwrap_or_else(|| layer_level(buf))));
             }
             images.push(child.filter(|(buf, _, _)| geometry.fits(buf)).map(|(buf, _, amount)| (buf, amount)));
         }
@@ -411,17 +375,23 @@ impl EffectStackProcessNode {
         unresolved
     }
 
-    fn unpublish(&mut self) {
+    /// Take the image and the layout out of the hub.
+    fn withdraw(&mut self) {
         let mut hub = self.hub.lock();
         hub.stacks.remove(&self.id.0);
-        for id in self.judged.drain(..) {
-            hub.unwanted.remove(&id);
-        }
         if !self.published_name.is_empty() {
             hub.geometry.remove(&self.published_name);
         }
         self.published_name.clear();
         self.geometry = None;
+    }
+
+    fn unpublish(&mut self) {
+        self.withdraw();
+        let mut hub = self.hub.lock();
+        for id in self.judged.drain(..) {
+            hub.unwanted.remove(&id);
+        }
     }
 }
 
@@ -439,13 +409,9 @@ impl ProcessNode for EffectStackProcessNode {
     fn inputs(&self) -> &[PortDef] { &self.inputs }
     fn outputs(&self) -> &[PortDef] { &[] }
 
-    fn params(&self) -> Vec<ParamDef> { vec![WHITE.def(self.white)] }
+    fn params(&self) -> Vec<ParamDef> { Vec::new() }
 
-    fn set_param(&mut self, index: usize, value: ParamValue) {
-        if index == 0 {
-            self.white = WHITE.apply(&value);
-        }
-    }
+    fn set_param(&mut self, _index: usize, _value: ParamValue) {}
 
     fn write_input(&mut self, channel: usize, value: f32) {
         match channel {
@@ -484,30 +450,20 @@ impl ProcessNode for EffectStackProcessNode {
             self.unpublish();
             return;
         }
-        let is_root = self.config.parent.is_empty();
-
-        // A root works out its geometry from its groups, and pixel counts can
-        // change when a fixture is edited, so look them up each frame. The
-        // others inherit their parent's.
-        let geometry = if is_root {
-            if self.config.targets.is_empty() {
-                self.unpublish();
-                return;
-            }
-            let resolved = Geometry::resolve(&self.config.targets, &self.store.lock());
-            match &self.geometry {
-                Some(g) if **g == resolved => g.clone(),
-                _ => Arc::new(resolved),
-            }
-        } else {
-            let parent = self.hub.lock().geometry.get(&self.config.parent).cloned();
-            match parent {
-                Some(g) => g,
-                None => {
-                    self.unpublish();
-                    return;
-                }
-            }
+        // The layout comes from where the stack is sent.
+        let parent = (!self.config.parent.is_empty())
+            .then(|| self.hub.lock().geometry.get(&self.config.parent).cloned())
+            .flatten();
+        let Some(geometry) = parent else {
+            // Sent nowhere, or to something that has no layout: nothing to
+            // draw, and nothing under it needs to.
+            self.withdraw();
+            self.judge_children(false);
+            self.composed = Vec::new();
+            self.levels.clear();
+            self.scene_weights.clear();
+            self.waiting = 0;
+            return;
         };
         let same = self.geometry.as_ref().is_some_and(|g| Arc::ptr_eq(g, &geometry));
         if !same || self.published_name != self.config.name {
@@ -522,9 +478,8 @@ impl ProcessNode for EffectStackProcessNode {
         }
 
         let amount = if self.amount_wired { self.amount } else { 1.0 };
-        // A root is shown unless its amount is zero; the others when their
-        // parent says so.
-        let wanted = if is_root { amount > 0.0 } else { !self.hub.lock().unwanted.contains(&self.id.0) };
+        // Shown when the parent says so.
+        let wanted = !self.hub.lock().unwanted.contains(&self.id.0);
         self.judge_children(wanted);
 
         self.levels.clear();
@@ -554,11 +509,7 @@ impl ProcessNode for EffectStackProcessNode {
             Some(entry) => {
                 entry.name.clone_from(&self.config.name);
                 entry.parent.clone_from(&self.config.parent);
-                entry.blend = self.config.blend;
                 entry.amount = amount;
-                entry.white = self.white;
-                entry.output = self.config.output;
-                entry.geometry = geometry;
                 entry.buf.clone_from(&self.composed);
             }
             None => {
@@ -567,11 +518,7 @@ impl ProcessNode for EffectStackProcessNode {
                     StackEntry {
                         name: self.config.name.clone(),
                         parent: self.config.parent.clone(),
-                        blend: self.config.blend,
                         amount,
-                        white: self.white,
-                        output: self.config.output,
-                        geometry,
                         buf: self.composed.clone(),
                     },
                 );

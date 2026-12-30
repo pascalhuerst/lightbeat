@@ -40,8 +40,8 @@ pub(crate) fn done(f: &Facts) -> [bool; 5] {
         f.enabled_outputs > 0,
         f.fixtures_with_output > 0,
         f.group_with_member,
-        f.path.root_with_group,
-        f.path.effect_on_stack,
+        f.path.output_with_target,
+        f.path.effect_on_output,
     ]
 }
 
@@ -56,7 +56,7 @@ pub(crate) fn fixtures_have_no_output(f: &Facts) -> bool {
 
 enum Action {
     Go(SetupTab),
-    AddStack,
+    AddOutput,
     AddFill,
     Help,
 }
@@ -96,20 +96,20 @@ fn rows(f: &Facts) -> [Row; 5] {
         },
         Row {
             done: d[3],
-            title: "Add an Effect Stack and pick the group",
-            note: if f.path.has_stack && !d[3] {
-                "Select the stack on the canvas and pick the group in its inspector."
+            title: "Add an Output and pick the group",
+            note: if f.path.has_output && !d[3] {
+                "Select the Output on the canvas and pick the group in its inspector."
             } else {
-                "The stack collects effects and writes them to the group."
+                "The Output says which fixtures get the light."
             },
             warn: None,
-            button: (!f.path.has_stack).then_some(("Add an Effect Stack", Action::AddStack)),
+            button: (!f.path.has_output).then_some(("Add an Output", Action::AddOutput)),
         },
         Row {
             done: d[4],
             title: "Send an effect to it",
             note: if f.path.has_effect && !d[4] {
-                "Pick the stack in the effect's inspector. No wire is needed."
+                "Pick the Output under Send to in the effect's inspector. No wire is needed."
             } else {
                 "A Fill with a gradient lights the whole group."
             },
@@ -161,7 +161,7 @@ impl LightBeatApp {
 
         match action {
             Some(Action::Go(tab)) => self.setup_active_tab = tab,
-            Some(Action::AddStack) => self.add_at_view_centre("Effect Stack", egui::Vec2::ZERO),
+            Some(Action::AddOutput) => self.add_at_view_centre("Output", egui::Vec2::ZERO),
             Some(Action::AddFill) => self.add_at_view_centre(crate::widgets::nodes::output::effect::FILL.type_name, egui::vec2(-300.0, 0.0)),
             Some(Action::Help) => self.open_help_topic("getting-started"),
             None => {}
@@ -169,7 +169,7 @@ impl LightBeatApp {
     }
 
     /// A node of the registry on the root canvas, in the middle of what the
-    /// canvas shows (the stack and its first effect sit side by side through
+    /// canvas shows (the output and its first effect sit side by side through
     /// `shift`, so neither lands on the other).
     fn add_at_view_centre(&mut self, label: &str, shift: egui::Vec2) {
         let Some(idx) = self.graph.registry_entries().iter().position(|e| e.label == label) else { return };
@@ -230,23 +230,23 @@ mod tests {
 
     #[test]
     fn the_last_two_steps_follow_the_graph() {
-        let path = LightPath { has_stack: true, root_with_group: true, has_effect: true, effect_on_stack: false };
+        let path = LightPath { has_output: true, output_with_target: true, has_effect: true, effect_on_output: false };
         let f = facts_of(&[], &[], &[], path);
         assert_eq!(done(&f)[3..], [true, false]);
-        let f = facts_of(&[], &[], &[], LightPath { effect_on_stack: true, ..path });
+        let f = facts_of(&[], &[], &[], LightPath { effect_on_output: true, ..path });
         assert_eq!(done(&f)[3..], [true, true]);
     }
 
     #[test]
     fn all_five_make_light() {
-        let path = LightPath { has_stack: true, root_with_group: true, has_effect: true, effect_on_stack: true };
+        let path = LightPath { has_output: true, output_with_target: true, has_effect: true, effect_on_output: true };
         let f = facts_of(&[(1, true)], &[fixture_on(1)], &[group(&[1])], path);
         assert!(all_done(&f));
     }
 
     #[test]
     fn a_step_that_is_done_offers_no_button_that_would_add_a_duplicate() {
-        let path = LightPath { has_stack: true, root_with_group: false, has_effect: true, effect_on_stack: false };
+        let path = LightPath { has_output: true, output_with_target: false, has_effect: true, effect_on_output: false };
         let r = rows(&facts_of(&[], &[], &[], path));
         assert!(r[3].button.is_none() && r[4].button.is_none());
         assert!(rows(&Facts::default())[3].button.is_some());

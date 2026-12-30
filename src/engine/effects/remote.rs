@@ -1,7 +1,7 @@
 //! Remote Layer: the image another LightBeat sends, as one more layer of a
 //! stack here.
 //!
-//! The guest's Effect Stack (Output: Network) streams its final image over
+//! The guest's Output (target Network) streams its final picture over
 //! `net::layer`; this effect picks one guest and one of its layers by name
 //! and copies the latest frame into its own layer. The stack that lists it
 //! blends it like any other effect. It draws only when the frame has exactly
@@ -116,7 +116,7 @@ mod tests {
     use crate::dmx_io::{ObjectStore, SharedObjectStore};
     use crate::engine::effects::node::{EffectDisplay, EffectNode};
     use crate::engine::effects::stack::EffectStackProcessNode;
-    use crate::engine::effects::EffectHub;
+    use crate::engine::effects::{EffectHub, Geometry, TargetSpec};
     use crate::net::layer::frame::{Frame, Sample};
     use crate::objects::channel::{Channel, PixelFormat};
     use crate::objects::fixture::{DmxAddress, Fixture};
@@ -138,10 +138,14 @@ mod tests {
     /// A stack "shelf" over a strip, with a Remote Layer fed by the guest "Anna".
     fn rig(pixels: usize, layer_opacity: f32) -> Rig {
         let (hub, layers) = (EffectHub::new(), Arc::new(LayerHub::default()));
-        let mut stack = EffectStackProcessNode::new(NodeId(1), hub.clone(), store(pixels));
+        // The layout an output over the strip would publish.
+        let strip = TargetSpec::Strip { object_id: 1, logical_start: 0.0, logical_end: 1.0, y: None };
+        let geometry = Geometry::resolve(&[strip], &store(pixels).lock());
+        hub.lock().geometry.insert("out".into(), Arc::new(geometry));
+        let mut stack = EffectStackProcessNode::new(NodeId(1), hub.clone());
         stack.load_data(&serde_json::json!({
             "name": "shelf",
-            "targets": [{ "kind": "strip", "object_id": 1, "logical_start": 0.0, "logical_end": 1.0 }],
+            "parent": "out",
             "layers": [{ "node_id": 2, "opacity": layer_opacity }],
         }));
         let mut node = EffectNode::new(NodeId(2), RemoteLayer::new(layers.clone()), hub.clone());

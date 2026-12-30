@@ -1,35 +1,23 @@
-//! Where effect layers and stack images meet.
+//! Where effect layers, stack images and outputs meet.
 //!
 //! Effects publish layers, stacks publish their blended image, and a stack can
-//! be sent to another stack. Only the stacks that are sent nowhere (the roots)
-//! are written to the objects.
+//! be sent to another stack. An output publishes which of them it delivers and
+//! how; only outputs are written to the objects.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use parking_lot::{Mutex, MutexGuard};
-use serde::{Deserialize, Serialize};
 
 use crate::color::{BlendMode, Rgb};
 use crate::dmx_io::SharedObjectStore;
 use crate::objects::channel::ChannelKind;
 
+use super::output::OutputMode;
 use super::{Geometry, LayerBuffer, Pixel};
-
-/// Where a root stack's image goes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackOutput {
-    /// Into the objects of this computer's setup.
-    #[default]
-    Fixtures,
-    /// To another LightBeat, which shows it as a layer (`net::layer`). The
-    /// objects here are left alone.
-    Network,
-}
 
 /// A layer an effect node published.
 pub struct LayerEntry {
-    /// Name of the stack it belongs to.
+    /// Name of the stack or output it is sent to.
     pub stack: String,
     pub buf: LayerBuffer,
     /// Brightest pixel, for the activity meter.
@@ -39,34 +27,62 @@ pub struct LayerEntry {
 /// A stack's blended image.
 pub struct StackEntry {
     pub name: String,
-    /// The stack it is sent to; empty for a root, which writes to the groups.
+    /// The stack or output it is sent to; empty when it is sent nowhere.
     pub parent: String,
-    /// How a root blends over the other roots on the same objects.
-    pub blend: BlendMode,
     pub amount: f32,
-    /// The level a fixture with a separate white gives its whites; only a
-    /// root's counts.
-    pub white: f32,
-    /// Only a root's counts.
-    pub output: StackOutput,
-    pub geometry: Arc<Geometry>,
     pub buf: LayerBuffer,
+}
+
+/// How one output delivers what is sent to it.
+pub struct OutputEntry {
+    pub name: String,
+    /// The node whose picture it shows.
+    pub source: Option<u64>,
+    pub amount: f32,
+    /// The level a fixture with a separate white gives its whites.
+    pub white: f32,
+    /// Streamed to another LightBeat and not written to the objects.
+    pub network: bool,
+    pub mode: OutputMode,
+    pub priority: i32,
+    pub geometry: Arc<Geometry>,
 }
 
 #[derive(Default)]
 pub struct HubState {
-    /// Geometry per stack name, for the effects linked to it.
+    /// Geometry per output and stack name, for what is sent to it.
     pub geometry: HashMap<String, Arc<Geometry>>,
     /// Layers by effect node id.
     pub layers: HashMap<u64, LayerEntry>,
     /// Stack images by stack node id.
     pub stacks: HashMap<u64, StackEntry>,
+    /// Outputs by output node id.
+    pub outputs: HashMap<u64, OutputEntry>,
     /// Nodes (effects and stacks) whose image nothing shows right now: muted,
     /// at zero opacity or in a scene that is not on. They skip rendering.
     /// Anything not listed is wanted, so a node nobody has judged yet renders.
     pub unwanted: HashSet<u64>,
     /// Objects written by the last flatten, to black out the ones dropped since.
     lit: HashSet<u32>,
+}
+
+impl HubState {
+    /// What a node sent to `name` has published: its image, the level it
+    /// reports (an effect does) and its own amount (a stack has one).
+    pub fn sent_to(&self, name: &str, node_id: u64) -> Option<(&LayerBuffer, Option<f32>, f32)> {
+        if let Some(e) = self.layers.get(&node_id) {
+            return (e.stack == name).then_some((&e.buf, Some(e.level), 1.0));
+        }
+        let e = self.stacks.get(&node_id)?;
+        (e.parent == name).then_some((&e.buf, None, e.amount))
+    }
+
+    /// The picture an output delivers and what its coverage is scaled by.
+    /// None while its source has no image of the output's shape.
+    pub fn delivery(&self, output: &OutputEntry) -> Option<(&LayerBuffer, f32)> {
+        let (buf, _, amount) = self.sent_to(&output.name, output.source?)?;
+        output.geometry.fits(buf).then_some((buf, amount * output.amount))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -81,27 +97,23 @@ impl EffectHub {
         self.0.lock()
     }
 
-    /// Blend every root stack into the objects' pixels. Stacks sent to
-    /// another stack have already been blended into it. Two roots on one
-    /// object are blended in the order they were made.
+    /// Blend the outputs into the objects' pixels, lowest priority first and
+    /// by node id among equals. An output's mode says how it lies on what is
+    /// there; where its picture is transparent the lower ones show.
     pub fn flatten(&self, store: &SharedObjectStore) {
         let hub = self.lock();
 
-        let writes_here = |s: &StackEntry| s.parent.is_empty() && s.output == StackOutput::Fixtures;
-        let mut order: Vec<(&u64, &StackEntry)> = hub.stacks.iter().filter(|(_, s)| writes_here(s)).collect();
-        order.sort_by_key(|(id, _)| **id);
+        let mut order: Vec<(&u64, &OutputEntry)> = hub.outputs.iter().filter(|(_, o)| !o.network).collect();
+        order.sort_by_key(|(id, o)| (o.priority, **id));
 
-        // Accumulate per object, so two stacks on overlapping groups blend.
+        // Accumulate per object, so two outputs on one fixture blend.
         let mut canvas: HashMap<u32, Vec<Rgb>> = HashMap::new();
-        // Of two roots on one object the one made later decides, as it does
-        // for the colour.
+        // The white level is that of the highest output that writes the object.
         let mut whites: HashMap<u32, f32> = HashMap::new();
-        for (_, stack) in order {
-            if !stack.geometry.fits(&stack.buf) {
-                continue;
-            }
-            for (target, pixels) in stack.geometry.targets.iter().zip(&stack.buf) {
-                whites.insert(target.spec.object_id(), stack.white);
+        for (_, output) in order {
+            let Some((buf, scale)) = hub.delivery(output) else { continue };
+            for (target, pixels) in output.geometry.targets.iter().zip(buf) {
+                whites.insert(target.spec.object_id(), output.white);
                 let acc = canvas
                     .entry(target.spec.object_id())
                     .or_insert_with(|| vec![Rgb::BLACK; target.count]);
@@ -109,9 +121,9 @@ impl EffectHub {
                     acc.resize(pixels.len(), Rgb::BLACK);
                 }
                 for (a, p) in acc.iter_mut().zip(pixels) {
-                    let weight = (p.alpha * stack.amount).clamp(0.0, 1.0);
+                    let weight = (p.alpha * scale).clamp(0.0, 1.0);
                     if weight > 0.0 {
-                        *a = stack.blend.blend(*a, p.color, weight);
+                        *a = output.mode.blend().blend(*a, p.color, weight);
                     }
                 }
             }

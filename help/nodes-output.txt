@@ -1,3 +1,33 @@
+# Node: Output
+Puts the picture of one stack or effect on the lights.
+
+## Why
+Effects draw and stacks mix, but neither writes to a fixture. An Output does: it says which fixtures get a picture and how that picture meets what other Outputs put on the same fixtures. There is one place to look when you want to know why a light does what it does.
+
+You need at least one Output for anything an effect draws to be seen.
+
+## How
+- In the inspector of a stack or an effect, pick the Output under "Send to". There are no wires. An Output takes one source, so it is only offered while nothing else is sent to it. To put several things on the same lights, send them to a stack and the stack to the Output.
+- If a copy or a paste leaves two senders on one Output, it shows the one that was made first and names the ignored ones.
+- Target says where the picture goes. "Groups" writes to the members of the groups you pick. "Fixtures" writes to fixtures you tick one by one: strips span the picture, other fixtures spread along it. "Network" writes nothing here and sends the picture to another LightBeat, where a Remote Layer shows it, once you switch on "Send layers here" for that computer in View, Network. A network Output still needs groups, for the shape of the picture.
+- The Output gives the picture its shape, and everything sent to it draws in that shape.
+- Two Outputs may write the same fixtures, and each says so with "also written by". Priority decides which lies on top: the higher number wins. With equal priority the one made later is on top.
+- Mode says how an Output lies on the ones below it. Override covers them, and where its picture is transparent they show. HTP takes the brighter of the two for each of red, green and blue. Add adds its light.
+- A typical use: a base look on priority 0, and a strobe or a blinder on priority 1 that only covers the lights while it flashes.
+- Wire a fader into amount for a master over one Output, or wire the same fader into several.
+
+## Inputs
+- amount: Scales the whole Output, 0 to 1. Not wired it is 1. At 0 the lower Outputs show, and what is sent here is not drawn at all.
+
+## Settings
+- White: The level that a fixture set to a "separate" white gets on its white LEDs, 0 to 1. Of two Outputs on one fixture the one on top wins.
+
+## See
+- effect-stacks
+- groups-and-space
+- Effect Stack
+- Remote Layer
+
 # Node: MIDI Output
 Sends values to a MIDI device as control changes, notes or pitch bend. Use it to light pads, move motorised faders or drive other software.
 

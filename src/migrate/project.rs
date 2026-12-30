@@ -15,8 +15,9 @@
 //! 7: the XY Pad has one Position output instead of x and y.
 //! 8: nothing (see `unchanged`).
 //! 9: the Color Mixer is the Color Picker.
+//! 10: writing to the fixtures moved from the Effect Stack to the Output node.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
@@ -35,6 +36,7 @@ pub const SCHEMA: Schema = Schema {
         Step { to: 7, apply: xy_pad_position_output },
         Step { to: 8, apply: unchanged },
         Step { to: 9, apply: color_picker_name },
+        Step { to: 10, apply: outputs_from_root_stacks },
     ],
     nested: inner_graphs,
 };
@@ -331,6 +333,240 @@ fn color_picker_name(level: &mut Value) {
     }
 }
 
+// --- 10 ---------------------------------------------------------------------
+
+/// An Effect Stack that was sent nowhere wrote to groups of its own. It now
+/// only composes: each such stack gets an Output node beside it that takes
+/// its groups, its blend over other stacks and its White level, and is sent
+/// to it. The stacks were written in the order they were made, so the outputs
+/// get rising priorities in the order of the stacks' ids.
+///
+/// Node ids and that order count over the whole project, so the outermost
+/// level plans for all of them and leaves each inner graph its share under
+/// `OUTPUT_PLAN`, which that level's own run of this step takes out again.
+fn outputs_from_root_stacks(level: &mut Value) {
+    let plan = level.as_object_mut().and_then(|o| o.remove(OUTPUT_PLAN));
+    let plan = plan.unwrap_or_else(|| plan_outputs(level));
+    add_outputs(level, &plan);
+    strip_stack_white(level);
+}
+
+const OUTPUT_PLAN: &str = "output_plan";
+
+/// The inputs a stack has of its own (amount, scene, fade); promoted ones
+/// follow them.
+const STACK_INPUTS: u64 = 3;
+
+fn is_stack(node: &Value) -> bool {
+    node.get("type_name").and_then(Value::as_str) == Some("Effect Stack")
+}
+
+fn text<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get("data")?.get(key)?.as_str()
+}
+
+fn is_root_stack(node: &Value) -> bool {
+    is_stack(node) && node.get("data").is_some_and(Value::is_object) && text(node, "parent").is_none_or(str::is_empty)
+}
+
+fn all_levels<'a>(level: &'a Value, out: &mut Vec<&'a Value>) {
+    out.push(level);
+    for inner in nodes_ref(level).filter_map(|n| n.get("inner_graph")) {
+        all_levels(inner, out);
+    }
+}
+
+/// Hand every inner graph below `level` its plan: a block of free ids of its
+/// own, with the ranks and names that are the same for all.
+fn hand_down(level: &mut Value, next: &mut u64, shared: &Value) {
+    for inner in nodes_mut(level).filter_map(|n| n.get_mut("inner_graph")).filter(|g| g.is_object()) {
+        let mut plan = shared.clone();
+        plan["next_id"] = json!(*next);
+        *next += nodes_ref(inner).count() as u64;
+        inner[OUTPUT_PLAN] = plan;
+        hand_down(inner, next, shared);
+    }
+}
+
+/// The plan of the outermost level, after handing the inner ones theirs.
+fn plan_outputs(root: &mut Value) -> Value {
+    let mut levels = Vec::new();
+    all_levels(root, &mut levels);
+    let nodes: Vec<&Value> = levels.iter().flat_map(|l| nodes_ref(l)).collect();
+    let id = |n: &Value| n.get("id").and_then(Value::as_u64).unwrap_or(0);
+    // Past every id there is, with room for what earlier steps may still add
+    // to an inner graph on top of its own highest one.
+    let mut next = nodes.iter().map(|n| id(n)).max().unwrap_or(0) + nodes.len() as u64 + 1;
+    let mut roots: Vec<u64> = nodes.iter().filter(|n| is_root_stack(n)).map(|n| id(n)).collect();
+    roots.sort_unstable();
+    let ranks: serde_json::Map<String, Value> =
+        roots.iter().enumerate().map(|(rank, id)| (id.to_string(), json!(rank))).collect();
+    let stack_names: Vec<&str> = nodes.iter().filter(|n| is_stack(n)).filter_map(|n| text(n, "name")).collect();
+    let shared = json!({"ranks": ranks, "taken": stack_names});
+
+    let mut plan = shared.clone();
+    plan["next_id"] = json!(next);
+    next += nodes_ref(root).count() as u64;
+    hand_down(root, &mut next, &shared);
+    plan
+}
+
+fn add_outputs(level: &mut Value, plan: &Value) {
+    let mut next_id = plan["next_id"].as_u64().unwrap_or(0);
+    let mut taken: HashSet<String> =
+        plan["taken"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    // The key a node has in every instance of a linked subgraph.
+    let key = |n: &Value| n.get("def_node").or_else(|| n.get("id")).and_then(Value::as_u64).unwrap_or(0);
+    let mut next_key = nodes_ref(level).map(key).max().unwrap_or(0) + 1;
+
+    let mut roots: Vec<Value> = nodes_ref(level).filter(|n| is_root_stack(n)).cloned().collect();
+    roots.sort_by_key(key);
+    let mut added = Vec::new();
+    let mut sent: HashMap<u64, String> = HashMap::new();
+    for stack in &roots {
+        let Some(stack_id) = stack.get("id").and_then(Value::as_u64) else { continue };
+        let data = &stack["data"];
+        let stack_name = text(stack, "name").filter(|n| !n.is_empty()).map_or_else(|| format!("Stack {stack_id}"), str::to_string);
+        let base = format!("{stack_name} Out");
+        let mut name = base.clone();
+        let mut n = 2;
+        while taken.contains(&name) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        taken.insert(name.clone());
+        sent.insert(stack_id, name.clone());
+
+        let list = |k: &str| data.get(k).filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([]));
+        let target = if data.get("output").and_then(Value::as_str) == Some("Network") || data.get("output").and_then(Value::as_str) == Some("network") {
+            "network"
+        } else {
+            "groups"
+        };
+        let mode = match data.get("blend").and_then(Value::as_str) {
+            Some("Max") => "htp",
+            Some("Add") => "add",
+            _ => "override",
+        };
+        let white = stack
+            .get("params")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|p| p.get("index").and_then(Value::as_u64) == Some(0));
+        let x = stack.pointer("/pos/0").and_then(Value::as_f64).unwrap_or(0.0);
+        let y = stack.pointer("/pos/1").and_then(Value::as_f64).unwrap_or(0.0);
+        let width = stack.pointer("/size/0").and_then(Value::as_f64).unwrap_or(200.0);
+        let mut output = json!({
+            "type_name": "Output",
+            "id": next_id,
+            "pos": [x + width + SPLITTER_GAP, y],
+            "params": white.map_or_else(|| json!([]), |p| json!([p])),
+            "data": {
+                "name": name,
+                "target": target,
+                "group_ids": list("group_ids"),
+                "group_names": list("group_names"),
+                "targets": list("targets"),
+                "fixture_ids": [],
+                "priority": plan["ranks"][stack_id.to_string()].as_u64().unwrap_or(0),
+                "mode": mode,
+                "senders": [stack_id],
+            },
+        });
+        if stack.get("def_node").is_some() {
+            output["def_node"] = json!(next_key);
+            next_key += 1;
+        }
+        added.push(output);
+        next_id += 1;
+    }
+
+    for node in nodes_mut(level).filter(|n| is_stack(n)) {
+        let id = node.get("id").and_then(Value::as_u64);
+        let Some(data) = node.get_mut("data").and_then(Value::as_object_mut) else { continue };
+        for old in ["group_ids", "group_names", "targets", "blend", "output"] {
+            data.remove(old);
+        }
+        if let Some(name) = id.and_then(|id| sent.get(&id)) {
+            data.insert("parent".into(), json!(name));
+        }
+    }
+    if let Some(nodes) = level.get_mut("nodes").and_then(Value::as_array_mut) {
+        nodes.extend(added);
+    }
+}
+
+/// Take White off every stack: the value, what snapshots, the Desk, a front
+/// panel and mappings keep of it, and the input it was promoted to together
+/// with its wire.
+fn strip_stack_white(level: &mut Value) {
+    const WHITE: &str = "White";
+    let is_white = |v: Option<&Value>| v.and_then(Value::as_str) == Some(WHITE);
+    let mut ports: Vec<(u64, u64)> = Vec::new();
+    for node in nodes_mut(level).filter(|n| is_stack(n)) {
+        node["params"] = json!([]);
+        let id = node.get("id").and_then(Value::as_u64);
+        if let Some(promoted) = node.get_mut("promoted").and_then(Value::as_array_mut)
+            && let Some(at) = promoted.iter().position(|p| {
+                is_white(p.get("name")) && p.get("kind").and_then(Value::as_str) == Some("Float")
+            })
+        {
+            promoted.remove(at);
+            if let Some(id) = id {
+                ports.push((id, STACK_INPUTS + at as u64));
+            }
+        }
+        let snapshots = node.pointer_mut("/snapshots/snapshots").and_then(Value::as_array_mut);
+        for snapshot in snapshots.into_iter().flatten() {
+            if let Some(values) = snapshot.get_mut("values").and_then(Value::as_array_mut) {
+                values.retain(|pair| !is_white(pair.get(0)));
+            }
+        }
+        if let Some(mappings) = node.get_mut("mappings").and_then(Value::as_array_mut) {
+            mappings.retain(|m| {
+                m.pointer("/target/kind").and_then(Value::as_str) != Some("setting") || !is_white(m.pointer("/target/name"))
+            });
+        }
+        let Some(node) = node.as_object_mut() else { continue };
+        if let Some(desk) = node.get_mut("desk").and_then(Value::as_object_mut) {
+            if let Some(params) = desk.get_mut("params").and_then(Value::as_array_mut) {
+                params.retain(|pair| !is_white(pair.get(0)));
+            }
+            let holds = desk.iter().any(|(k, v)| match k.as_str() {
+                "params" => v.as_array().is_some_and(|a| !a.is_empty()),
+                _ => !v.is_null(),
+            });
+            if !holds {
+                node.remove("desk");
+            }
+        }
+        if let Some(panel) = node.get_mut("panel").and_then(Value::as_object_mut) {
+            if let Some(params) = panel.get_mut("params").and_then(Value::as_array_mut) {
+                params.retain(|p| !is_white(Some(p)));
+            }
+            let whole = panel.get("whole").and_then(Value::as_bool).unwrap_or(false);
+            if !whole && panel.get("params").and_then(Value::as_array).is_none_or(Vec::is_empty) {
+                node.remove("panel");
+            }
+        }
+    }
+    for (node, port) in ports {
+        let wires = level.get_mut("connections").and_then(Value::as_array_mut);
+        let Some(wires) = wires else { return };
+        wires.retain(|c| {
+            c.get("to_node").and_then(Value::as_u64) != Some(node) || c.get("to_port").and_then(Value::as_u64) != Some(port)
+        });
+        for c in wires.iter_mut().filter(|c| c.get("to_node").and_then(Value::as_u64) == Some(node)) {
+            if let Some(at) = c.get("to_port").and_then(Value::as_u64)
+                && at > port
+            {
+                c["to_port"] = json!(at - 1);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,5 +838,155 @@ mod tests {
         assert_eq!(out["nodes"][0]["data"], saved["data"]);
         assert_eq!(out["nodes"][1]["type_name"], "Add");
         assert_eq!(ports(&out), [(0, 0)]);
+    }
+
+    /// A root stack as version 9 saved it.
+    fn old_stack(id: u64, name: &str, parent: &str, groups: &[u64]) -> Value {
+        let mut n = node("Effect Stack", id);
+        n["pos"] = json!([100.0, 50.0]);
+        n["params"] = json!([{"index": 0, "value": 0.25}]);
+        n["data"] = json!({
+            "name": name, "parent": parent, "blend": "Override", "output": "fixtures",
+            "group_ids": groups, "group_names": groups.iter().map(|g| format!("g{g}")).collect::<Vec<_>>(),
+            "targets": groups.iter().map(|g| json!({"kind": "fixture", "object_id": g, "position": 0.5})).collect::<Vec<_>>(),
+            "layers": [], "folded": false, "mode": "layers",
+        });
+        n
+    }
+
+    fn named<'a>(level: &'a Value, name: &str) -> &'a Value {
+        nodes_ref(level).find(|n| n["data"]["name"] == name).unwrap_or_else(|| panic!("no node {name}"))
+    }
+
+    fn v9(nodes: Vec<Value>, wires: Value) -> Value {
+        upgraded(json!({"version": 9, "nodes": nodes, "connections": wires}))
+    }
+
+    #[test]
+    fn a_root_stack_hands_its_groups_and_white_to_an_output_beside_it() {
+        let mut with = old_stack(1, "Shelf", "", &[4, 5]);
+        with["data"]["blend"] = json!("Max");
+        with["size"] = json!([300.0, 200.0]);
+        let mut without = old_stack(2, "Spare", "", &[]);
+        without["data"]["blend"] = json!("Multiply");
+        without["params"] = json!([]);
+        let out = v9(vec![with, without], json!([]));
+        assert_eq!(out["version"], SCHEMA.current());
+        assert!(out.get("output_plan").is_none());
+
+        let shelf = named(&out, "Shelf Out");
+        assert_eq!(shelf["type_name"], "Output");
+        assert_eq!(shelf["pos"], json!([440.0, 50.0]));
+        assert_eq!(shelf["params"], json!([{"index": 0, "value": 0.25}]));
+        assert_eq!(shelf["data"]["target"], "groups");
+        assert_eq!(shelf["data"]["group_ids"], json!([4, 5]));
+        assert_eq!(shelf["data"]["group_names"], json!(["g4", "g5"]));
+        assert_eq!(shelf["data"]["targets"].as_array().unwrap().len(), 2);
+        assert_eq!(shelf["data"]["mode"], "htp");
+        assert_eq!(shelf["data"]["senders"], json!([1]));
+        assert!(shelf.get("def_node").is_none());
+
+        let spare = named(&out, "Spare Out");
+        assert_eq!(spare["data"]["group_ids"], json!([]));
+        assert_eq!(spare["data"]["mode"], "override");
+        assert_eq!(spare["params"], json!([]));
+        assert_ne!(spare["id"], shelf["id"]);
+        assert!(spare["id"].as_u64().unwrap() > 2);
+
+        let stack = named(&out, "Shelf");
+        assert_eq!(stack["data"]["parent"], "Shelf Out");
+        assert_eq!(stack["params"], json!([]));
+        for gone in ["group_ids", "group_names", "targets", "blend", "output"] {
+            assert!(stack["data"].get(gone).is_none(), "{gone}");
+        }
+        // What the loader makes of them.
+        for n in nodes_ref(&out).filter(|n| n["type_name"] == "Output") {
+            let config: crate::engine::effects::output::OutputNodeConfig = serde_json::from_value(n["data"].clone()).unwrap();
+            assert_eq!(config.senders.len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_network_root_becomes_a_network_output() {
+        let mut stack = old_stack(1, "Away", "", &[4]);
+        stack["data"]["output"] = json!("network");
+        stack["data"]["blend"] = json!("Add");
+        let out = v9(vec![stack], json!([]));
+        let output = named(&out, "Away Out");
+        assert_eq!(output["data"]["target"], "network");
+        assert_eq!(output["data"]["mode"], "add");
+        assert_eq!(output["data"]["group_ids"], json!([4]));
+    }
+
+    #[test]
+    fn roots_get_priorities_in_the_order_they_were_made_and_a_child_only_loses_its_groups() {
+        let mut inner_root = old_stack(5, "Inside", "", &[]);
+        inner_root["def_node"] = json!(5);
+        let mut sub = node("Subgraph", 2);
+        sub["inner_graph"] = json!({"version": 9, "nodes": [inner_root], "connections": []});
+        // "Late" comes first in the file; "Shelf Out" is taken by a stack.
+        let out = v9(
+            vec![old_stack(9, "Late", "", &[1]), sub, old_stack(3, "Shelf", "", &[1]), old_stack(4, "Shelf Out", "Shelf", &[7])],
+            json!([]),
+        );
+        let inner = &out["nodes"][1]["inner_graph"];
+        assert!(inner.get("output_plan").is_none());
+        assert_eq!(named(&out, "Shelf Out 2")["data"]["priority"], 0);
+        assert_eq!(named(inner, "Inside Out")["data"]["priority"], 1);
+        assert_eq!(named(&out, "Late Out")["data"]["priority"], 2);
+        assert!(named(inner, "Inside Out").get("def_node").is_some_and(|d| d != 5));
+
+        let mut ids = Vec::new();
+        let mut levels = Vec::new();
+        all_levels(&out, &mut levels);
+        ids.extend(levels.iter().flat_map(|l| nodes_ref(l)).map(|n| n["id"].as_u64().unwrap()));
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "ids are unique over all levels");
+
+        let child = named(&out, "Shelf Out");
+        assert_eq!(child["data"]["parent"], "Shelf", "a child keeps where it is sent");
+        assert!(child["data"].get("group_ids").is_none() && child["data"].get("targets").is_none());
+        assert_eq!(child["params"], json!([]));
+    }
+
+    #[test]
+    fn a_promoted_white_goes_with_its_wire_and_the_later_promoted_ports_move_up() {
+        let mut stack = old_stack(1, "Shelf", "Top", &[]);
+        stack["promoted"] = json!([
+            {"name": "Mode", "kind": "Choice"}, {"name": "White", "kind": "Float"}, {"name": "snapshot", "kind": "SnapshotSelect"}
+        ]);
+        stack["snapshots"] = json!({"snapshots": [{"id": 1, "name": "a", "values": [["White", {"Float": 0.5}]]}]});
+        stack["mappings"] = json!([
+            {"id": 1, "source": {}, "target": {"kind": "setting", "name": "White"}},
+            {"id": 2, "source": {}, "target": {"kind": "hand", "name": "White"}},
+        ]);
+        stack["desk"] = json!({"params": [["White", {"page": 1, "pos": [0, 0], "size": [1, 1]}]]});
+        stack["panel"] = json!({"order": 0, "params": ["White"]});
+        let out = v9(
+            vec![stack, node("Add", 2)],
+            json!([wire((2, 0), (1, 0)), wire((2, 0), (1, 3)), wire((2, 0), (1, 4)), wire((2, 0), (1, 5))]),
+        );
+        let stack = named(&out, "Shelf");
+        assert_eq!(stack["promoted"], json!([{"name": "Mode", "kind": "Choice"}, {"name": "snapshot", "kind": "SnapshotSelect"}]));
+        // The wire on White (port 4) is gone, the one after it moved down.
+        assert_eq!(ports(&out), [(0, 0), (0, 3), (0, 4)]);
+        assert_eq!(stack["snapshots"]["snapshots"][0]["values"], json!([]));
+        assert_eq!(stack["mappings"].as_array().unwrap().len(), 1);
+        assert!(stack.get("desk").is_none() && stack.get("panel").is_none());
+        assert_eq!(nodes_ref(&out).count(), 2, "a child stack gets no output");
+    }
+
+    #[test]
+    fn a_desk_item_of_the_whole_stack_stays_when_the_white_pin_goes() {
+        let mut stack = old_stack(1, "Shelf", "", &[]);
+        let rect = json!({"page": 1, "pos": [0, 0], "size": [1, 1]});
+        stack["desk"] = json!({"node": rect, "params": [["White", rect]]});
+        stack["panel"] = json!({"order": 0, "whole": true, "params": ["White"]});
+        let out = v9(vec![stack], json!([]));
+        let stack = named(&out, "Shelf");
+        assert_eq!(stack["desk"], json!({"node": rect, "params": []}));
+        assert_eq!(stack["panel"], json!({"order": 0, "whole": true, "params": []}));
     }
 }

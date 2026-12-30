@@ -94,7 +94,7 @@ pub struct StackMember {
 }
 
 /// A node that another is linked to by name (a Portal Send and its Receives,
-/// an effect and its stack), with where it is, for a jump.
+/// an effect and where it is sent), with where it is, for a jump.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkedNode {
     pub node_id: NodeId,
@@ -277,19 +277,19 @@ pub trait NodeWidget: Any {
     /// not part of any linked set.
     fn link_key(&self) -> Option<String> { None }
 
-    /// An Effect Stack returns the name its effects link to.
+    /// An Effect Stack or an Output returns the name others are sent to it by.
     fn stack_name(&self) -> Option<String> { None }
 
-    /// An effect, or a stack that is sent to another stack, returns the name
-    /// of the stack it is linked to, if any.
+    /// An effect or a stack returns the name of the stack or output it is
+    /// sent to, if any.
     fn linked_stack(&self) -> Option<String> { None }
 
-    /// The groups a root stack writes to (empty for anything else).
-    fn root_groups(&self) -> Vec<u32> { Vec::new() }
+    /// Some for an Output, with the ids of the fixtures it writes (none while
+    /// nothing is picked, and for a network output).
+    fn output_fixtures(&self) -> Option<Vec<u32>> { None }
 
-    /// Told every frame which other root stacks write to the same groups, so
-    /// it can warn about it.
-    fn set_stack_conflicts(&mut self, _others: Vec<String>) {}
+    /// Told to an Output which other outputs write some of its fixtures.
+    fn set_also_written_by(&mut self, _others: Vec<String>) {}
 
     /// Set when the user removes a port from the middle of a node's list: the
     /// side and index of the port that went, once. The graph then moves the
@@ -318,10 +318,10 @@ pub trait NodeWidget: Any {
     /// the graph can move its effects over to the new name.
     fn take_stack_rename(&mut self) -> Option<(String, String)> { None }
 
-    /// An effect linked to `from` follows the stack to its new name.
+    /// What is sent to `from` follows it to its new name.
     fn rename_linked_stack(&mut self, _from: &str, _to: &str) {}
 
-    /// Called every frame on a stack with the effects currently linked to it.
+    /// Called every frame on a stack or output with what is currently sent to it.
     fn set_stack_members(&mut self, _members: Vec<StackMember>) {}
 
     /// Told every frame, for the one selected node, which nodes it is linked to

@@ -4,7 +4,7 @@ use super::*;
 pub(super) struct StackSig {
     hash: u64,
     registry_set: bool,
-    /// (level, node index, members) of every stack that was told.
+    /// (level, node index, members) of every stack and output that was told.
     members: Vec<(usize, usize, Vec<crate::widgets::nodes::node::StackMember>)>,
 }
 
@@ -23,7 +23,7 @@ impl NodeGraph {
 
     /// The nodes the node at `index` of `level` is linked to by name, on any
     /// reachable level: a Portal Send's Receives, a Receive's Send, the stack
-    /// an effect or a stack is sent to. The registries only hold names, so
+    /// or output an effect or a stack is sent to. The registries only hold names, so
     /// this is where the levels are searched.
     pub(super) fn link_peers_of(&self, level: usize, index: usize) -> Vec<LinkedNode> {
         let node = &self.levels[level].nodes[index];
@@ -150,9 +150,9 @@ impl NodeGraph {
         self.stack_names = Some(names);
     }
 
-    /// A hash of everything `reconcile_effect_stacks` reads: who is a stack,
-    /// where it is sent, which node links to it, how effects are labelled and
-    /// which groups a root writes to.
+    /// A hash of everything `reconcile_effect_stacks` reads: what is sent to
+    /// by name, where each node is sent, how effects are labelled and which
+    /// fixtures the outputs write.
     fn stack_links_hash(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -169,17 +169,16 @@ impl NodeGraph {
                 link.hash(&mut h);
                 node.display_title().hash(&mut h);
                 node.effect_kind().hash(&mut h);
-                if stack.is_some() && link.is_none() {
-                    node.root_groups().hash(&mut h);
-                }
+                node.output_fixtures().hash(&mut h);
             }
         }
         h.finish()
     }
 
-    /// Effects belong to a stack by name, and the stack lists them. Every
-    /// frame: move effects along when a stack is renamed, tell each stack
-    /// which effects point at it (in any level), and publish the names.
+    /// Effects and stacks are sent to a stack or an output by name, and that
+    /// one lists them. Every frame: move them along when it is renamed, tell
+    /// each stack and output what points at it (in any level), and publish the
+    /// names.
     pub(super) fn reconcile_effect_stacks(&mut self) {
         use crate::widgets::nodes::node::StackMember;
 
@@ -203,9 +202,10 @@ impl NodeGraph {
         let registry_set = self.stack_names.is_some();
         if let Some(prev) = self.stack_sig.take()
             && prev.hash == hash && prev.registry_set == registry_set {
-                // Nothing that links or lists changed. A stack still gets its
-                // members again: that call also notices edits to the groups it
-                // writes to, which are not part of the signature.
+                // Nothing that links or lists changed. A stack or output still
+                // gets its members again: for an output that call also notices
+                // edits to the groups it writes to, which are not part of the
+                // signature.
                 for (li, ni, members) in &prev.members {
                     self.levels[*li].nodes[*ni].set_stack_members(members.clone());
                 }
@@ -214,6 +214,7 @@ impl NodeGraph {
             }
 
         let mut stacks: Vec<String> = Vec::new();
+        let mut outputs: Vec<String> = Vec::new();
         let mut parent_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         // (stack it is sent to, what it is, and its own name if it is a stack)
         let mut effects: Vec<(String, StackMember, Option<String>)> = Vec::new();
@@ -221,7 +222,11 @@ impl NodeGraph {
             for node in &level.nodes {
                 let stack = node.stack_name();
                 if let Some(name) = &stack {
-                    stacks.push(name.clone());
+                    if node.output_fixtures().is_some() {
+                        outputs.push(name.clone());
+                    } else {
+                        stacks.push(name.clone());
+                    }
                 }
                 if let Some(link) = node.linked_stack() {
                     if let Some(name) = &stack {
@@ -268,33 +273,30 @@ impl NodeGraph {
         }
         effects.retain(|(_, _, own)| own.as_ref().is_none_or(|n| !looping.contains(n)));
 
-        // Roots that write to the same group would blend in an arbitrary
-        // order; tell each of them who it shares with.
-        let roots: Vec<(String, Vec<u32>)> = self
+        // Outputs on one fixture lie on each other by priority; each says
+        // with whom it shares.
+        let written: Vec<(NodeId, String, Vec<u32>)> = self
             .levels
             .iter()
             .flat_map(|l| l.nodes.iter())
-            .filter(|n| n.linked_stack().is_none())
-            .filter_map(|n| n.stack_name().map(|name| (name, n.root_groups())))
+            .filter_map(|n| Some((n.node_id(), n.stack_name()?, n.output_fixtures()?)))
             .collect();
         for level in self.levels.iter_mut() {
             for node in level.nodes.iter_mut() {
-                let Some(name) = node.stack_name() else { continue };
-                let others: Vec<String> = match roots.iter().find(|(n, _)| *n == name) {
-                    Some((_, mine)) if node.linked_stack().is_none() => roots
-                        .iter()
-                        .filter(|(other, groups)| *other != name && groups.iter().any(|g| mine.contains(g)))
-                        .map(|(other, _)| other.clone())
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                node.set_stack_conflicts(others);
+                let Some(mine) = node.output_fixtures() else { continue };
+                let own = node.node_id();
+                let others: Vec<String> = written
+                    .iter()
+                    .filter(|(id, _, theirs)| *id != own && theirs.iter().any(|f| mine.contains(f)))
+                    .map(|(_, name, _)| name.clone())
+                    .collect();
+                node.set_also_written_by(others);
             }
         }
 
         // A loop was just broken, so the next frame must look again.
         let remember = looping.is_empty();
-        if stacks.is_empty() && effects.is_empty() {
+        if stacks.is_empty() && outputs.is_empty() && effects.is_empty() {
             if let Some(reg) = &self.stack_names {
                 *reg.lock() = Default::default();
             }
@@ -318,9 +320,13 @@ impl NodeGraph {
         }
         stacks.sort();
         stacks.dedup();
+        outputs.sort();
+        outputs.dedup();
         if let Some(reg) = &self.stack_names {
             let mut reg = reg.lock();
+            reg.fed = effects.iter().filter(|(to, _, _)| outputs.contains(to)).map(|(to, _, _)| to.clone()).collect();
             reg.names = stacks;
+            reg.outputs = outputs;
             reg.parent_of = parent_of;
         }
     }
@@ -333,101 +339,167 @@ mod stack_tree_tests {
     use crate::widgets::group_context::new_shared_group_context;
     use crate::widgets::nodes::output::effect::new_shared_stack_names;
     use crate::widgets::nodes::output::effect_stack::EffectStackWidget;
+    use crate::widgets::nodes::output::output_node::OutputWidget;
+    use crate::engine::effects::output::{OutputNodeConfig, OutputTarget};
+    use crate::objects::channel::{Channel, PixelFormat};
+    use crate::objects::fixture::{DmxAddress, Fixture};
+    use crate::objects::object::Object;
 
     fn graph() -> (NodeGraph, crate::widgets::nodes::output::effect::SharedStackNames) {
         let mut g = NodeGraph::new();
         let names = new_shared_stack_names();
         g.set_stack_names(names.clone());
-        let (n, ctx) = (names.clone(), new_shared_group_context());
+        let n = names.clone();
         g.register_node("Effect", "Effect Stack", move |id| {
-            Box::new(EffectStackWidget::new(id, new_shared_state(3, 0), ctx.clone(), n.clone()))
+            Box::new(EffectStackWidget::new(id, new_shared_state(3, 0), n.clone()))
+        });
+        let (n, ctx) = (names.clone(), new_shared_group_context());
+        // Strips 1 to 3 for the outputs to pick.
+        let mut strip = Fixture::new(1, "strip");
+        strip.add_channel(Channel::led_strip("px", 4, PixelFormat::rgb()));
+        ctx.lock().objects = (1..=3).map(|id| Object::new(id, "o", &strip, DmxAddress::default())).collect();
+        g.register_node("Output", "Output", move |id| {
+            Box::new(OutputWidget::new(id, new_shared_state(1, 0), ctx.clone(), n.clone()))
         });
         (g, names)
     }
 
-    /// A stack with a name, an optional parent and some groups.
-    fn add(g: &mut NodeGraph, id: u64, name: &str, parent: &str, groups: &[u32]) -> usize {
+    /// A stack with a name and where it is sent.
+    fn add(g: &mut NodeGraph, id: u64, name: &str, parent: &str) -> usize {
         let node = g.create_from_registry("Effect Stack", NodeId(id)).unwrap();
         let i = g.add_node(node, Pos2::ZERO);
         let w = g.node_mut(i).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap();
         let mut config = w.config().clone();
         config.name = name.into();
         config.parent = parent.into();
-        config.group_ids = groups.to_vec();
         w.set_config(config);
         i
+    }
+
+    /// An output with a name over strips `objects`.
+    fn add_output(g: &mut NodeGraph, id: u64, name: &str, objects: &[u32]) -> usize {
+        let node = g.create_from_registry("Output", NodeId(id)).unwrap();
+        let i = g.add_node(node, Pos2::ZERO);
+        let config = OutputNodeConfig {
+            name: name.into(),
+            target: OutputTarget::Fixtures,
+            fixture_ids: objects.to_vec(),
+            ..Default::default()
+        };
+        output(g, i).set_config(config);
+        i
+    }
+
+    fn output(g: &mut NodeGraph, i: usize) -> &mut OutputWidget {
+        g.node_mut(i).as_any_mut().downcast_mut::<OutputWidget>().unwrap()
+    }
+
+    fn parent(g: &mut NodeGraph, i: usize) -> String {
+        g.node_mut(i).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().config().parent.clone()
     }
 
     #[test]
     fn a_stack_is_listed_by_the_stack_it_is_sent_to_and_the_registry_knows_the_tree() {
         let (mut g, names) = graph();
-        add(&mut g, 1, "Master", "", &[1]);
-        add(&mut g, 2, "Colour", "Master", &[]);
-        add(&mut g, 3, "Sparks", "Colour", &[]);
+        let shelf = add_output(&mut g, 10, "Shelf", &[1]);
+        add_output(&mut g, 11, "Floor", &[2]);
+        add(&mut g, 1, "Master", "Shelf");
+        add(&mut g, 2, "Colour", "Master");
+        add(&mut g, 3, "Sparks", "Colour");
         g.reconcile_effect_stacks();
 
         let reg = names.lock().clone();
         assert_eq!(reg.parent_of.get("Sparks").map(String::as_str), Some("Colour"));
+        assert_eq!(reg.outputs, ["Floor", "Shelf"]);
         // Master may be sent to neither of the stacks below it, which would loop.
-        assert_eq!(reg.parents_for("Master"), Vec::<String>::new());
-        assert_eq!(reg.parents_for("Colour"), vec!["Master".to_string()]);
-        assert_eq!(reg.parents_for("Sparks"), vec!["Colour".to_string(), "Master".to_string()]);
+        assert_eq!(reg.parents_for("Master", "Shelf"), ["Floor", "Shelf"]);
+        assert_eq!(reg.parents_for("Colour", "Master"), ["Master", "Floor"], "Shelf has its source already");
+        assert_eq!(reg.targets_for_effect("Colour"), ["Colour", "Master", "Sparks", "Floor"]);
+        assert_eq!(output(&mut g, shelf).config().senders, [1]);
+    }
+
+    #[test]
+    fn a_second_sender_of_an_output_is_kept_out_by_its_higher_id() {
+        let (mut g, _) = graph();
+        let out = add_output(&mut g, 10, "Shelf", &[1]);
+        add(&mut g, 7, "Late", "Shelf");
+        add(&mut g, 2, "Early", "Shelf");
+        g.reconcile_effect_stacks();
+        assert_eq!(output(&mut g, out).config().senders, [2, 7]);
     }
 
     #[test]
     fn a_loop_is_broken_by_letting_the_stacks_go_of_their_parent() {
         let (mut g, _) = graph();
-        let a = add(&mut g, 1, "A", "B", &[1]);
-        let b = add(&mut g, 2, "B", "A", &[1]);
+        let a = add(&mut g, 1, "A", "B");
+        let b = add(&mut g, 2, "B", "A");
         g.reconcile_effect_stacks();
-        let parent = |g: &mut NodeGraph, i: usize| g.node_mut(i).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().config().parent.clone();
         assert_eq!((parent(&mut g, a).as_str(), parent(&mut g, b).as_str()), ("", ""));
-        assert_eq!(add(&mut g, 3, "C", "C", &[]), 2);
+        assert_eq!(add(&mut g, 3, "C", "C"), 2);
         g.reconcile_effect_stacks();
         assert_eq!(parent(&mut g, 2), "", "a stack sent to itself too");
     }
 
     #[test]
-    fn roots_on_the_same_group_are_told_about_each_other_but_children_are_not() {
-        let (mut g, _) = graph();
-        let a = add(&mut g, 1, "A", "", &[1, 2]);
-        let b = add(&mut g, 2, "B", "", &[2]);
-        let c = add(&mut g, 3, "C", "", &[3]);
-        let child = add(&mut g, 4, "D", "A", &[2]);
+    fn a_pasted_output_and_stack_get_free_names_and_stay_together() {
+        let (mut g, names) = graph();
+        let out = add_output(&mut g, 10, "Shelf", &[1]);
+        let stack = add(&mut g, 11, "Mix", "Shelf");
         g.reconcile_effect_stacks();
-        let conflicts = |g: &mut NodeGraph, i: usize| {
-            // Read back through the warning the widget would draw.
-            g.node_mut(i).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().conflicts().to_vec()
-        };
-        assert_eq!(conflicts(&mut g, a), vec!["B".to_string()]);
-        assert_eq!(conflicts(&mut g, b), vec!["A".to_string()]);
-        assert!(conflicts(&mut g, c).is_empty());
-        assert!(conflicts(&mut g, child).is_empty(), "a stack sent elsewhere writes through its parent");
+        // What the engine hands back for copying.
+        for i in [out, stack] {
+            let shared = g.node_mut(i).shared_state();
+            let mut s = shared.lock();
+            s.save_data = s.pending_config.clone();
+        }
+        g.selected_nodes = vec![out, stack];
+        g.copy_selected();
+        g.paste(Pos2::new(400.0, 0.0));
+        g.reconcile_effect_stacks();
+
+        let reg = names.lock().clone();
+        assert_eq!(reg.outputs, ["Shelf", "Shelf 2"]);
+        assert_eq!(reg.names, ["Mix", "Mix 2"]);
+        assert_eq!(reg.parent_of.get("Mix 2").map(String::as_str), Some("Shelf 2"));
+        assert_eq!(output(&mut g, out).config().senders, [11]);
     }
 
     #[test]
-    fn renaming_a_stack_moves_the_stacks_sent_to_it() {
+    fn outputs_on_the_same_fixtures_are_told_about_each_other() {
         let (mut g, _) = graph();
-        let master = add(&mut g, 1, "Master", "", &[1]);
-        let child = add(&mut g, 2, "Colour", "Master", &[]);
-        g.node_mut(master).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().rename("Shelf");
+        let a = add_output(&mut g, 1, "A", &[1, 2]);
+        let b = add_output(&mut g, 2, "B", &[2]);
+        let c = add_output(&mut g, 3, "C", &[3]);
         g.reconcile_effect_stacks();
-        let w = g.node_mut(child).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap();
-        assert_eq!(w.config().parent, "Shelf");
+        assert_eq!(output(&mut g, a).also_written_by(), ["B"]);
+        assert_eq!(output(&mut g, b).also_written_by(), ["A"]);
+        assert!(output(&mut g, c).also_written_by().is_empty());
+    }
+
+    #[test]
+    fn renaming_a_stack_or_an_output_moves_what_is_sent_to_it() {
+        let (mut g, _) = graph();
+        let out = add_output(&mut g, 10, "Shelf", &[1]);
+        let master = add(&mut g, 1, "Master", "Shelf");
+        let child = add(&mut g, 2, "Colour", "Master");
+        g.node_mut(master).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().rename("Mix");
+        output(&mut g, out).rename("Wall");
+        g.reconcile_effect_stacks();
+        assert_eq!(parent(&mut g, child), "Mix");
+        assert_eq!(parent(&mut g, master), "Wall");
     }
 
     #[test]
     fn a_rename_is_still_followed_after_an_unchanged_frame() {
         let (mut g, names) = graph();
-        let master = add(&mut g, 1, "Master", "", &[1]);
-        let child = add(&mut g, 2, "Colour", "Master", &[]);
+        let master = add(&mut g, 1, "Master", "");
+        let child = add(&mut g, 2, "Colour", "Master");
         g.reconcile_effect_stacks();
         g.reconcile_effect_stacks();
         assert!(g.stack_sig.is_some(), "the second frame had nothing to do");
         g.node_mut(master).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().rename("Shelf");
         g.reconcile_effect_stacks();
-        let w = g.node_mut(child).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap();
-        assert_eq!(w.config().parent, "Shelf");
+        assert_eq!(parent(&mut g, child), "Shelf");
         assert_eq!(names.lock().parent_of.get("Colour").map(String::as_str), Some("Shelf"));
     }
 
@@ -435,8 +507,9 @@ mod stack_tree_tests {
     fn a_stack_and_its_effects_and_child_stacks_can_be_jumped_between() {
         use crate::widgets::nodes::output::effect::{EffectWidget, RIPPLE_BURST};
         let (mut g, names) = graph();
-        let master = add(&mut g, 1, "Master", "", &[1]);
-        let child = add(&mut g, 2, "Colour", "Master", &[]);
+        let out = add_output(&mut g, 10, "Shelf", &[1]);
+        let master = add(&mut g, 1, "Master", "Shelf");
+        let child = add(&mut g, 2, "Colour", "Master");
         let mut fx = EffectWidget::new(NodeId(3), new_shared_state(48, 0), RIPPLE_BURST, names);
         fx.set_stack("Master");
         let effect = g.add_node(Box::new(fx), Pos2::ZERO);
@@ -444,7 +517,8 @@ mod stack_tree_tests {
         let ids = |peers: Vec<LinkedNode>| peers.iter().map(|p| p.node_id.0).collect::<Vec<_>>();
         assert_eq!(ids(g.link_peers_of(0, effect)), vec![1], "an effect goes to its stack");
         assert_eq!(ids(g.link_peers_of(0, child)), vec![1], "a stack goes to the stack it is sent to");
-        assert!(g.link_peers_of(0, master).is_empty(), "a root has nowhere to go");
+        assert_eq!(ids(g.link_peers_of(0, master)), vec![10], "and on to the output");
+        assert!(g.link_peers_of(0, out).is_empty(), "an output is the end of the way");
     }
 
     #[test]
@@ -484,35 +558,48 @@ mod stack_tree_tests {
     }
 }
 
-/// What one node says about the stacks and effects, for `light_path_of`.
+/// What one node says about the stacks, outputs and effects, for
+/// `light_path_of`.
 struct StackFacts {
-    /// The stack's own name, for a stack.
-    stack: Option<String>,
-    /// The stack it is sent to (an effect, or a stack that is not a root).
+    /// The name it is sent to by, for a stack or an output.
+    name: Option<String>,
+    /// The name it is sent to (an effect or a stack).
     link: Option<String>,
     is_effect: bool,
-    groups: usize,
+    /// Some for an output: whether it writes any fixture.
+    writes: Option<bool>,
 }
 
 /// How far the graph is on the way from nothing to light: the Setup's Start
 /// page shows it as the last two steps of its checklist.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct LightPath {
-    pub has_stack: bool,
-    /// A stack that is sent nowhere and has a group picked.
-    pub root_with_group: bool,
+    pub has_output: bool,
+    /// An output that has fixtures to write.
+    pub output_with_target: bool,
     pub has_effect: bool,
-    /// An effect that points at a stack that exists.
-    pub effect_on_stack: bool,
+    /// An effect that reaches such an output, directly or through stacks.
+    pub effect_on_output: bool,
 }
 
 fn light_path_of(nodes: &[StackFacts]) -> LightPath {
-    let stack_exists = |name: &str| nodes.iter().any(|n| n.stack.as_deref() == Some(name));
+    let reaches_light = |effect: &StackFacts| {
+        let mut link = effect.link.as_deref();
+        // Bounded, so that a loop of stacks ends.
+        for _ in 0..=nodes.len() {
+            let Some(at) = link.and_then(|name| nodes.iter().find(|n| n.name.as_deref() == Some(name))) else { break };
+            if at.writes == Some(true) {
+                return true;
+            }
+            link = at.link.as_deref();
+        }
+        false
+    };
     LightPath {
-        has_stack: nodes.iter().any(|n| n.stack.is_some()),
-        root_with_group: nodes.iter().any(|n| n.stack.is_some() && n.link.is_none() && n.groups > 0),
+        has_output: nodes.iter().any(|n| n.writes.is_some()),
+        output_with_target: nodes.iter().any(|n| n.writes == Some(true)),
         has_effect: nodes.iter().any(|n| n.is_effect),
-        effect_on_stack: nodes.iter().any(|n| n.is_effect && n.link.as_deref().is_some_and(stack_exists)),
+        effect_on_output: nodes.iter().any(|n| n.is_effect && reaches_light(n)),
     }
 }
 
@@ -525,10 +612,10 @@ impl NodeGraph {
             .iter()
             .flat_map(|l| l.nodes.iter())
             .map(|n| StackFacts {
-                stack: n.stack_name(),
+                name: n.stack_name(),
                 link: n.linked_stack(),
                 is_effect: n.stack_name().is_none() && !n.effect_kind().is_empty(),
-                groups: n.root_groups().len(),
+                writes: n.output_fixtures().map(|f| !f.is_empty()),
             })
             .collect();
         light_path_of(&facts)
@@ -539,12 +626,16 @@ impl NodeGraph {
 mod light_path_tests {
     use super::*;
 
-    fn stack(name: &str, link: Option<&str>, groups: usize) -> StackFacts {
-        StackFacts { stack: Some(name.into()), link: link.map(Into::into), is_effect: false, groups }
+    fn output(name: &str, writes: bool) -> StackFacts {
+        StackFacts { name: Some(name.into()), link: None, is_effect: false, writes: Some(writes) }
+    }
+
+    fn stack(name: &str, link: Option<&str>) -> StackFacts {
+        StackFacts { name: Some(name.into()), link: link.map(Into::into), is_effect: false, writes: None }
     }
 
     fn effect(link: Option<&str>) -> StackFacts {
-        StackFacts { stack: None, link: link.map(Into::into), is_effect: true, groups: 0 }
+        StackFacts { name: None, link: link.map(Into::into), is_effect: true, writes: None }
     }
 
     #[test]
@@ -553,24 +644,28 @@ mod light_path_tests {
     }
 
     #[test]
-    fn a_stack_needs_to_be_a_root_with_a_group() {
-        assert!(!light_path_of(&[stack("A", None, 0)]).root_with_group);
-        assert!(!light_path_of(&[stack("A", Some("B"), 0), stack("B", None, 0)]).root_with_group);
-        let p = light_path_of(&[stack("A", None, 1)]);
-        assert!(p.has_stack && p.root_with_group);
+    fn an_output_needs_something_to_write() {
+        let p = light_path_of(&[output("A", false), stack("S", Some("A"))]);
+        assert!(p.has_output && !p.output_with_target);
+        assert!(light_path_of(&[output("A", true)]).output_with_target);
     }
 
     #[test]
-    fn an_effect_counts_when_it_points_at_a_stack_that_exists() {
+    fn an_effect_counts_when_it_reaches_an_output_that_writes() {
         let lone = light_path_of(&[effect(None)]);
-        assert!(lone.has_effect && !lone.effect_on_stack);
-        assert!(!light_path_of(&[stack("A", None, 1), effect(Some("Gone"))]).effect_on_stack);
-        assert!(light_path_of(&[stack("A", None, 1), effect(Some("A"))]).effect_on_stack);
+        assert!(lone.has_effect && !lone.effect_on_output);
+        assert!(!light_path_of(&[output("A", true), effect(Some("Gone"))]).effect_on_output);
+        assert!(!light_path_of(&[stack("S", None), effect(Some("S"))]).effect_on_output);
+        assert!(!light_path_of(&[output("A", false), effect(Some("A"))]).effect_on_output);
+        assert!(light_path_of(&[output("A", true), effect(Some("A"))]).effect_on_output);
+        let through = [output("A", true), stack("S", Some("A")), stack("T", Some("S")), effect(Some("T"))];
+        assert!(light_path_of(&through).effect_on_output);
     }
 
     #[test]
-    fn a_stack_sent_to_a_stack_is_not_an_effect() {
-        let p = light_path_of(&[stack("A", None, 1), stack("B", Some("A"), 0)]);
-        assert!(!p.has_effect && !p.effect_on_stack);
+    fn a_stack_sent_to_a_stack_is_not_an_effect_and_a_loop_ends() {
+        let p = light_path_of(&[stack("A", Some("B")), stack("B", Some("A"))]);
+        assert!(!p.has_effect && !p.effect_on_output);
+        assert!(!light_path_of(&[stack("A", Some("B")), stack("B", Some("A")), effect(Some("A"))]).effect_on_output);
     }
 }

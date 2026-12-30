@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use super::frame;
 use super::hub::Source;
 use super::sender::{LayerSender, SenderState, Target, network_layers};
-use crate::color::{BlendMode, Rgb};
+use crate::color::Rgb;
 use crate::engine::effects::geometry::{Geometry, Target as GeoTarget, TargetSpec};
-use crate::engine::effects::hub::{StackEntry, StackOutput};
+use crate::engine::effects::hub::{OutputEntry, StackEntry};
+use crate::engine::effects::output::OutputMode;
 use crate::engine::effects::{EffectHub, Pixel};
 use crate::net::Info;
 use crate::net::bridge::UiBridge;
@@ -26,22 +27,30 @@ fn host() -> (HttpServer, Arc<Shared>) {
     (server, shared)
 }
 
-fn stack(output: StackOutput, parent: &str, red: f32) -> StackEntry {
+/// Output 10 named "Main", fed by stack 1 with a solid red image.
+fn feed(effects: &EffectHub, network: bool, red: f32) {
     let geometry = Arc::new(Geometry {
         targets: vec![GeoTarget { spec: TargetSpec::Strip { object_id: 1, logical_start: 0.0, logical_end: 1.0, y: None }, count: 3 }],
         rows: vec![0],
         ys: vec![0.5],
     });
-    StackEntry {
+    let mut hub = effects.lock();
+    hub.stacks.insert(1, StackEntry {
+        name: "Mix".into(),
+        parent: "Main".into(),
+        amount: 1.0,
+        buf: vec![vec![Pixel { color: Rgb::new(red, 0.0, 0.0), alpha: 1.0 }; 3]],
+    });
+    hub.outputs.insert(10, OutputEntry {
         name: "Main".into(),
-        parent: parent.into(),
-        blend: BlendMode::Override,
+        source: Some(1),
         amount: 1.0,
         white: 0.0,
-        output,
-        buf: vec![vec![Pixel { color: Rgb::new(red, 0.0, 0.0), alpha: 1.0 }; 3]],
+        network,
+        mode: OutputMode::Override,
+        priority: 0,
         geometry,
-    }
+    });
 }
 
 fn target(port: u16, pin: &str) -> Target {
@@ -79,7 +88,7 @@ fn first_red(shared: &Shared) -> Option<(Source, u16)> {
 fn a_network_stack_arrives_on_the_host_and_follows_changes() {
     let (server, shared) = host();
     let effects = EffectHub::new();
-    effects.lock().stacks.insert(1, stack(StackOutput::Network, "", 1.0));
+    feed(&effects, true, 1.0);
     let sender = sender_for(&effects);
     sender.set_target(Some(target(server.port(), PIN)));
 
@@ -102,25 +111,26 @@ fn a_network_stack_arrives_on_the_host_and_follows_changes() {
 }
 
 #[test]
-fn only_roots_that_send_to_the_network_are_offered() {
+fn only_outputs_that_target_the_network_are_offered() {
     let effects = EffectHub::new();
-    {
-        let mut hub = effects.lock();
-        hub.stacks.insert(1, stack(StackOutput::Fixtures, "", 1.0));
-        hub.stacks.insert(2, stack(StackOutput::Network, "Other", 1.0));
-    }
-    assert!(network_layers(&effects).is_empty(), "a fixtures root and a child are not sent");
-    effects.lock().stacks.get_mut(&2).unwrap().parent.clear();
+    feed(&effects, false, 1.0);
+    assert!(network_layers(&effects).is_empty(), "an output to fixtures is not sent, and a stack never by itself");
+    effects.lock().outputs.get_mut(&10).unwrap().network = true;
     let layers = network_layers(&effects);
     assert_eq!(layers.len(), 1);
     assert_eq!((layers[0].0.as_str(), layers[0].1.len()), ("Main", 3));
+    let full = layers[0].1[0];
+    effects.lock().outputs.get_mut(&10).unwrap().amount = 0.5;
+    let half = network_layers(&effects)[0].1[0];
+    assert_eq!(half[0], full[0]);
+    assert!(half[3] < full[3], "the amount is in the coverage: {half:?}");
 }
 
 #[test]
 fn a_wrong_pin_is_reported_and_nothing_arrives() {
     let (server, shared) = host();
     let effects = EffectHub::new();
-    effects.lock().stacks.insert(1, stack(StackOutput::Network, "", 1.0));
+    feed(&effects, true, 1.0);
     let sender = sender_for(&effects);
     sender.set_target(Some(target(server.port(), "000000")));
     wait_for("the refusal", || matches!(sender.status().state, SenderState::Failed { bad_pin: true, .. }));
