@@ -1,7 +1,8 @@
 use egui::{self, Ui};
 
-use crate::engine::nodes::io::status::status_port;
-use crate::engine::nodes::io::input_controller::{base_outputs, feedback_type_for, port_type_for, InputControllerDisplay};
+use crate::engine::nodes::io::input_controller::{
+    base_outputs, feedback_type_for, grouped_ports, output_ports, port_type_for, InputControllerDisplay,
+};
 use crate::engine::types::*;
 use crate::input_controller::SharedControllers;
 use crate::theme;
@@ -77,15 +78,14 @@ impl NodeWidget for InputControllerWidget {
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> {
-        self.feedback_inputs.iter().map(|(name, ty)| {
-            UiPortDef::from_def(&PortDef::new(name.clone(), *ty))
-        }).collect()
+        UiPortDef::from_defs(&grouped_ports(self.feedback_inputs.iter().map(|(name, ty)| (name.as_str(), *ty))))
     }
     fn ui_outputs(&self) -> Vec<UiPortDef> {
-        // The first is the status port, which the list keeps by name only.
-        self.outputs.iter().enumerate().map(|(i, (name, ty, _))| {
-            if i == 0 { UiPortDef::from_def(&status_port()) } else { UiPortDef::from_def(&PortDef::new(name.clone(), *ty)) }
-        }).collect()
+        // The list holds the node's own two ports first, by name only.
+        if self.outputs.len() < 2 {
+            return UiPortDef::from_defs(&base_outputs());
+        }
+        UiPortDef::from_defs(&output_ports(self.outputs.iter().skip(2).map(|(name, ty, _)| (name.as_str(), *ty))))
     }
 
     fn show_port_labels(&self) -> bool { true }

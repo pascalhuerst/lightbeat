@@ -1753,7 +1753,12 @@ declarations named below.
   own type and is not counted into the groups (the `bus` output of the banks
   and groups, the Launchpad's `pads`, the `connected` of hardware nodes). A
   widget that builds its ports by hand must carry the flag; the registry's
-  port comparison checks it.
+  port comparison checks it. A node that knows its own groups marks the first
+  port of each with `PortDef::leads(true)`: a gap above it and the count of
+  eight starts there. The Input Controller does (`group_leads`: names that
+  share everything but their last number, or their first word, are a group;
+  `connected` and `any change` are its own pair, so `connected` is not apart
+  there).
 - **Port names inside a node**: a node with many ports and little else
   returns `show_port_labels() == true`; inputs are named to the right of their
   port, outputs to the left. Reserve the room with
