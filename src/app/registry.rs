@@ -375,7 +375,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, _| Box::new(AngleDialProcessNode::new(id)),
     ));
     table.push(node(
-        "Input", "Color Picker", (0, 3),
+        "Input", "Color Picker", (0, 43),
         |id, s, _| Box::new(ColorMixerWidget::new(id, s)),
         |id, _| Box::new(ColorMixerProcessNode::new(id)),
     ));
@@ -984,7 +984,7 @@ mod tests {
         ("Fader Group", &["bipolar", "cols", "inputs_enabled", "mouse_override", "mouse_values", "name", "outputs_enabled", "override_values", "rows"]),
         ("XY Pad", &["name"]),
         ("Angle Dial", &["name"]),
-        ("Color Picker", &["mode", "name", "values"]),
+        ("Color Picker", &["line", "mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
         ("Step Sequencer", &["mode", "values"]),

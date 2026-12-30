@@ -1,7 +1,7 @@
 use egui::{self, Ui};
 
 use crate::color::{ColorConvert, Hsv, Rgb};
-use crate::engine::nodes::ui::color_mixer::{ColorMixerDisplay, MixerConfig, MixerMode};
+use crate::engine::nodes::ui::color_mixer::{ColorMixerDisplay, Line, MixerConfig, MixerMode};
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::nodes::node::{Detail, NodeLayout, NodeWidget, node_identity, with_display};
@@ -38,6 +38,46 @@ fn rows_that_fit(height: f32, zoom: f32) -> usize {
 /// Hue steps the plane is drawn with; the colors between them are blended.
 const HUE_STEPS: usize = 24;
 
+/// How near the pointer has to be to an end of the fade's line to take it,
+/// at zoom 1.
+const END_REACH: f32 = 9.0;
+
+/// What a press on the plane has hold of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Grab {
+    /// The color, as a plain press does; a fade goes away.
+    Pick,
+    /// A new line, from where Ctrl was pressed.
+    Draw,
+    /// An end of the line there is.
+    Start,
+    End,
+}
+
+/// Where hue `h` and saturation `s` are on the plane.
+fn plane_pos(plane: egui::Rect, h: f32, s: f32) -> egui::Pos2 {
+    egui::pos2(egui::lerp(plane.left()..=plane.right(), h), egui::lerp(plane.top()..=plane.bottom(), 1.0 - s))
+}
+
+/// What a press at `at` takes: Ctrl starts a new line, a press on an end of
+/// the line moves that end (the far end first, where both are close), and
+/// anything else picks a color.
+fn grab_for(ctrl: bool, line: Option<Line>, at: egui::Pos2, plane: egui::Rect, reach: f32) -> Grab {
+    if ctrl {
+        return Grab::Draw;
+    }
+    match line {
+        Some(l) if plane_pos(plane, l[2], l[3]).distance(at) <= reach => Grab::End,
+        Some(l) if plane_pos(plane, l[0], l[1]).distance(at) <= reach => Grab::Start,
+        _ => Grab::Pick,
+    }
+}
+
+/// A line too short to be a fade: a Ctrl+click that was not dragged.
+fn is_a_point(line: Line) -> bool {
+    (line[0] - line[2]).abs() < 0.01 && (line[1] - line[3]).abs() < 0.01
+}
+
 pub struct ColorMixerWidget {
     id: NodeId,
     shared: SharedState,
@@ -53,6 +93,11 @@ pub struct ColorMixerWidget {
     settle_until: f64,
     /// The hex field's text while it is being typed, which is not a color yet.
     hex: Option<String>,
+    /// The line of a fade; its start follows the marker.
+    line: Option<Line>,
+    /// The engine's copy of it, taken over once a drag has settled.
+    engine_line: Option<Line>,
+    grab: Option<Grab>,
 }
 
 fn to_color32(c: Rgb) -> egui::Color32 {
@@ -134,6 +179,9 @@ impl ColorMixerWidget {
             held: Hsv::new(0.0, 0.0, 1.0),
             settle_until: 0.0,
             hex: None,
+            line: None,
+            engine_line: None,
+            grab: None,
         }
     }
 
@@ -142,12 +190,15 @@ impl ColorMixerWidget {
             self.name = d.name.clone();
             self.mode = d.mode;
             self.values = d.values;
+            self.engine_line = d.line;
         });
     }
 
     fn push_config(&self) {
         let mut s = self.shared.lock();
-        s.pending_config = Some(MixerConfig::new(&self.name, self.mode, self.values).to_value());
+        // The line starts where the marker is, wherever it was moved from.
+        let line = self.line.map(|l| [self.held.h, self.held.s, l[2], l[3]]);
+        s.pending_config = Some(MixerConfig::new(&self.name, self.mode, self.values, line).to_value());
     }
 
     fn color(&self) -> Rgb {
@@ -166,12 +217,50 @@ impl ColorMixerWidget {
     }
 
     /// The plane: hue across, saturation from full at the top to none at the
-    /// bottom.
+    /// bottom. A plain press picks a color; Ctrl and a drag draws the line of
+    /// a fade from the color to where the pointer is let go, and its ends can
+    /// be moved afterwards.
     fn show_plane(&mut self, ui: &mut Ui, plane: egui::Rect, zoom: f32, now: f64) -> bool {
-        let response = ui.interact(plane, ui.id().with(("mixer_plane", self.id.0)), egui::Sense::click_and_drag());
-        let picked = held_at(&response, plane).map(|(x, y)| Hsv::new(x, 1.0 - y, self.held.v));
-        if let Some(held) = picked {
-            self.set_held(held, now);
+        let response = ui
+            .interact(plane, ui.id().with(("mixer_plane", self.id.0)), egui::Sense::click_and_drag())
+            .on_hover_text("Click or drag to pick a color. Ctrl+drag draws a fade to a second color.");
+        let pointer = held_at(&response, plane);
+        let mut changed = false;
+        match pointer {
+            Some((x, y)) => {
+                let (h, s) = (x, 1.0 - y);
+                let first = self.grab.is_none();
+                let grab = *self.grab.get_or_insert_with(|| {
+                    let line = self.line.map(|l| [self.held.h, self.held.s, l[2], l[3]]);
+                    let ctrl = ui.input(|i| i.modifiers.command);
+                    grab_for(ctrl, line, plane_pos(plane, h, s), plane, END_REACH * zoom)
+                });
+                match grab {
+                    Grab::Pick => {
+                        self.line = None;
+                        self.set_held(Hsv::new(h, s, self.held.v), now);
+                    }
+                    Grab::Draw if first => {
+                        self.set_held(Hsv::new(h, s, self.held.v), now);
+                        self.line = Some([h, s, h, s]);
+                    }
+                    Grab::Draw | Grab::End => {
+                        if let Some(line) = &mut self.line {
+                            (line[2], line[3]) = (h, s);
+                        }
+                        self.settle_until = now + 0.2;
+                    }
+                    Grab::Start => self.set_held(Hsv::new(h, s, self.held.v), now),
+                }
+                changed = true;
+            }
+            None => {
+                if self.grab.take() == Some(Grab::Draw) && self.line.is_some_and(is_a_point) {
+                    self.line = None;
+                    self.settle_until = now + 0.2;
+                    changed = true;
+                }
+            }
         }
         let painter = ui.painter().with_clip_rect(plane.intersect(ui.clip_rect()));
         // Drawn at full brightness, so a color can be found while it is dark.
@@ -180,13 +269,19 @@ impl ColorMixerWidget {
             .collect();
         let white = vec![to_color32(Rgb::WHITE); hues.len()];
         blended_rect(&painter, plane, &hues, &white);
-        let at = egui::pos2(
-            egui::lerp(plane.left()..=plane.right(), self.held.h),
-            egui::lerp(plane.top()..=plane.bottom(), 1.0 - self.held.s),
-        );
+        let at = plane_pos(plane, self.held.h, self.held.s);
+        if let Some(line) = self.line {
+            // The fade: from the marker to a square at its other end.
+            let end = plane_pos(plane, line[2], line[3]);
+            painter.line_segment([at, end], egui::Stroke::new(4.0 * zoom, theme::BG_DEEP));
+            painter.line_segment([at, end], egui::Stroke::new(1.5 * zoom, theme::TEXT_BRIGHT));
+            let square = egui::Rect::from_center_size(end, egui::Vec2::splat(9.0 * zoom));
+            painter.rect_stroke(square, 0.0, egui::Stroke::new(3.0 * zoom, theme::BG_DEEP), egui::StrokeKind::Middle);
+            painter.rect_stroke(square, 0.0, egui::Stroke::new(1.5 * zoom, theme::TEXT_BRIGHT), egui::StrokeKind::Middle);
+        }
         painter.circle_stroke(at, 5.0 * zoom, egui::Stroke::new(3.0 * zoom, theme::BG_DEEP));
         painter.circle_stroke(at, 5.0 * zoom, egui::Stroke::new(1.5 * zoom, theme::TEXT_BRIGHT));
-        picked.is_some()
+        changed
     }
 
     /// The color as it is, and next to it the strip that sets its brightness.
@@ -276,7 +371,7 @@ impl NodeWidget for ColorMixerWidget {
     node_identity!("Color Picker");
     fn title(&self) -> &str { &self.name }
     fn description(&self) -> &'static str {
-        "Pick a color on the plane (hue across, saturation down) and set its brightness on the strip below. Made taller, the node also shows the color as RGB, HSV and hex numbers to type or drag."
+        "Pick a color on the plane (hue across, saturation down) and set its brightness on the strip below. Ctrl+drag on the plane draws a fade to a second color, sent on the gradient output. Made taller, the node also shows the color as RGB, HSV and hex numbers to type or drag."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&crate::engine::nodes::ui::color_mixer::ports().0) }
@@ -305,6 +400,7 @@ impl NodeWidget for ColorMixerWidget {
         let now = ui.input(|i| i.time);
         if now > self.settle_until {
             self.held = marker_for(self.held, self.color());
+            self.line = self.engine_line;
         }
 
         // From the bottom up: the rows of numbers that fit, the strip, and
@@ -364,6 +460,20 @@ mod tests {
         // Another color (the sliders moved, a snapshot) moves the marker.
         let red = Rgb::new(1.0, 0.0, 0.0);
         assert_eq!(marker_for(held, red), red.to_hsv());
+    }
+
+    #[test]
+    fn a_press_takes_an_end_of_the_line_a_new_line_or_the_color() {
+        let plane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(100.0, 100.0));
+        // From red at the top left to cyan in the middle of the top edge.
+        let line = Some([0.0, 1.0, 0.5, 1.0]);
+        assert_eq!(plane_pos(plane, 0.5, 1.0), egui::pos2(50.0, 0.0));
+        assert_eq!(grab_for(false, line, egui::pos2(52.0, 3.0), plane, 9.0), Grab::End);
+        assert_eq!(grab_for(false, line, egui::pos2(3.0, 2.0), plane, 9.0), Grab::Start);
+        assert_eq!(grab_for(false, line, egui::pos2(25.0, 40.0), plane, 9.0), Grab::Pick);
+        assert_eq!(grab_for(false, None, egui::pos2(52.0, 3.0), plane, 9.0), Grab::Pick);
+        assert_eq!(grab_for(true, line, egui::pos2(52.0, 3.0), plane, 9.0), Grab::Draw, "Ctrl always starts a new line");
+        assert!(is_a_point([0.3, 0.3, 0.305, 0.3]) && !is_a_point([0.3, 0.3, 0.4, 0.3]));
     }
 
     #[test]

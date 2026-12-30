@@ -36,7 +36,7 @@ It can also follow a signal. Then it shows the incoming value, and you can take 
 - Scale Offset
 
 # Node: Color Picker
-A color you pick with the mouse. It outputs that color on a Color wire.
+A color you pick with the mouse. It outputs that color on a Color wire, and a fade between two colors as a gradient.
 
 ## Why
 Use it to choose the color of an effect by eye: wire it to the gradient input of a Fill or a Bar, or to anything else that takes a color. It is a control, so it can live on the Desk and be changed during the show.
@@ -45,11 +45,16 @@ Use it to choose the color of an effect by eye: wire it to the gradient input of
 - Click or drag in the big picture to choose the color: the hue runs from left to right and the saturation from full at the top to none at the bottom.
 - The strip under it sets the brightness. Drag to the left for darker. The swatch next to it shows the result.
 - Make the node taller and the numbers appear: RGB and HSV values you can drag or type, and a hex field. The hex field takes RRGGBB or RGB.
-- A Color wire goes into the "gradient" input of an effect as a gradient of one color. For a gradient of several colors, build it with Colors to Gradient from several pickers.
+- For a fade, hold Ctrl and drag on the picture: a line appears from where you press to where you let go. The gradient output then carries the colors under that line, from the round marker to the square at the other end. A line along the top from red to cyan runs through yellow and green.
+- Drag the round marker or the square to move an end of the line. A plain click anywhere else picks a single color again and the line is gone.
+- The brightness strip applies to the whole fade.
+- The picture does not wrap around at its edges. For a fade over magenta, start from the red at the right edge.
+- A Color wire goes into the "gradient" input of an effect as a gradient of one color, and so does the gradient output while no line is drawn. For a gradient of more than two colors, build it with Colors to Gradient from several pickers.
 - Give the node a name in the inspector to tell several of them apart.
 
 ## Outputs
-- color: The picked color, red, green and blue, each 0 to 1.
+- color: The picked color, red, green and blue, each 0 to 1. With a line drawn it is the color at the line's start, the round marker.
+- gradient: The fade along the line, or the one picked color while there is no line.
 
 ## See
 - port-types
