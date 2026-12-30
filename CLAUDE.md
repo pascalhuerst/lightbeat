@@ -273,7 +273,11 @@ import; the project only when saved.
 - `StripLayout { object_id, logical_start: f32, logical_end: f32 }` defines
   where a strip's first/last LED maps onto the group's normalized 0..1 axis.
   `end < start` means the strip is reversed.
-- For non-strip Color fixtures in a group, the **Effect Stack** computes
+- A non-strip fixture with a colour, or with only a dimmer, is one point to
+  the effects (`Geometry::is_point`); a dimmer gets the brightest of the
+  colour's r, g, b (`hub::write_object`, which picks strip, colour or dimmer
+  by what the object has).
+- For these fixtures in a group, the **Effect Stack** computes
   implicit positions from `i / (n-1)` based on order in `object_ids`; the
   member list has up/down arrows to reorder.
 - The group editor's picture (`group_space.rs`) is the main editor and takes

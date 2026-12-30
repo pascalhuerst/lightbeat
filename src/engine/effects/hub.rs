@@ -13,7 +13,7 @@ use crate::color::{BlendMode, Rgb};
 use crate::dmx_io::SharedObjectStore;
 use crate::objects::channel::ChannelKind;
 
-use super::{Geometry, LayerBuffer, Pixel, TargetSpec};
+use super::{Geometry, LayerBuffer, Pixel};
 
 /// Where a root stack's image goes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,23 +117,15 @@ impl EffectHub {
             }
         }
 
-        // Which target kind each object is, for writing back.
-        let mut kinds: HashMap<u32, bool> = HashMap::new();
-        for stack in hub.stacks.values().filter(|s| writes_here(s)) {
-            for t in &stack.geometry.targets {
-                kinds.insert(t.spec.object_id(), matches!(t.spec, TargetSpec::Strip { .. }));
-            }
-        }
-
         let mut store = store.lock();
         let mut lit_now = HashSet::new();
         for (object_id, pixels) in &canvas {
             lit_now.insert(*object_id);
             let white = whites.get(object_id).copied().unwrap_or(0.0);
-            write_object(&mut store.objects, *object_id, pixels, white, kinds.get(object_id).copied().unwrap_or(true));
+            write_object(&mut store.objects, *object_id, pixels, white);
         }
         for object_id in hub.lit.iter().filter(|id| !lit_now.contains(id)) {
-            write_object(&mut store.objects, *object_id, &[Rgb::BLACK], 0.0, true);
+            write_object(&mut store.objects, *object_id, &[Rgb::BLACK], 0.0);
         }
         drop(store);
         drop(hub);
@@ -141,20 +133,27 @@ impl EffectHub {
     }
 }
 
-fn write_object(objects: &mut [crate::objects::object::Object], id: u32, pixels: &[Rgb], white: f32, is_strip: bool) {
+/// Puts an image on an object, by what the object has: its strip, else its
+/// colour, else its dimmer (the order `Geometry::target_specs` goes by). Not
+/// by a flag from the caller: an object that is no longer lit was blacked out
+/// as a strip whatever it was, which left a lamp at its last colour.
+fn write_object(objects: &mut [crate::objects::object::Object], id: u32, pixels: &[Rgb], white: f32) {
     let Some(obj) = objects.iter_mut().find(|o| o.id == id) else { return };
-    if is_strip {
-        if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::LedStrip { .. })) {
-            ch.white_level = white;
-            // A blacked-out strip gets a single black pixel; spread it.
-            for i in 0..ch.pixel_count() {
-                let c = pixels.get(i).or(pixels.first()).copied().unwrap_or(Rgb::BLACK);
-                ch.set_pixel(i, c.clamped());
-            }
+    if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::LedStrip { .. })) {
+        ch.white_level = white;
+        // A blacked-out strip gets a single black pixel; spread it.
+        for i in 0..ch.pixel_count() {
+            let c = pixels.get(i).or(pixels.first()).copied().unwrap_or(Rgb::BLACK);
+            ch.set_pixel(i, c.clamped());
         }
     } else if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::Color { .. })) {
         ch.white_level = white;
         ch.set_color(pixels.first().copied().unwrap_or(Rgb::BLACK).clamped());
+    } else if let Some(ch) = obj.channels.iter_mut().find(|c| matches!(c.kind, ChannelKind::Dimmer)) {
+        // A lamp with no colour of its own is as bright as the brightest part
+        // of the colour asked for, so a saturated blue is not a dim lamp.
+        let c = pixels.first().copied().unwrap_or(Rgb::BLACK).clamped();
+        ch.values[0] = c.r.max(c.g).max(c.b);
     }
 }
 
@@ -190,6 +189,32 @@ mod tests {
 
     fn one(color: Rgb, alpha: f32) -> LayerBuffer {
         vec![vec![Pixel { color, alpha }]]
+    }
+
+    #[test]
+    fn an_object_takes_the_image_by_what_it_has() {
+        use crate::objects::channel::{Channel, ColorMode, PixelFormat};
+        use crate::objects::fixture::{DmxAddress, Fixture};
+        use crate::objects::object::Object;
+        let object = |id, channel: Channel| {
+            let mut f = Fixture::new(id, "F");
+            f.add_channel(channel);
+            Object::new(id, "O", &f, DmxAddress::default())
+        };
+        let mut objects = vec![
+            object(1, Channel::dimmer("Dimmer")),
+            object(2, Channel::color("Color", ColorMode::Leds(PixelFormat::rgb()))),
+        ];
+        let blue = Rgb::new(0.1, 0.2, 0.8);
+        write_object(&mut objects, 1, &[blue], 0.0);
+        write_object(&mut objects, 2, &[blue], 0.0);
+        assert_eq!(objects[0].channels[0].values, [0.8], "a dimmer is as bright as the strongest part");
+        assert_eq!(objects[1].channels[0].color_rgb(), blue);
+        // What is no longer lit goes dark, a lamp as well as a strip.
+        write_object(&mut objects, 1, &[Rgb::BLACK], 0.0);
+        write_object(&mut objects, 2, &[Rgb::BLACK], 0.0);
+        assert_eq!(objects[0].channels[0].values, [0.0]);
+        assert_eq!(objects[1].channels[0].color_rgb(), Rgb::BLACK);
     }
 
     #[test]

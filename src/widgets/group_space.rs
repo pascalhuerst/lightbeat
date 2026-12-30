@@ -188,7 +188,7 @@ fn is_strip(o: &Object) -> bool {
 }
 
 fn is_fixture(o: &Object) -> bool {
-    !is_strip(o) && o.channels.iter().any(|c| matches!(c.kind, ChannelKind::Color { .. }))
+    Geometry::is_point(o)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -752,6 +752,27 @@ mod tests {
         let mut f = Fixture::new(2, "Par");
         f.add_channel(Channel::color("Color", ColorMode::Leds(PixelFormat::rgb())));
         Object::new(id, name, &f, DmxAddress::default())
+    }
+
+    fn dimmer_object(id: u32, name: &str) -> Object {
+        let mut f = Fixture::new(3, "Lamp");
+        f.add_channel(Channel::dimmer("Dimmer"));
+        Object::new(id, name, &f, DmxAddress::default())
+    }
+
+    #[test]
+    fn a_lamp_with_only_a_dimmer_is_placed_like_a_colour_fixture() {
+        let objects = vec![color_object(1, "Par"), dimmer_object(2, "Lamp")];
+        let mut g = Group::new(1, "G");
+        g.object_ids = vec![1, 2];
+        let specs = Geometry::target_specs(&g, &objects);
+        assert_eq!(specs.len(), 2);
+        assert!(matches!(specs[1], TargetSpec::Fixture { object_id: 2, position, y: None } if position == 1.0));
+
+        place_fixture(&mut g, 2, 0.25, 0.75);
+        assert!(!prune_layout(&mut g, &objects), "the placement of a dimmer is not thrown away");
+        let specs = Geometry::target_specs(&g, &objects);
+        assert_eq!(specs[1], TargetSpec::Fixture { object_id: 2, position: 0.25, y: Some(0.75) });
     }
 
     #[test]
