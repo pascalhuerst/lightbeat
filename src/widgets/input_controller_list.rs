@@ -448,7 +448,10 @@ fn show_inputs_table(
                     });
                     // Mode combo — also editable for factory kinds now.
                     row.col(|ui| {
+                        // A CC or a velocity note may be a button or a
+                        // fader, so only an encoder is refused the modes.
                         let binary = input.source.is_binary();
+                        let pressable = !input.source.is_encoder();
                         let mut mode = input.mode;
                         let prev = mode;
                         egui::ComboBox::from_id_salt(("mode", input.id))
@@ -460,7 +463,14 @@ fn show_inputs_table(
                                     InputBindingMode::Value,
                                     InputBindingMode::Value.label(),
                                 );
-                                if binary {
+                                if pressable && !binary {
+                                    ui.selectable_value(
+                                        &mut mode,
+                                        InputBindingMode::Button,
+                                        InputBindingMode::Button.label(),
+                                    );
+                                }
+                                if pressable {
                                     ui.selectable_value(
                                         &mut mode,
                                         InputBindingMode::TriggerOnPress,

@@ -165,7 +165,7 @@ impl Learn {
                     Some(input) => {
                         let from = seen.values.iter().find(|(id, _)| *id == input.id).map_or(0.0, |(_, v)| *v);
                         let relative = matches!(input.source, InputSource::Midi(MidiSource::CcRelative { .. }));
-                        let moved = if input.source.is_binary() { *value > 0.5 } else { relative || (*value - from).abs() > TRAVEL };
+                        let moved = if input.is_button() { *value > 0.5 } else { relative || (*value - from).abs() > TRAVEL };
                         if moved {
                             return Some(Heard::Known { controller_id: c.id, input_id: input.id });
                         }

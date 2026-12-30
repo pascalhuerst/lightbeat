@@ -147,6 +147,16 @@ pub struct LearnedInput {
 
 fn default_binding_mode() -> InputBindingMode { InputBindingMode::Value }
 
+impl LearnedInput {
+    /// True when this input is a push button to the graph and the mappings: a
+    /// source that can only be on or off, or any other one read as a button.
+    /// A CC or a note with velocity does not say what kind of control sends
+    /// it, so the mode is where that is decided.
+    pub fn is_button(&self) -> bool {
+        self.source.is_binary() || self.mode != InputBindingMode::Value
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum InputSource {
     Midi(MidiSource),
@@ -169,6 +179,12 @@ impl InputSource {
         matches!(self, InputSource::X1(X1Source::Encoder(_)))
     }
 
+    /// True for a control with no resting position, which cannot be read as
+    /// a button: there is no "down" to cross.
+    pub fn is_encoder(&self) -> bool {
+        self.wraps() || matches!(self, InputSource::Midi(midi::MidiSource::CcRelative { .. }))
+    }
+
     pub fn label(&self) -> String {
         match self {
             InputSource::Midi(m) => m.label(),
@@ -181,9 +197,12 @@ impl InputSource {
 pub enum InputBindingMode {
     /// Continuous value, or "1 while held" for binary sources.
     Value,
-    /// 1.0 pulse for one engine tick on activation (binary only).
+    /// On while the control is above one half: a push button that arrives as
+    /// a CC or as a note with velocity.
+    Button,
+    /// 1.0 pulse for one engine tick on activation.
     TriggerOnPress,
-    /// 1.0 pulse for one engine tick on deactivation (binary only).
+    /// 1.0 pulse for one engine tick on deactivation.
     TriggerOnRelease,
 }
 
@@ -191,6 +210,7 @@ impl InputBindingMode {
     pub fn label(&self) -> &'static str {
         match self {
             InputBindingMode::Value => "Value",
+            InputBindingMode::Button => "Button",
             InputBindingMode::TriggerOnPress => "Trigger on Press",
             InputBindingMode::TriggerOnRelease => "Trigger on Release",
         }
@@ -359,29 +379,30 @@ pub fn bcf2000_preset1_inputs() -> Vec<LearnedInput> {
     let mut inputs = Vec::with_capacity(44);
     let mut id: u32 = 1;
 
-    let push_cc = |inputs: &mut Vec<LearnedInput>, id: &mut u32, name: &str, cc: u8| {
+    let push_cc = |inputs: &mut Vec<LearnedInput>, id: &mut u32, name: &str, cc: u8, mode: InputBindingMode| {
         inputs.push(LearnedInput {
             id: *id,
             name: name.to_string(),
             source: InputSource::Midi(MidiSource::Cc { channel: ch, controller: cc }),
-            mode: InputBindingMode::Value,
+            mode,
             disable_feedback: false,
         });
         *id += 1;
     };
+    let (value, button) = (InputBindingMode::Value, InputBindingMode::Button);
 
     // 8 faders → CC 81..88 (continuous).
-    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Fader {}", i + 1), 81 + i as u8); }
+    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Fader {}", i + 1), 81 + i as u8, value); }
     // 8 encoder rotations → CC 1..8 (continuous).
-    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Enc {}", i + 1), 1 + i as u8); }
+    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Enc {}", i + 1), 1 + i as u8, value); }
     // 8 encoder pushes → CC 33..40 (binary).
-    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Enc {} Push", i + 1), 33 + i as u8); }
+    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Enc {} Push", i + 1), 33 + i as u8, button); }
     // Top row buttons → CC 65..72 (binary).
-    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Btn Top {}", i + 1), 65 + i as u8); }
+    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Btn Top {}", i + 1), 65 + i as u8, button); }
     // Bottom row buttons → CC 73..80 (binary).
-    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Btn Bot {}", i + 1), 73 + i as u8); }
+    for i in 0..8 { push_cc(&mut inputs, &mut id, &format!("Btn Bot {}", i + 1), 73 + i as u8, button); }
     // 4 free buttons → CC 89..92 (binary).
-    for i in 0..4 { push_cc(&mut inputs, &mut id, &format!("Btn Free {}", i + 1), 89 + i as u8); }
+    for i in 0..4 { push_cc(&mut inputs, &mut id, &format!("Btn Free {}", i + 1), 89 + i as u8, button); }
 
     inputs
 }
@@ -405,11 +426,13 @@ pub fn push1_preset_inputs() -> Vec<LearnedInput> {
     let mut id: u32 = 1;
 
     let push = |inputs: &mut Vec<LearnedInput>, id: &mut u32, name: String, source: MidiSource| {
+        // Every plain CC of the Push is a button; its encoders are relative.
+        let mode = if matches!(source, MidiSource::Cc { .. }) { InputBindingMode::Button } else { InputBindingMode::Value };
         inputs.push(LearnedInput {
             id: *id,
             name,
             source: InputSource::Midi(source),
-            mode: InputBindingMode::Value,
+            mode,
             disable_feedback: false,
         });
         *id += 1;
@@ -546,8 +569,8 @@ pub fn launchpad_preset_inputs() -> Vec<LearnedInput> {
     let mut inputs = Vec::with_capacity(64 + 8 + 8);
     let mut id: u32 = 1;
 
-    // 8×8 grid — note per pad, velocity-preserving so the graph sees how
-    // hard the pad was hit.
+    // 8×8 grid — a note per pad. The Launchpad S does not sense how hard a
+    // pad is hit, so every control of it is a button.
     for row in 0..8u8 {
         for col in 0..8u8 {
             inputs.push(LearnedInput {
@@ -557,7 +580,7 @@ pub fn launchpad_preset_inputs() -> Vec<LearnedInput> {
                     channel: ch,
                     note: row * 16 + col,
                 }),
-                mode: InputBindingMode::Value,
+                mode: InputBindingMode::Button,
                 disable_feedback: false,
             });
             id += 1;
@@ -573,7 +596,7 @@ pub fn launchpad_preset_inputs() -> Vec<LearnedInput> {
                 channel: ch,
                 note: row * 16 + 8,
             }),
-            mode: InputBindingMode::Value,
+            mode: InputBindingMode::Button,
             disable_feedback: false,
         });
         id += 1;
@@ -589,7 +612,7 @@ pub fn launchpad_preset_inputs() -> Vec<LearnedInput> {
                 channel: ch,
                 controller: 104 + i as u8,
             }),
-            mode: InputBindingMode::Value,
+            mode: InputBindingMode::Button,
             disable_feedback: false,
         });
         id += 1;

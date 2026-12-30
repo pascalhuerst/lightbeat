@@ -4,6 +4,8 @@
 //!    are the same and count as 1.
 //! 2: a colour channel describes its LEDs the way an LED strip does, as a
 //!    layout (`Leds`) with a white mode; strips gained the white mode too.
+//! 3: a controller input has the mode "Button"; the push buttons of the
+//!    Launchpad S, the BCF2000 and the Push 1 layouts are read that way.
 
 use serde_json::{json, Value};
 
@@ -12,7 +14,7 @@ use super::{no_nested, Schema, Step};
 pub const SCHEMA: Schema = Schema {
     name: "setup",
     baseline: 1,
-    steps: &[Step { to: 2, apply: color_layouts }],
+    steps: &[Step { to: 2, apply: color_layouts }, Step { to: 3, apply: buttons_are_buttons }],
     nested: no_nested,
 };
 
@@ -54,9 +56,69 @@ fn color_layouts(doc: &mut Value) {
     }
 }
 
+// --- 3 ----------------------------------------------------------------------
+
+/// A push button that arrives as a CC or as a note with velocity was read as
+/// a number. The built-in layouts know which of their controls are buttons:
+/// everything on a Launchpad S (it senses no velocity), the pushes and
+/// buttons of the BCF2000's preset 1, every plain CC of the Push 1. Inputs
+/// of a plain MIDI controller are left to the user, as are modes set by hand.
+fn buttons_are_buttons(doc: &mut Value) {
+    let Some(controllers) = doc.get_mut("input_controllers").and_then(Value::as_array_mut) else { return };
+    for controller in controllers {
+        let kind = match controller.get("kind").and_then(Value::as_object).and_then(|k| k.keys().next()) {
+            Some(kind) => kind.clone(),
+            None => continue,
+        };
+        let Some(inputs) = controller.get_mut("inputs").and_then(Value::as_array_mut) else { continue };
+        for input in inputs {
+            if input.get("mode").is_some_and(|m| m != "Value") {
+                continue;
+            }
+            let cc = input["source"]["Midi"]["Cc"]["controller"].as_u64();
+            let button = match kind.as_str() {
+                "LaunchpadS" => true,
+                "Bcf2000" => cc.is_some_and(|cc| matches!(cc, 33..=40 | 65..=80 | 89..=92)),
+                "Push1" => cc.is_some(),
+                _ => false,
+            };
+            if button && let Some(input) = input.as_object_mut() {
+                input.insert("mode".into(), json!("Button"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_buttons_of_the_built_in_layouts_become_buttons() {
+        let input = |source: Value, mode: &str| json!({"id": 1, "name": "x", "source": source, "mode": mode, "disable_feedback": false});
+        let cc = |n: u8| json!({"Midi": {"Cc": {"channel": 1, "controller": n}}});
+        let pad = json!({"Midi": {"NoteVelocity": {"channel": 1, "note": 0}}});
+        let ports = json!({"hw_input_port": "", "hw_output_port": ""});
+        let mut doc = json!({"version": 2, "input_controllers": [
+            {"id": 1, "name": "L", "kind": {"LaunchpadS": ports.clone()}, "inputs": [
+                input(pad.clone(), "Value"), input(cc(104), "Value"), input(pad.clone(), "TriggerOnPress")]},
+            {"id": 2, "name": "B", "kind": {"Bcf2000": ports.clone()}, "inputs": [
+                input(cc(81), "Value"), input(cc(1), "Value"), input(cc(33), "Value"), input(cc(80), "Value"), input(cc(92), "Value")]},
+            {"id": 3, "name": "P", "kind": {"Push1": ports.clone()}, "inputs": [
+                input(pad.clone(), "Value"), input(json!({"Midi": {"CcRelative": {"channel": 1, "controller": 14}}}), "Value"), input(cc(85), "Value")]},
+            {"id": 4, "name": "M", "kind": {"Midi": {"hw_port_name": ""}}, "inputs": [input(cc(7), "Value")]},
+            {"id": 5, "name": "X", "kind": "X1", "inputs": [input(json!({"X1": {"Button": "Deck1On"}}), "Value")]},
+        ]});
+        SCHEMA.upgrade(&mut doc).unwrap();
+        let modes = |c: usize| -> Vec<String> {
+            doc["input_controllers"][c]["inputs"].as_array().unwrap().iter().map(|i| i["mode"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(modes(0), ["Button", "Button", "TriggerOnPress"]);
+        assert_eq!(modes(1), ["Value", "Value", "Button", "Button", "Button"]);
+        assert_eq!(modes(2), ["Value", "Value", "Button"]);
+        assert_eq!(modes(3), ["Value"]);
+        assert_eq!(modes(4), ["Value"]);
+    }
 
     /// One fixture and one object, as version 1 wrote them.
     fn version_1() -> Value {
@@ -77,7 +139,7 @@ mod tests {
     fn colour_and_strip_layouts_get_their_white_mode() {
         let mut doc = version_1();
         assert_eq!(SCHEMA.upgrade(&mut doc).unwrap(), 1);
-        assert_eq!(doc["version"], 2);
+        assert_eq!(doc["version"], 3);
         for list in [&doc["fixtures"][0]["channels"], &doc["objects"][0]["channels"]] {
             assert_eq!(list[1]["kind"], json!({"Color": {"mode": {"Leds": {"channels": ["Red", "Green", "Blue"], "white": "Blend"}}}}));
             assert_eq!(list[2]["kind"], json!({"Color": {"mode": {"Leds": {

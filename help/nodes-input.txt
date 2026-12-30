@@ -70,7 +70,7 @@ For a device that is only used by one project, or one you do not want in the Set
 
 ## How
 - Choose the controller in the inspector. The list shows the controllers of the Setup (View, Setup, Controllers). Add and learn the controls there. The node has one output for each learned control, named as the control is named in the Setup.
-- A control can give its value, 0 to 1, or for a button a pulse when pressed or when released. You set this in the Setup. A pulse lasts one tick.
+- Each control has a Mode in the Setup. *Value* gives 0 to 1 as a number. *Button* gives a logic signal that is on while the control is held. *Trigger on Press* and *Trigger on Release* give a pulse of one tick. A device does not always say whether a control is a button or a fader, so set Button yourself for a learned button that shows up as a number. An output in one of the three button modes is a logic port.
 - Controllers that can show state, such as the BCF2000 with its motor faders and LEDs, also get an input for each control. Wire a signal in and the device shows it. A control can be switched to not do this in the Setup.
 - The device is not looked for all the time. If the controller is not found, the outputs stay at 0 and the node waits. Plug it in and press Rescan in the status bar.
 - Use any change to know that something was touched. It is high for one tick whenever any output has changed since the tick before.

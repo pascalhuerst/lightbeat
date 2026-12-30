@@ -493,7 +493,7 @@ import; the project only when saved.
 - Fixture editor (`widgets/fixture_list.rs`, `show_layout`): letters field,
   Preset menu, one Kelvin drag per W, and a "White" mode dropdown when the
   layout has a W.
-- The setup file has schema version 2 (`migrate/setup.rs`): old "Rgb" and
+- The setup file got schema version 2 for this (`migrate/setup.rs`): old "Rgb" and
   "Rgbw" colour channels became `Leds` layouts with `Blend`, and every strip
   format got `"white": "Add"`. The new field has no serde default; the step is
   what makes old files valid.
@@ -652,8 +652,14 @@ import; the project only when saved.
   nothing has run against AES67 hardware.
 - **Input Controller** nodes read a persistent virtual controller
   (`SetupFile::input_controllers`). Missing hardware just emits 0s until a
-  rescan finds it (see below; there is no timer). Binding modes (Value / TriggerOnPress /
-  TriggerOnRelease) are applied in the engine node.
+  rescan finds it (see below; there is no timer). Binding modes (`InputBindingMode`: Value / Button /
+  TriggerOnPress / TriggerOnRelease) are set per input on the Controllers
+  page and applied in the engine node. A CC or a velocity note does not say
+  whether a button or a fader sends it, so the mode decides:
+  `LearnedInput::is_button()` (a binary source, or any mode but Value) makes
+  the output Logic, the LED input `Any` and the input binary to the mappings.
+  The built-in layouts mark their buttons (all of the Launchpad S; setup
+  schema 3 did it for existing files).
 - **MIDI Input / MIDI Output** nodes are the self-contained alternative to a
   setup-level MIDI controller: the device and the list of controls are the
   node's own and saved with the project (`MidiInputConfig`, `MidiOutputConfig`

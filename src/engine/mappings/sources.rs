@@ -214,7 +214,7 @@ impl Installed {
             snap.id = c.id;
             snap.inputs.clear();
             snap.inputs.extend(
-                c.inputs.iter().enumerate().map(|(i, input)| (input.id, c.values.get(i).copied().unwrap_or(0.0), input.source.is_binary())),
+                c.inputs.iter().enumerate().map(|(i, input)| (input.id, c.values.get(i).copied().unwrap_or(0.0), input.is_button())),
             );
         }
     }
