@@ -1,8 +1,9 @@
 //! Color Picker: a color picked on a plane or typed as numbers, output on a
-//! Color port. The three stored values are in the node's mode (RGB, HSV or
+//! Color port. A line drawn on the plane makes a fade: the colors under it,
+//! from the picked color to the line's other end, on the Gradient port. The three stored values are in the node's mode (RGB, HSV or
 //! CMY), which older projects chose; a new node is RGB.
 
-use crate::color::{ColorConvert, Hsv, Rgb};
+use crate::color::{ColorConvert, Gradient, GradientStop, Hsv, Rgb};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::types::*;
@@ -19,8 +20,40 @@ pub enum MixerMode {
 pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
     (
         vec![],
-        vec![PortDef::new("color", PortType::Color)],
+        vec![PortDef::new("color", PortType::Color), PortDef::new("gradient", PortType::Gradient)],
     )
+}
+
+/// A line on the plane, as hue and saturation of its start and of its end.
+/// The start is where the picked color is.
+pub type Line = [f32; 4];
+
+fn close(a: Rgb, b: Rgb) -> bool {
+    (a.r - b.r).abs() < 0.004 && (a.g - b.g).abs() < 0.004 && (a.b - b.b).abs() < 0.004
+}
+
+/// The colors under `line` at brightness `value`, as evenly spaced stops:
+/// what the plane shows along it, so red to cyan runs through yellow and
+/// green and not through grey.
+pub fn line_stops(line: Line, value: f32) -> Vec<GradientStop> {
+    let last = (GRADIENT_STOP_COUNT - 1) as f32;
+    (0..GRADIENT_STOP_COUNT)
+        .map(|i| {
+            let t = i as f32 / last;
+            let at = |a: f32, b: f32| (a + (b - a) * t).clamp(0.0, 1.0);
+            GradientStop::opaque(t, Hsv::new(at(line[0], line[2]), at(line[1], line[3]), value).to_rgb())
+        })
+        .collect()
+}
+
+/// The gradient of the picker: the fade along its line, or its one color.
+/// A color changed from elsewhere (a mapping, the numbers) no longer sits
+/// where the line starts; the line then starts at the color instead.
+pub fn fade(color: Rgb, line: Option<Line>) -> Gradient {
+    let Some(line) = line else { return Gradient::two(color, color) };
+    let hsv = color.to_hsv();
+    let start = if close(Hsv::new(line[0], line[1], hsv.v).to_rgb(), color) { [line[0], line[1]] } else { [hsv.h, hsv.s] };
+    Gradient::new(line_stops([start[0], start[1], line[2], line[3]], hsv.v))
 }
 
 impl MixerMode {
@@ -73,11 +106,20 @@ pub struct MixerConfig {
     mode: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     values: Option<Vec<f32>>,
+    /// The line of a fade (see `Line`); empty for none. Absent in an update
+    /// that leaves it as it is, and in a file from before there were fades.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<Vec<f32>>,
 }
 
 impl MixerConfig {
-    pub fn new(name: &str, mode: MixerMode, values: [f32; 3]) -> Self {
-        Self { name: Some(name.to_string()), mode: Some(mode.to_index()), values: Some(values.to_vec()) }
+    pub fn new(name: &str, mode: MixerMode, values: [f32; 3], line: Option<Line>) -> Self {
+        Self {
+            name: Some(name.to_string()),
+            mode: Some(mode.to_index()),
+            values: Some(values.to_vec()),
+            line: Some(line.map_or(Vec::new(), |l| l.to_vec())),
+        }
     }
 
     /// Malformed data loads as an empty update, which changes nothing.
@@ -95,6 +137,7 @@ pub struct ColorMixerDisplay {
     pub name: String,
     pub mode: MixerMode,
     pub values: [f32; 3],
+    pub line: Option<Line>,
 }
 
 pub struct ColorMixerProcessNode {
@@ -102,7 +145,9 @@ pub struct ColorMixerProcessNode {
     name: String,
     mode: MixerMode,
     values: [f32; 3],
+    line: Option<Line>,
     out: [f32; 3],
+    gradient: [f32; GRADIENT_STOP_COUNT * GRADIENT_STOP_FLOATS],
     outputs: Vec<PortDef>,
 }
 
@@ -114,7 +159,9 @@ impl ColorMixerProcessNode {
             name: String::new(),
             mode: MixerMode::Rgb,
             values: [1.0; 3],
+            line: None,
             out: [1.0; 3],
+            gradient: fade(Rgb::WHITE, None).to_channels(),
             outputs,
         }
     }
@@ -131,10 +178,15 @@ impl ProcessNode for ColorMixerProcessNode {
     fn process(&mut self) {
         let c = self.mode.to_rgb(self.values);
         self.out = [c.r, c.g, c.b];
+        self.gradient = fade(c, self.line).to_channels();
     }
 
     fn read_output(&self, channel: usize) -> f32 {
-        self.out.get(channel).copied().unwrap_or(0.0)
+        // The color's three channels, then the gradient's.
+        match channel.checked_sub(self.out.len()) {
+            None => self.out[channel],
+            Some(i) => self.gradient.get(i).copied().unwrap_or(0.0),
+        }
     }
 
     fn hand_controls(&self) -> Vec<HandControl> {
@@ -168,7 +220,7 @@ impl ProcessNode for ColorMixerProcessNode {
     }
 
     fn save_data(&self) -> Option<serde_json::Value> {
-        Some(MixerConfig::new(&self.name, self.mode, self.values).to_value())
+        Some(MixerConfig::new(&self.name, self.mode, self.values, self.line).to_value())
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
@@ -184,6 +236,9 @@ impl ProcessNode for ColorMixerProcessNode {
                 *slot = x.clamp(0.0, 1.0);
             }
         }
+        if let Some(line) = cfg.line {
+            self.line = <Line>::try_from(line).ok().map(|l| l.map(|x| x.clamp(0.0, 1.0)));
+        }
     }
 
     fn update_display(&self, shared: &mut NodeSharedState) {
@@ -191,6 +246,7 @@ impl ProcessNode for ColorMixerProcessNode {
             name: self.name.clone(),
             mode: self.mode,
             values: self.values,
+            line: self.line,
         }));
     }
 }
@@ -231,13 +287,62 @@ mod tests {
 
     #[test]
     fn the_hand_written_save_shape_loads_and_saves_unchanged() {
-        let saved = serde_json::json!({ "name": "Wash", "mode": 1, "values": [0.25, 0.5, 0.75] });
+        let saved = serde_json::json!({ "name": "Wash", "mode": 1, "values": [0.25, 0.5, 0.75], "line": [] });
         let mut n = ColorMixerProcessNode::new(NodeId(1));
         n.load_data(&saved);
         assert_eq!(n.name, "Wash");
         assert_eq!(n.mode, MixerMode::Hsv);
         assert_eq!(n.values, [0.25, 0.5, 0.75]);
         assert_eq!(n.save_data(), Some(saved));
+    }
+
+    fn gradient_of(n: &ColorMixerProcessNode) -> Gradient {
+        let channels: Vec<f32> = (3..3 + GRADIENT_STOP_COUNT * GRADIENT_STOP_FLOATS).map(|c| n.read_output(c)).collect();
+        Gradient::from_channels(&channels)
+    }
+
+    #[test]
+    fn without_a_line_the_gradient_is_the_one_color() {
+        let mut n = ColorMixerProcessNode::new(NodeId(1));
+        n.load_data(&serde_json::json!({ "mode": 0, "values": [0.2, 0.4, 0.6] }));
+        n.process();
+        let g = gradient_of(&n);
+        for t in [0.0, 0.5, 1.0] {
+            assert!(close(g.sample_with_alpha(t).0, Rgb::new(0.2, 0.4, 0.6)), "{t}");
+        }
+        assert_eq!(n.save_data().unwrap()["line"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_line_fades_through_the_colors_it_crosses_at_the_colors_brightness() {
+        let mut n = ColorMixerProcessNode::new(NodeId(1));
+        // Red at half brightness, and a line along the top of the plane to cyan.
+        n.load_data(&serde_json::json!({ "mode": 1, "values": [0.0, 1.0, 0.5], "line": [0.0, 1.0, 0.5, 1.0] }));
+        n.process();
+        assert!((n.read_output(0) - 0.5).abs() < 1e-4, "the color output is the start of the line");
+        let g = gradient_of(&n);
+        let (start, mid, end) = (g.sample_with_alpha(0.0).0, g.sample_with_alpha(0.5).0, g.sample_with_alpha(1.0).0);
+        assert!(close(start, Rgb::new(0.5, 0.0, 0.0)) && close(end, Rgb::new(0.0, 0.5, 0.5)), "{start:?} {end:?}");
+        assert!(mid.g > 0.4 && mid.b < 0.05, "through yellow and green, not grey: {mid:?}");
+        assert_eq!(g.sample_with_alpha(0.3).1, 1.0);
+        // Saved with the node, and an update without the key leaves it.
+        let saved = n.save_data().unwrap();
+        assert_eq!(saved["line"], serde_json::json!([0.0, 1.0, 0.5, 1.0]));
+        n.load_data(&serde_json::json!({ "name": "x" }));
+        assert!(n.line.is_some());
+        n.load_data(&MixerConfig::new("x", MixerMode::Hsv, [0.0, 1.0, 0.5], None).to_value());
+        assert!(n.line.is_none(), "an empty line takes the fade away");
+    }
+
+    #[test]
+    fn a_color_set_from_elsewhere_becomes_the_start_of_the_fade() {
+        let mut n = ColorMixerProcessNode::new(NodeId(1));
+        n.load_data(&serde_json::json!({ "mode": 1, "values": [0.0, 1.0, 1.0], "line": [0.0, 1.0, 0.5, 1.0] }));
+        n.set_hand_control(0, 0.25);
+        n.process();
+        let g = gradient_of(&n);
+        assert!(close(g.sample_with_alpha(0.0).0, Hsv::new(0.25, 1.0, 1.0).to_rgb()));
+        assert!(close(g.sample_with_alpha(1.0).0, Hsv::new(0.5, 1.0, 1.0).to_rgb()), "the far end stays");
     }
 
     #[test]

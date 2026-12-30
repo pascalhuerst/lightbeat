@@ -1750,6 +1750,12 @@ declarations named below.
   `NodeLayout::with_gutters(left, right)` (see `label_gutter`) so the widget's
   content, which is drawn between them, does not collide with the names. The
   names are drawn at `11 * zoom`, so they shrink with the canvas.
+- **Color Picker fade** (`ui/color_mixer.rs`): Ctrl+drag on the plane draws a
+  line (`Line` = hue and saturation of start and end, saved as `line`, empty
+  for none); the second output `gradient` is the colours under it as 8 stops
+  at the colour's brightness (`fade`, `line_stops`), or the one colour without
+  a line. The start is the picked colour; a colour changed from elsewhere
+  becomes the start. `color` is appended-to, so no migrate step.
 - **Operation switch**: Add/Sub/Mul/Div, the four compares, AND/OR/XOR, the
   three Consts and Level Meter / Gauge are separate node types over one engine
   struct each. A setting ("Operation", "Output type", "Style") turns one into its sibling in
