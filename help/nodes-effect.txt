@@ -42,6 +42,7 @@ Fill is the plain base layer. With a single color it paints the whole group in t
 ## How
 - Pick a stack in the effect's inspector. Without a stack the effect draws nothing, and the node says "no stack".
 - Wire a gradient into gradient. The first color of the gradient lands on position 0 of the group and the last on position 1, so a gradient from red to blue is red at one end and blue at the other. A strip that is placed reversed in the group follows its place, not its LED numbers.
+- Direction lays the gradient another way: Vertical runs it from the top of the group's Space picture to the bottom, Radial from the middle out to the corners. Both need fixtures placed at different heights to show.
 - With nothing wired to gradient the fill is white.
 - A plain Color wire also works there: it is read as a gradient of that one color.
 - Promote amount to an input and wire a fader or an envelope to fade the whole layer in and out.
@@ -52,6 +53,7 @@ Fill is the plain base layer. With a single color it paints the whole group in t
 
 ## Settings
 - amount: How opaque the layer is, 0 to 1. It scales the opacity of every pixel before the stack blends it.
+- Direction: How the gradient lies on the group: Horizontal from the start of the group to its end, Vertical from the top of the Space picture to the bottom, Radial from the middle outward to the corners.
 
 ## See
 - effect-stacks
@@ -103,6 +105,7 @@ Wave Loop is the classic moving glow: bright and dark bands that slide along the
 - Wire a phase into phase. One full cycle of the phase moves the pattern by one wavelength. A beat phase makes it move one wavelength per beat, a bar phase one per bar. A phase that does not move leaves the pattern standing still.
 - Wavelength is the length of one band, as a part of the group's length. 0.5 puts two bands on the group. 4 makes a band four times longer than the group, so you only see part of it.
 - Direction says where the pattern travels. Right goes toward the end of the group, Left toward the start. Outward moves away from the middle of the group and Inward toward it, so both halves mirror each other. Down and Up follow the height of the strips in the Space picture, and need strips at different heights to show anything.
+- Direction Angle travels along any line: set Angle in degrees, 0 to the right, 90 down, 180 to the left, 270 up, as seen in the Space picture. 45 runs from the top left corner to the bottom right. Promote Angle to an input to turn the travel while it runs.
 - The gradient colors the group by place: its first color is at the start of the group and its last at the end. The wave only sets how bright each pixel is. The bands do not carry the color with them.
 - Shape picks the profile of a band: Sine (smooth), Triangle, Saw (sharp edge, slow fade) or Square (on and off).
 
@@ -113,8 +116,9 @@ Wave Loop is the classic moving glow: bright and dark bands that slide along the
 ## Settings
 - Wavelength: The length of one band as a part of the group, 0.05 to 4.
 - Shape: The profile of a band: Sine, Triangle, Saw or Square.
-- Direction: Where the pattern travels: Right, Left, Outward, Inward, Down or Up.
+- Direction: Where the pattern travels: Right, Left, Outward, Inward, Down, Up, or Angle for any line across the space.
 - amount: How opaque the layer is, 0 to 1.
+- Angle: The line of travel in degrees for Direction Angle: 0 right, 90 down, 180 left, 270 up. Shown only for that direction.
 
 ## See
 - effect-stacks
@@ -137,6 +141,7 @@ A chase is a row of lit segments running along the strips, like lights on a marq
 - Count is how many segments the group's length holds. Width is how much of each spacing is lit, 0 to 1. With Width 0.5 half is lit and half is dark.
 - Softness fades the edges of each segment, over up to half of its lit width.
 - Direction says where the segments travel: Right toward the end of the group, Left toward the start, Outward away from the middle, Inward toward the middle, Down and Up by the height of the strips (they need strips placed at different heights in the Space picture).
+- Direction Angle travels along any line: set Angle in degrees, 0 to the right, 90 down, 180 to the left, 270 up, as seen in the Space picture. 45 runs from the top left corner to the bottom right. Promote Angle to an input to turn the travel while it runs.
 - The gradient colors the group by place, from its start to its end, as in Wave Loop: a segment takes the color of the spot it is passing.
 - Put a Phase Scaler between the clock and the effect to make the chase run twice as fast or half as fast.
 
@@ -148,8 +153,9 @@ A chase is a row of lit segments running along the strips, like lights on a marq
 - Count: How many segments fit the group, 1 to 64.
 - Width: The lit part of each spacing, 0 to 1. At 0 nothing is lit.
 - Softness: How much of half the lit width each edge fades over, 0 to 1.
-- Direction: Where the segments travel: Right, Left, Outward, Inward, Down or Up.
+- Direction: Where the segments travel: Right, Left, Outward, Inward, Down, Up, or Angle for any line across the space.
 - amount: How opaque the layer is, 0 to 1.
+- Angle: The line of travel in degrees for Direction Angle: 0 right, 90 down, 180 left, 270 up. Shown only for that direction.
 
 ## See
 - effect-stacks
@@ -168,7 +174,7 @@ A ripple is a hit you can see: wire a kick or a button into it and a ring runs o
 ## How
 - Pick a stack in the inspector.
 - Wire a trigger, for example a drum trigger of an Audio Input or a Button, into trigger. Every rising edge starts one ring. Several triggers in one moment start several rings.
-- Origin is where the rings start, on the group's axis from 0 to 1. The ring spreads in both directions from there.
+- Origin is where the rings start across the group, 0 to 1, and Origin height how far down, 0 at the top and 1 at the bottom of the Space picture. The ring spreads in every direction from there, so a corner gives a quarter ring sweeping over the whole group.
 - Speed is how fast the ring grows, in group lengths per second. Width is the thickness of the ring. Lifetime is how long it lives, in seconds: it is brightest when born and gone when the lifetime is over.
 - The gradient is read by age, not by place: the first color is the ring when it is born and the last color when it dies. A red-to-blue gradient gives rings that cool down as they spread.
 - At most 24 rings live at once. If more are triggered the oldest are dropped.
@@ -183,6 +189,7 @@ A ripple is a hit you can see: wire a kick or a button into it and a ring runs o
 - Width: The thickness of the ring as a part of the group, 0.02 to 1.
 - Lifetime: How long a ring lives, 0.1 to 6 seconds.
 - amount: How opaque the layer is, 0 to 1.
+- Origin height: How far down the rings start in the group's space, 0 at the top, 1 at the bottom. 0.5 is the middle.
 
 ## See
 - effect-stacks
@@ -242,6 +249,7 @@ A comet is a single streak that runs along the strips and is gone. It is a good 
 - Lifetime is how long the head takes to cross the group, in seconds. The comet lives a little longer, until the end of its tail has left the group.
 - Tail is the length of the tail as a part of the group, 0.02 to 1.
 - Direction says where the comet goes: Right toward the end of the group, Left toward the start, Outward from the middle to both ends, Inward from both ends to the middle, Down and Up by strip height (they need strips at different heights in the Space picture).
+- Direction Angle travels along any line: set Angle in degrees, 0 to the right, 90 down, 180 to the left, 270 up, as seen in the Space picture. 45 runs from the top left corner to the bottom right. Promote Angle to an input to turn the travel while it runs.
 - The gradient runs along the tail: the first color is at the head and the last color at the end of the tail. The tail also gets darker toward its end, down to nothing.
 - At most 24 comets live at once. If more are launched, the oldest are dropped.
 
@@ -252,8 +260,9 @@ A comet is a single streak that runs along the strips and is gone. It is a good 
 ## Settings
 - Lifetime: The time the head takes to cross the group, 0.1 to 10 seconds.
 - Tail: The length of the tail as a part of the group, 0.02 to 1.
-- Direction: Where the comet travels: Right, Left, Outward, Inward, Down or Up.
+- Direction: Where the comet travels: Right, Left, Outward, Inward, Down, Up, or Angle for any line across the space.
 - amount: How opaque the layer is, 0 to 1.
+- Angle: The line of travel in degrees for Direction Angle: 0 right, 90 down, 180 left, 270 up. Shown only for that direction.
 
 ## See
 - effect-stacks

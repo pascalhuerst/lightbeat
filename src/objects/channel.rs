@@ -15,6 +15,10 @@ pub enum WhiteMode {
     /// White is not made from the colour. R, G, B go out as they are and every
     /// white gets the white level of the Effect Stack that writes the fixture.
     Separate,
+    /// Every white is as bright as the strongest of R, G and B, whatever the
+    /// colour; R, G, B go out as they are. For a lamp that is only white,
+    /// which should follow an effect and not just the white in it.
+    Brightness,
 }
 
 /// How a color channel maps to DMX bytes.
@@ -154,6 +158,10 @@ impl PixelFormat {
                 levels[..whites].fill(separate);
                 rgb
             }
+            WhiteMode::Brightness => {
+                levels[..whites].fill(rgb.r.max(rgb.g).max(rgb.b));
+                rgb
+            }
         };
         let mut levels = levels.into_iter();
         for (slot, ch) in out.iter_mut().zip(&self.channels) {
@@ -224,7 +232,6 @@ impl PixelFormat {
     }
 
     /// The same layout with another white mode.
-    #[cfg(test)]
     pub fn with_white(mut self, white: WhiteMode) -> Self {
         self.white = white;
         self
@@ -595,6 +602,19 @@ mod tests {
     }
 
     #[test]
+    fn a_white_only_lamp_follows_the_colour_or_its_brightness() {
+        let white = vec![PixelChannel::White { temperature_k: 2700 }];
+        let blue = Rgb::new(0.0, 0.1, 0.6);
+        let mut by_colour = Channel::color("c", ColorMode::Leds(PixelFormat::new(white.clone())));
+        by_colour.set_color(blue);
+        assert_eq!(bytes(&by_colour, 1), [0], "a warm white has no part in a blue");
+        let mut by_brightness =
+            Channel::color("c", ColorMode::Leds(PixelFormat::new(white).with_white(WhiteMode::Brightness)));
+        by_brightness.set_color(blue);
+        assert_eq!(bytes(&by_brightness, 1), [float_to_dmx(0.6)]);
+    }
+
+    #[test]
     fn a_strip_writes_every_pixel_in_each_white_mode() {
         use crate::color::temperature::rgb_to_rgbw;
         let split = rgb_to_rgbw(Rgb::new(0.8, 0.5, 0.3), 3000);
@@ -603,6 +623,7 @@ mod tests {
             (WhiteMode::Blend, [d(split.g), d(split.r), d(split.b), d(split.w)]),
             (WhiteMode::Add, [d(0.5), d(0.8), d(0.3), d(split.w)]),
             (WhiteMode::Separate, [d(0.5), d(0.8), d(0.3), d(0.25)]),
+            (WhiteMode::Brightness, [d(0.5), d(0.8), d(0.3), d(0.8)]),
         ] {
             let mut ch = Channel::led_strip("s", 2, PixelFormat::grbw(3000).with_white(mode));
             ch.white_level = 0.25;

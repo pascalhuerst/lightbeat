@@ -13,6 +13,7 @@ use egui::{self, Color32, Sense, Ui, Vec2};
 use crate::engine::effects::bar::Bar;
 use crate::engine::effects::chase::Chase;
 use crate::engine::effects::comet::Comet;
+use crate::engine::effects::direction;
 use crate::engine::effects::fill::Fill;
 use crate::engine::effects::flash::Flash;
 use crate::engine::effects::node::{EffectDisplay, EffectKind, EffectStatus};
@@ -310,6 +311,18 @@ impl NodeWidget for EffectWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> { vec![] }
 
     fn min_width(&self) -> f32 { 150.0 }
+
+    /// The angle only counts for the direction "Angle".
+    fn hidden_param_indices(&self) -> Vec<usize> {
+        let shared = self.shared.lock();
+        let by_angle = shared.current_params.iter().any(|p| {
+            matches!(p, ParamDef::Choice { name, value, options } if name == "Direction" && options.get(*value).is_some_and(|o| o == direction::DIRECTIONS[direction::ANGLE]))
+        });
+        if by_angle {
+            return Vec::new();
+        }
+        shared.current_params.iter().position(|p| p.name() == direction::ANGLE_PARAM).into_iter().collect()
+    }
     // A Remote Layer has a second line for what it is waiting for or
     // complaining about.
     fn min_content_height(&self) -> f32 { if self.layers.is_some() { 42.0 } else { 24.0 } }
@@ -438,6 +451,18 @@ mod tests {
 
     fn ripple() -> EffectWidget {
         EffectWidget::new(NodeId(3), new_shared_state(48, 0), RIPPLE_BURST, new_shared_stack_names())
+    }
+
+    #[test]
+    fn the_angle_shows_only_for_the_direction_that_reads_it() {
+        let w = EffectWidget::new(NodeId(4), new_shared_state(48, 0), WAVE_LOOP, new_shared_stack_names());
+        let mut wave = Wave::default();
+        w.shared.lock().current_params = wave.params();
+        assert_eq!(w.hidden_param_indices(), [4]);
+        wave.set_param(2, ParamValue::Choice(direction::ANGLE));
+        w.shared.lock().current_params = wave.params();
+        assert!(w.hidden_param_indices().is_empty());
+        assert!(ripple().hidden_param_indices().is_empty(), "an effect without a direction hides nothing");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::engine::types::*;
 
-use super::direction::{DIRECTIONS, progress};
+use super::direction::Travel;
 use super::node::{EffectKind, RenderCtx};
 use super::{LayerBuffer, Pixel};
 
@@ -11,13 +11,13 @@ pub struct Chase {
     count: usize,
     width: f32,
     softness: f32,
-    direction: usize,
+    travel: Travel,
     intensity: f32,
 }
 
 impl Default for Chase {
     fn default() -> Self {
-        Self { count: 4, width: 0.5, softness: 0.3, direction: 0, intensity: 1.0 }
+        Self { count: 4, width: 0.5, softness: 0.3, travel: Travel::default(), intensity: 1.0 }
     }
 }
 
@@ -48,8 +48,10 @@ impl EffectKind for Chase {
             ParamDef::Int { name: "Count".into(), value: self.count as i64, min: 1, max: 64 },
             ParamDef::Float { name: "Width".into(), value: self.width, min: 0.0, max: 1.0, step: 0.01, unit: "" },
             ParamDef::Float { name: "Softness".into(), value: self.softness, min: 0.0, max: 1.0, step: 0.01, unit: "" },
-            ParamDef::Choice { name: "Direction".into(), value: self.direction, options: DIRECTIONS.iter().map(|s| (*s).into()).collect() },
+            self.travel.direction_param(),
             ParamDef::Float { name: "amount".into(), value: self.intensity, min: 0.0, max: 1.0, step: 0.01, unit: "" },
+            // Last, because settings are saved by their place in this list.
+            self.travel.angle_param(),
         ]
     }
 
@@ -58,7 +60,8 @@ impl EffectKind for Chase {
             0 => self.count = value.as_i64().clamp(1, 64) as usize,
             1 => self.width = value.as_f32().clamp(0.0, 1.0),
             2 => self.softness = value.as_f32().clamp(0.0, 1.0),
-            3 => self.direction = value.as_usize().min(DIRECTIONS.len() - 1),
+            3 => self.travel.set_direction(value),
+            5 => self.travel.set_angle(value),
             4 => self.intensity = value.as_f32().clamp(0.0, 1.0),
             _ => {}
         }
@@ -69,7 +72,7 @@ impl EffectKind for Chase {
         for (t, strip) in buf.iter_mut().enumerate() {
             for (i, px) in strip.iter_mut().enumerate() {
                 let (x, y) = ctx.geometry.position(t, i);
-                let v = segment_value(progress(self.direction, x, y), phase, self.count, self.width, self.softness);
+                let v = segment_value(self.travel.progress(x, y), phase, self.count, self.width, self.softness);
                 // Colour runs across the whole group, as in Wave Loop, so the
                 // segments take the colour of the place they pass.
                 let (color, alpha) = ctx.gradient.sample_with_alpha(x.clamp(0.0, 1.0));

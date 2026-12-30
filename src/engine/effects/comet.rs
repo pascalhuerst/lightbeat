@@ -4,7 +4,7 @@
 use crate::color::Rgb;
 use crate::engine::types::*;
 
-use super::direction::{DIRECTIONS, progress};
+use super::direction::Travel;
 use super::node::{EffectKind, RenderCtx, UpdateCtx};
 use super::{LayerBuffer, Pixel};
 
@@ -14,7 +14,7 @@ const MAX_BURSTS: usize = 24;
 pub struct Comet {
     lifetime: f32,
     tail: f32,
-    direction: usize,
+    travel: Travel,
     intensity: f32,
     /// Age in seconds of each live comet, oldest first.
     bursts: Vec<f32>,
@@ -22,7 +22,7 @@ pub struct Comet {
 
 impl Default for Comet {
     fn default() -> Self {
-        Self { lifetime: 1.0, tail: 0.3, direction: 0, intensity: 1.0, bursts: Vec::new() }
+        Self { lifetime: 1.0, tail: 0.3, travel: Travel::default(), intensity: 1.0, bursts: Vec::new() }
     }
 }
 
@@ -50,8 +50,10 @@ impl EffectKind for Comet {
         vec![
             ParamDef::Float { name: "Lifetime".into(), value: self.lifetime, min: 0.1, max: 10.0, step: 0.05, unit: "s" },
             ParamDef::Float { name: "Tail".into(), value: self.tail, min: 0.02, max: 1.0, step: 0.01, unit: "" },
-            ParamDef::Choice { name: "Direction".into(), value: self.direction, options: DIRECTIONS.iter().map(|s| (*s).into()).collect() },
+            self.travel.direction_param(),
             ParamDef::Float { name: "amount".into(), value: self.intensity, min: 0.0, max: 1.0, step: 0.01, unit: "" },
+            // Last, because settings are saved by their place in this list.
+            self.travel.angle_param(),
         ]
     }
 
@@ -59,7 +61,8 @@ impl EffectKind for Comet {
         match index {
             0 => self.lifetime = value.as_f32().max(0.05),
             1 => self.tail = value.as_f32().clamp(0.01, 1.0),
-            2 => self.direction = value.as_usize().min(DIRECTIONS.len() - 1),
+            2 => self.travel.set_direction(value),
+            4 => self.travel.set_angle(value),
             3 => self.intensity = value.as_f32().clamp(0.0, 1.0),
             _ => {}
         }
@@ -88,7 +91,7 @@ impl EffectKind for Comet {
         for (t, strip) in buf.iter_mut().enumerate() {
             for (i, px) in strip.iter_mut().enumerate() {
                 let (x, y) = ctx.geometry.position(t, i);
-                let s = progress(self.direction, x, y);
+                let s = self.travel.progress(x, y);
                 let (mut total, mut color) = (0.0f32, Rgb::BLACK);
                 for &age in &self.bursts {
                     if let Some((along, brightness)) = tail_at(s, age, self.lifetime, self.tail) {

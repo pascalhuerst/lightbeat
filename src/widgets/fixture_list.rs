@@ -3,7 +3,6 @@ use egui::{self, Ui};
 use crate::objects::channel::{Channel, ChannelKind, ColorMode, PixelChannel, PixelFormat, WhiteMode};
 use crate::objects::fixture::Fixture;
 use crate::objects::fixture_presets::{self, DEFAULT_PIXELS};
-use crate::theme;
 use crate::widgets::setup_ui::{self, ItemHeader, Move};
 
 /// Manages fixture templates (channel definitions, no addresses).
@@ -131,6 +130,39 @@ fn new_channel(kind_index: usize, number: usize) -> Channel {
     }
 }
 
+/// Which entry of `NEW_CHANNEL_KINDS` a channel is.
+fn kind_index(kind: &ChannelKind) -> usize {
+    match kind {
+        ChannelKind::Dimmer => 0,
+        ChannelKind::Color { mode: ColorMode::Leds(_) } => 1,
+        ChannelKind::Color { mode: ColorMode::Cmy } => 2,
+        ChannelKind::Color { mode: ColorMode::Hs } => 3,
+        ChannelKind::PanTilt { fine: false } => 4,
+        ChannelKind::PanTilt { fine: true } => 5,
+        ChannelKind::Raw { .. } => 6,
+        ChannelKind::LedStrip { .. } => 7,
+    }
+}
+
+/// Makes the channel another kind where it stands: name and place stay, the
+/// kind starts from its defaults. A strip and a colour hand their layout to
+/// each other, since that is the part somebody set up by hand.
+fn change_kind(channel: &mut Channel, kind_index: usize) {
+    let layout = match &channel.kind {
+        ChannelKind::LedStrip { format, .. } | ChannelKind::Color { mode: ColorMode::Leds(format) } => Some(format.clone()),
+        _ => None,
+    };
+    let fresh = new_channel(kind_index, 0);
+    channel.kind = fresh.kind;
+    channel.values = fresh.values;
+    if let Some(layout) = layout {
+        match &mut channel.kind {
+            ChannelKind::LedStrip { format, .. } | ChannelKind::Color { mode: ColorMode::Leds(format) } => *format = layout,
+            _ => {}
+        }
+    }
+}
+
 /// Offsets follow the order of the list, so every change that reorders or
 /// removes a channel renumbers them.
 fn remove_channel(fixture: &mut Fixture, index: usize) {
@@ -158,7 +190,23 @@ fn show_channels(ui: &mut Ui, fixture: &mut Fixture) {
                     mv = Some((i, m));
                 }
                 ui.add(egui::TextEdit::singleline(&mut ch.name).desired_width(110.0));
-                ui.colored_label(theme::TEXT_DIM, kind_label(&ch.kind));
+                let current = kind_index(&ch.kind);
+                let mut picked = None;
+                egui::ComboBox::from_id_salt("kind")
+                    .selected_text(kind_label(&ch.kind))
+                    .show_ui(ui, |ui| {
+                        for (k, (label, _)) in NEW_CHANNEL_KINDS.iter().enumerate() {
+                            if ui.selectable_label(k == current, *label).clicked() && k != current {
+                                picked = Some(k);
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("What this channel is. Changing it keeps the name and the place in the list.");
+                if let Some(k) = picked {
+                    change_kind(ch, k);
+                    channels_changed = true;
+                }
                 match &mut ch.kind {
                     ChannelKind::LedStrip { count, .. } => {
                         let mut c = *count as i32;
@@ -232,8 +280,9 @@ fn kind_label(kind: &ChannelKind) -> String {
 }
 
 /// The layouts people ask for most.
-fn layout_presets() -> [(&'static str, PixelFormat); 6] {
+fn layout_presets() -> [(&'static str, PixelFormat); 7] {
     [
+        ("W (one white only)", PixelFormat::new(vec![PixelChannel::White { temperature_k: 2700 }]).with_white(WhiteMode::Brightness)),
         ("RGB", PixelFormat::rgb()),
         ("GRB", PixelFormat::grb()),
         ("RGBW", PixelFormat::rgbw(6500)),
@@ -243,11 +292,12 @@ fn layout_presets() -> [(&'static str, PixelFormat); 6] {
     ]
 }
 
-fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 3] {
+fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 4] {
     [
         (WhiteMode::Blend, "Blend with colour", "The white LEDs take over the part of the colour they can make and red, green and blue are reduced by it. The colour stays right."),
         (WhiteMode::Add, "Add on top", "Red, green and blue go out as they are and white is added on top: brighter, less saturated."),
         (WhiteMode::Separate, "Separate level", "White is not made from the colour. Its level comes from the White setting of the Effect Stack that writes this fixture."),
+        (WhiteMode::Brightness, "Follow brightness", "White is as bright as the strongest of red, green and blue, whatever the colour. For a lamp that is only white: it follows every effect. On a fixture that also has colours it washes saturated ones out."),
     ]
 }
 
@@ -283,6 +333,11 @@ fn show_layout(ui: &mut Ui, index: usize, format: &mut PixelFormat) -> bool {
         .show_ui(ui, |ui| {
             for (label, preset) in layout_presets() {
                 if ui.selectable_label(false, label).clicked() {
+                    // Only a preset that needs its mode brings one: a layout
+                    // picked again must not undo the mode chosen for it.
+                    if preset.white != WhiteMode::default() {
+                        format.white = preset.white;
+                    }
                     format.channels = preset.channels;
                     ui.data_mut(|d| d.remove::<String>(text_id));
                     changed = true;
@@ -343,6 +398,29 @@ mod tests {
         assert_eq!(offsets(&f), [0, 1, 3]);
         move_channel(&mut f, 0, Move::Up);
         assert_eq!(offsets(&f), [0, 1, 3]);
+    }
+
+    #[test]
+    fn a_channel_changes_kind_where_it_stands() {
+        let mut f = sample();
+        for k in 0..NEW_CHANNEL_KINDS.len() {
+            change_kind(&mut f.channels[0], k);
+            assert_eq!(kind_index(&f.channels[0].kind), k);
+            assert_eq!(f.channels[0].values.len(), new_channel(k, 0).values.len());
+        }
+        change_kind(&mut f.channels[0], 0);
+        f.recalc_offsets();
+        assert_eq!((f.channels[0].name.as_str(), offsets(&f)), ("Dimmer", vec![0, 1, 4]));
+
+        // A colour's layout goes along to a strip and back, and not to a dimmer.
+        f.channels[1].kind = ChannelKind::Color { mode: ColorMode::Leds(PixelFormat::grbww(3000, 6500)) };
+        change_kind(&mut f.channels[1], 7);
+        assert!(matches!(&f.channels[1].kind, ChannelKind::LedStrip { format, .. } if format.label() == "GRBWW"));
+        change_kind(&mut f.channels[1], 1);
+        assert_eq!(kind_label(&f.channels[1].kind), "GRBWW");
+        change_kind(&mut f.channels[1], 0);
+        change_kind(&mut f.channels[1], 1);
+        assert_eq!(kind_label(&f.channels[1].kind), "RGB");
     }
 
     #[test]

@@ -32,6 +32,7 @@ use crate::engine::nodes::ui::fader_group::FaderGroupProcessNode;
 use crate::engine::nodes::ui::peak_meter::PeakMeterProcessNode;
 use crate::engine::nodes::ui::color_mixer::ColorMixerProcessNode;
 use crate::engine::nodes::ui::xy_pad::XyPadProcessNode;
+use crate::engine::nodes::ui::angle_dial::AngleDialProcessNode;
 use crate::engine::nodes::math::bipolar::BipolarProcessNode;
 use crate::engine::nodes::math::scale_offset::ScaleOffsetProcessNode;
 use crate::engine::nodes::math::change_detect::ChangeDetectProcessNode;
@@ -108,6 +109,7 @@ use crate::widgets::nodes::ui::fader_group::FaderGroupWidget;
 use crate::widgets::nodes::ui::peak_meter::PeakMeterWidget;
 use crate::widgets::nodes::ui::color_mixer::ColorMixerWidget;
 use crate::widgets::nodes::ui::xy_pad::XyPadWidget;
+use crate::widgets::nodes::ui::angle_dial::AngleDialWidget;
 use crate::widgets::nodes::math::bipolar::BipolarWidget;
 use crate::widgets::nodes::math::scale_offset::ScaleOffsetWidget;
 use crate::widgets::nodes::math::change_detect::ChangeDetectWidget;
@@ -363,6 +365,12 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         "Input", "XY Pad", (0, 2),
         |id, s, _| Box::new(XyPadWidget::new(id, s)),
         |id, _| Box::new(XyPadProcessNode::new(id)),
+    ));
+    // No inputs; the angle in degrees and as a phase.
+    table.push(node(
+        "Input", "Angle Dial", (0, 2),
+        |id, s, _| Box::new(AngleDialWidget::new(id, s)),
+        |id, _| Box::new(AngleDialProcessNode::new(id)),
     ));
     table.push(node(
         "Input", "Color Picker", (0, 3),
@@ -968,6 +976,7 @@ mod tests {
         ("Button Group", &["cols", "inputs_enabled", "mode", "name", "override_enabled", "override_states", "reset_mode", "rows", "states"]),
         ("Fader Group", &["bipolar", "cols", "inputs_enabled", "mouse_override", "mouse_values", "name", "outputs_enabled", "override_values", "rows"]),
         ("XY Pad", &["name"]),
+        ("Angle Dial", &["name"]),
         ("Color Picker", &["mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
@@ -1051,6 +1060,7 @@ mod tests {
         ("Fader Group", &["fader 1", "fader 2", "fader 3", "fader 4"]),
         ("Button Group", &["button 1", "button 2", "button 3", "button 4"]),
         ("XY Pad", &["x", "y"]),
+        ("Angle Dial", &["angle"]),
         ("Color Picker", &["hue", "saturation", "value"]),
     ];
 
@@ -1250,7 +1260,7 @@ mod tests {
             "MQTT Input", "MQTT Output",
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
-            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Color Picker", "Peak Level Meter",
+            "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Angle Dial", "Color Picker", "Peak Level Meter",
             "Trigger Bank", "Toggle Bank",
             // Structure.
             "Subgraph", "Portal Send", "Portal Receive", "Effect Stack",
@@ -1273,7 +1283,7 @@ mod tests {
         shown.sort_unstable();
         let mut expected = vec![
             // Controls played or set by hand in the node's body.
-            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Color Picker", "Gain",
+            "Button", "Button Group", "Fader", "Fader Group", "XY Pad", "Angle Dial", "Color Picker", "Gain",
             "Const Value", "Const Logic", "Const Phase", "Step Sequencer", "Envelope",
             "Gradient Source", "Palette to Gradient", "Phase Scaler", "Trigger Delay", "Clock Divider",
             // Displays that exist to be looked at.

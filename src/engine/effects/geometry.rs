@@ -83,8 +83,16 @@ impl Geometry {
         Self::from_targets(targets)
     }
 
+    /// Whether the effects draw on this object as one point: it has a colour
+    /// or, failing that, a dimmer, which then shows how bright the point is.
+    pub fn is_point(object: &Object) -> bool {
+        let has = |wanted: fn(&ChannelKind) -> bool| object.channels.iter().any(|c| wanted(&c.kind));
+        !has(|k| matches!(k, ChannelKind::LedStrip { .. }))
+            && has(|k| matches!(k, ChannelKind::Color { .. } | ChannelKind::Dimmer))
+    }
+
     /// What a group is to the effects: its strips that have a layout entry
-    /// (in the order of `strip_layout`), then its colour fixtures in member
+    /// (in the order of `strip_layout`), then its colour and dimmer fixtures in member
     /// order, spread along the axis unless placed by hand. The group editor
     /// draws from this same list, so its picture is what the effects see.
     pub fn target_specs(group: &Group, objects: &[Object]) -> Vec<TargetSpec> {
@@ -115,7 +123,7 @@ impl Geometry {
             .object_ids
             .iter()
             .filter_map(|oid| objects.iter().find(|o| o.id == *oid))
-            .filter(|o| o.channels.iter().any(|c| matches!(c.kind, ChannelKind::Color { .. })) && !is_strip(o))
+            .filter(|o| Self::is_point(o))
             .map(|o| o.id)
             .collect();
         let n = fixtures.len();
