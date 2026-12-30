@@ -738,6 +738,12 @@ import; the project only when saved.
   `io::status::bind_controller`, and the widgets of Launchpad, Push 1 and X1
   share `widgets/nodes/io/controller_binding.rs`. The Link Clock has none (it
   has `bpm` and `peers`).
+- **An endless encoder that wraps is a Phase port**: the X1's four encoders
+  (X1 node, and a learned X1 encoder on the Input Controller node:
+  `InputSource::wraps`, `port_type_for`), which is what the Phase Accumulator's
+  `in` takes. MIDI relative encoders (Push 1 `enc val`, a BCF, the MIDI Input
+  node's "Relative encoder") are added up and stop at 0 and 1, so they are
+  numbers.
 - **Format changes go through `src/migrate/`.** Every kind of file has a
   `Schema` (`migrate/project.rs`, `migrate/setup.rs`): a version number and
   an ordered list of steps, each rewriting the JSON of one version into the

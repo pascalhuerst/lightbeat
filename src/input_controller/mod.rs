@@ -163,6 +163,12 @@ impl InputSource {
         }
     }
 
+    /// True for an endless encoder whose value runs round and round 0..1: a
+    /// phase, not a level. MIDI relative encoders stop at 0 and 1 instead.
+    pub fn wraps(&self) -> bool {
+        matches!(self, InputSource::X1(X1Source::Encoder(_)))
+    }
+
     pub fn label(&self) -> String {
         match self {
             InputSource::Midi(m) => m.label(),

@@ -208,19 +208,18 @@ fn out_count() -> usize {
 }
 
 fn build_outputs() -> Vec<PortDef> {
-    // All control outputs are Untyped — same convention as the generic
-    // InputController / BCF2000 node. `Untyped` accepts/delivers any 0..1
-    // signal with no port-type compatibility friction, which is what the
-    // user almost always wants when wiring a MIDI-/HID-style controller
-    // into the graph. The single `any change` trigger is Logic because
-    // that's its nature (1-tick pulse).
+    // Buttons and pots are Untyped, the same convention as the generic
+    // Input Controller node: any 0..1 signal wires in without friction. The
+    // encoders are phases, because their value wraps. The single `any
+    // change` trigger is Logic because that's its nature (1-tick pulse).
     let mut v = Vec::with_capacity(out_count());
     v.push(PortDef::new("any change", PortType::Logic));
     for &b in ALL_BUTTONS {
         v.push(PortDef::new(button_name(b), PortType::Untyped));
     }
     for &e in ALL_ENCODERS {
-        v.push(PortDef::new(encoder_name(e), PortType::Untyped));
+        // An encoder turns without end, so its value runs round 0..1.
+        v.push(PortDef::new(encoder_name(e), PortType::Phase));
     }
     for &p in ALL_POTS {
         v.push(PortDef::new(pot_name(p), PortType::Untyped));

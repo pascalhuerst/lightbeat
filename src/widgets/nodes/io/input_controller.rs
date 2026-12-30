@@ -1,6 +1,6 @@
 use egui::{self, Ui};
 
-use crate::engine::nodes::io::input_controller::{base_outputs, InputControllerDisplay};
+use crate::engine::nodes::io::input_controller::{base_outputs, port_type_for, InputControllerDisplay};
 use crate::engine::types::*;
 use crate::input_controller::SharedControllers;
 use crate::theme;
@@ -58,13 +58,11 @@ impl NodeWidget for InputControllerWidget {
             // Match what `InputControllerProcessNode::process` builds: the
             // base ports, then one port per learned input, typed by source.
             self.outputs = base_outputs().into_iter().map(|p| (p.name, p.port_type, 0.0)).chain(c.inputs.iter().map(|i| {
-                let ty = if i.source.is_binary() { PortType::Logic } else { PortType::Untyped };
-                (i.name.clone(), ty, 0.0)
+                (i.name.clone(), port_type_for(&i.source), 0.0)
             })).collect();
             self.feedback_inputs = if c.kind.has_feedback() {
                 c.inputs.iter().map(|i| {
-                    let ty = if i.source.is_binary() { PortType::Logic } else { PortType::Untyped };
-                    (i.name.clone(), ty)
+                    (i.name.clone(), port_type_for(&i.source))
                 }).collect()
             } else {
                 Vec::new()

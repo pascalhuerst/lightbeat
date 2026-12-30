@@ -240,7 +240,7 @@ The X1 has two decks of buttons, four encoders and eight pots. It gives you hand
 - Add an X1 in the Setup (Controllers). It needs no port settings: the X1 is found over USB. On Linux it needs the udev rule from `contrib/70-lightbeat-x1.rules`. Then choose it in this node.
 - The device is looked for when the setup loads, after edits and when you press Rescan in the status bar, not all the time. If the X1 is missing, the outputs read 0.
 - The names say what and where: D1 and D2 are deck 1 and deck 2. Buttons give 1 while held. Pots give 0 to 1.
-- The four encoders, Browse and Loop on each deck, give a phase that wraps: 24 clicks make one round. Put a Phase Accumulator behind one to get a counter with limits, for example for a speed or an effect index.
+- The four encoders, Browse and Loop on each deck, give a phase that wraps: 24 clicks make one round. Their outputs are phase ports, so they go straight into anything that takes a phase. Put a Phase Accumulator behind one to get a counter with limits, for example for a speed or an effect index.
 - Light an LED by wiring any 0 to 1 signal into the input of the same name: a Button or a Fader, or a state from your patch. A Shift, Fx or Hotcue LED works like the others. The four encoder push buttons, Enc Load and Enc Loop, have no LED.
 - any change is a pulse of one tick whenever anything on the X1 changed. It is handy to know that the surface is being used.
 
