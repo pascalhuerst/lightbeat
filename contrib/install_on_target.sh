@@ -2,9 +2,9 @@
 # Build LightBeat here and install it on another Linux computer over ssh:
 # the program, its icon and a menu entry, all in the user's home (no sudo).
 #
-#   contrib/install_on_lightdesk.sh [options] [user@host]
+#   contrib/install_on_target.sh [options] user@host
 #
-#   user@host    where to install; default da@lightdesk.local
+#   user@host    where to install, as ssh takes it (required)
 #   --no-build   install the last build as it is
 #   --native     build on this system even when the other one is older
 #   --container  build in the container even when it is not needed
@@ -21,7 +21,7 @@
 # time takes several minutes, later builds are incremental).
 set -euo pipefail
 
-target="da@lightdesk.local"
+target=""
 build=1
 where=auto
 udev=0
@@ -35,9 +35,15 @@ for arg in "$@"; do
         --run) run=1 ;;
         -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "unknown option: $arg" >&2; exit 2 ;;
-        *) target=$arg ;;
+        *)
+            [[ -z $target ]] || { echo "more than one target: $target and $arg" >&2; exit 2; }
+            target=$arg ;;
     esac
 done
+if [[ -z $target ]]; then
+    echo "usage: contrib/install_on_target.sh [options] user@host   (--help for the options)" >&2
+    exit 2
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -89,19 +95,19 @@ build_in_container() {
         as=(--user "$(id -u):$(id -g)")
     fi
     echo "building in a container ($engine)"
-    "$engine" build -q -t lightbeat-lightdesk-build -f "$root/contrib/lightdesk-build.Containerfile" "$root/contrib" >/dev/null
+    "$engine" build -q -t lightbeat-portable-build -f "$root/contrib/portable-build.Containerfile" "$root/contrib" >/dev/null
     # A target directory of its own: the two systems' builds must not mix.
     # The commit is handed in because the container has no git.
     "$engine" run --rm --security-opt label=disable "${as[@]}" \
-        -v "$root:/src" -v lightbeat-lightdesk-cargo:/opt/cargo/registry \
-        -w /src -e HOME=/tmp -e CARGO_TARGET_DIR=/src/target/lightdesk \
+        -v "$root:/src" -v lightbeat-portable-cargo:/opt/cargo/registry \
+        -w /src -e HOME=/tmp -e CARGO_TARGET_DIR=/src/target/portable \
         -e GITHUB_SHA="$(cd "$root" && git rev-parse HEAD 2>/dev/null || true)" \
-        lightbeat-lightdesk-build \
+        lightbeat-portable-build \
         cargo build --release --locked --features vendored-usb
 }
 
 if [[ $where == container ]]; then
-    binary="$root/target/lightdesk/release/lightbeat"
+    binary="$root/target/portable/release/lightbeat"
     [[ $build == 1 ]] && build_in_container
 else
     binary="$root/target/release/lightbeat"

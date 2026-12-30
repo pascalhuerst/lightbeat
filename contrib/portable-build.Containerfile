@@ -1,6 +1,6 @@
 # The system the releases are built on (see .github/workflows/beta.yml), so a
 # build made in it runs on any Linux with glibc 2.35 or newer.
-# Used by contrib/install_on_lightdesk.sh.
+# Used by contrib/install_on_target.sh.
 FROM docker.io/library/ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
