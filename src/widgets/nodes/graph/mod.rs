@@ -2,6 +2,7 @@ mod quick_add;
 mod bus;
 mod frames;
 mod links;
+mod link_chain;
 mod connections;
 mod clipboard;
 mod menus;
@@ -1089,11 +1090,7 @@ impl NodeGraph {
 
         // Figure out which portal keys are currently selected so we can
         // outline their peers — the "wireless cable" hint.
-        let highlighted_link_keys: std::collections::HashSet<String> = self
-            .selected_nodes
-            .iter()
-            .filter_map(|&i| level.nodes.get(i).and_then(|n| n.link_key()))
-            .collect();
+        let highlighted_link_keys = self.highlighted_link_keys();
 
         // -- Draw node chrome (painter-based, immutable) --
         let now = ui.ctx().input(|i| i.time);
