@@ -1753,7 +1753,12 @@ declarations named below.
   own type and is not counted into the groups (the `bus` output of the banks
   and groups, the Launchpad's `pads`, the `connected` of hardware nodes). A
   widget that builds its ports by hand must carry the flag; the registry's
-  port comparison checks it.
+  port comparison checks it. A node that knows its own groups marks the first
+  port of each with `PortDef::leads(true)`: a gap above it and the count of
+  eight starts there. The Input Controller does (`group_leads`: names that
+  share everything but their last number, or their first word, are a group;
+  `connected` and `any change` are its own pair, so `connected` is not apart
+  there).
 - **Port names inside a node**: a node with many ports and little else
   returns `show_port_labels() == true`; inputs are named to the right of their
   port, outputs to the left. Reserve the room with
@@ -1766,6 +1771,15 @@ declarations named below.
   at the colour's brightness (`fade`, `line_stops`), or the one colour without
   a line. The start is the picked colour; a colour changed from elsewhere
   becomes the start. `color` is appended-to, so no migrate step.
+- **Step Sequencer and buttons** (`transport/step_sequencer.rs`): the node
+  holds the pattern, also when it is played from hardware. `toggle` (a bus of
+  `Any`, one lane per step: a rise switches the step between 0 and 1) and
+  `lights` (a bus of Color: `light()` mixes Off to On by the step's value and
+  lays Playing over the current step per channel; the three colours are the
+  config key `lights`, edited in the inspector). Both follow Steps, come last
+  and are `apart`, so the node is `max_lanes() == 1`. The Launchpad S has
+  `row 1..8` outputs and `LED row 1..8` inputs (8 lanes each, appended) to
+  fit them; a pad shows the brighter of its own LED input and its row lane.
 - **Operation switch**: Add/Sub/Mul/Div, the four compares, AND/OR/XOR, the
   three Consts and Level Meter / Gauge are separate node types over one engine
   struct each. A setting ("Operation", "Output type", "Style") turns one into its sibling in

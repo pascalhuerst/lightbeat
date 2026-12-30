@@ -182,7 +182,7 @@ impl MappingsWindow {
             .column(Column::initial(200.0).at_least(80.0).clip(true))
             .column(Column::initial(120.0).at_least(60.0).clip(true))
             .column(Column::remainder().at_least(80.0).clip(true))
-            .column(Column::exact(52.0))
+            .column(Column::exact(64.0))
             .header(20.0, |mut header| {
                 header.col(|_| {});
                 header.col(|ui| {
@@ -234,12 +234,15 @@ impl MappingsWindow {
                         ui.colored_label(theme::TEXT_DIM, mode_summary(&r.mapping, binary, kind));
                     });
                     row.col(|ui| {
-                        if ui.small_button(icon::ARROW_SQUARE_OUT).on_hover_text("Go to the node").clicked() {
-                            request = Some(WindowRequest::Go(r.node_id));
-                        }
-                        if setup_ui::delete_button(ui, "Remove this mapping") {
-                            remove = Some((r.shared.clone(), r.mapping.id));
-                        }
+                        // Stated, because a cell too narrow for both stacks them.
+                        ui.horizontal(|ui| {
+                            if ui.small_button(icon::ARROW_SQUARE_OUT).on_hover_text("Go to the node").clicked() {
+                                request = Some(WindowRequest::Go(r.node_id));
+                            }
+                            if setup_ui::delete_button(ui, "Remove this mapping") {
+                                remove = Some((r.shared.clone(), r.mapping.id));
+                            }
+                        });
                     });
                 });
             });

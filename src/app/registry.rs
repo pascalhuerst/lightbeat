@@ -331,7 +331,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     // 80 LED feedback inputs, each `Color` (3 channels) = 240
     // channels. 256 gives a bit of headroom.
     table.push(node(
-        "Input", "Launchpad S", (256, 146),
+        "Input", "Launchpad S", (240 + 64 * 3, 146 + 64),
         |id, s, ctx| Box::new(LaunchpadWidget::new(id, s, ctx.input_controllers.clone())),
         |id, ctx| Box::new(LaunchpadProcessNode::new(id, ctx.input_controllers.clone())),
     ));
@@ -395,7 +395,7 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
         |id, _| Box::new(LfoProcessNode::new(id)),
     ));
     table.push(node(
-        "Signal", "Step Sequencer", (2, 3),
+        "Signal", "Step Sequencer", (2 + 64, 3 + 64 * 3),
         |id, s, _| Box::new(StepSequencerWidget::new(id, s)),
         |id, _| Box::new(StepSequencerProcessNode::new(id)),
     ));
@@ -987,7 +987,7 @@ mod tests {
         ("Color Picker", &["line", "mode", "name", "values"]),
         ("Phase Scaler", &["extra"]),
         ("Clock Divider", &["extra"]),
-        ("Step Sequencer", &["mode", "values"]),
+        ("Step Sequencer", &["lights", "mode", "values"]),
         ("Toggle Bank", &["n"]),
         ("Trigger Bank", &["n"]),
         ("Formula", &["formula"]),
@@ -1234,15 +1234,15 @@ mod tests {
     #[test]
     fn the_widget_and_the_engine_node_have_the_same_ports() {
         let ctx = context();
-        let describe = |ports: Vec<(String, PortType, usize, bool)>| ports.iter().map(|(n, t, l, a)| format!("{n}:{t:?}x{l}{}", if *a { " apart" } else { "" })).collect::<Vec<_>>().join(", ");
+        let describe = |ports: Vec<(String, PortType, usize, (bool, bool))>| ports.iter().map(|(n, t, l, a)| format!("{n}:{t:?}x{l}{}{}", if a.0 { " apart" } else { "" }, if a.1 { " leads" } else { "" })).collect::<Vec<_>>().join(", ");
         let mut bad = Vec::new();
         for desc in node_table() {
             let widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
             let engine = (desc.engine)(NodeId(1), &ctx);
-            let w_in: Vec<_> = widget.ui_inputs().iter().filter(|p| p.marker.is_none()).map(|p| (p.def.name.clone(), p.def.port_type, p.def.lanes, p.def.apart)).collect();
-            let w_out: Vec<_> = widget.ui_outputs().iter().filter(|p| p.marker.is_none()).map(|p| (p.def.name.clone(), p.def.port_type, p.def.lanes, p.def.apart)).collect();
-            let e_in: Vec<_> = engine.inputs().iter().map(|p| (p.name.clone(), p.port_type, p.lanes, p.apart)).collect();
-            let e_out: Vec<_> = engine.outputs().iter().map(|p| (p.name.clone(), p.port_type, p.lanes, p.apart)).collect();
+            let w_in: Vec<_> = widget.ui_inputs().iter().filter(|p| p.marker.is_none()).map(|p| (p.def.name.clone(), p.def.port_type, p.def.lanes, (p.def.apart, p.def.leads))).collect();
+            let w_out: Vec<_> = widget.ui_outputs().iter().filter(|p| p.marker.is_none()).map(|p| (p.def.name.clone(), p.def.port_type, p.def.lanes, (p.def.apart, p.def.leads))).collect();
+            let e_in: Vec<_> = engine.inputs().iter().map(|p| (p.name.clone(), p.port_type, p.lanes, (p.apart, p.leads))).collect();
+            let e_out: Vec<_> = engine.outputs().iter().map(|p| (p.name.clone(), p.port_type, p.lanes, (p.apart, p.leads))).collect();
             // A Portal Send's ports are its widget's own config, which the engine
             // takes on the first tick.
             if w_in != e_in && desc.name != "Portal Send" {
@@ -1250,7 +1250,7 @@ mod tests {
             }
             // These two name their outputs after the ratio they were set to.
             let relabelled = matches!(desc.name, "Clock Divider" | "Phase Scaler");
-            let types = |v: &[(String, PortType, usize, bool)]| v.iter().map(|(_, t, l, a)| (*t, *l, *a)).collect::<Vec<_>>();
+            let types = |v: &[(String, PortType, usize, (bool, bool))]| v.iter().map(|(_, t, l, a)| (*t, *l, *a)).collect::<Vec<_>>();
             if w_out != e_out && !(relabelled && types(&w_out) == types(&e_out)) {
                 bad.push(format!("{} outputs: widget [{}] engine [{}]", desc.name, describe(w_out), describe(e_out)));
             }
@@ -1269,7 +1269,7 @@ mod tests {
             "Push 1", "X1", "Launchpad S", "Audio Input",
             // Controls with a face of their own, and the banks that have a bus output.
             "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Angle Dial", "Color Picker", "Peak Level Meter",
-            "Trigger Bank", "Toggle Bank",
+            "Trigger Bank", "Toggle Bank", "Step Sequencer",
             // Structure.
             "Subgraph", "Portal Send", "Portal Receive", "Effect Stack", "Output",
             // The bus tools themselves.

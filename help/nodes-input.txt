@@ -349,11 +349,13 @@ The Launchpad is a grid of buttons that can light up. It is a good surface for a
 - The pads are named by row and column: pad r1c1 is the top left pad, r1c8 the top right, r8c1 the bottom left. Rows count from the top.
 - Every pad and button is a logic output: on while it is held, off otherwise. It goes straight into a trigger or gate input. The Launchpad S does not sense how hard a pad is hit.
 - pads is the whole grid as a bus of 64 lanes. Lane 1 is pad r1c1, lane 2 is r1c2 and lane 9 is r2c1. Use Bus Pick to take one pad out of it, or feed the bus to a node that handles lanes. See the topic on buses.
+- row 1 to row 8 are the same pads once more, each row as a bus of 8 lanes, and LED row 1 to LED row 8 light a row with a bus of 8 colors. A row is one track of a Step Sequencer: wire row 1 into its toggle input and its lights output into LED row 1. A pad shows the brighter of its own LED input and its lane of the row.
 - The side buttons are numbered from the top, 1 to 8. The top buttons are Up, Down, Left, Right, Session, User 1, User 2 and Mixer.
 - To light an LED, send a Color into its input. The Launchpad S has a red and a green LED in each button and shows 4 levels of each. Mixes of the two give amber, yellow and orange. Blue is ignored. Red and green are each rounded to 4 levels, so a level below about 0.17 shows as off.
 - any change is a pulse of one tick whenever a control changed.
 
 ## Inputs
+- LED row N: The colors of the 8 LEDs of row N as a bus of 8 lanes, lane 1 for the leftmost pad. Red and green are used, in 4 levels each. Blue is ignored.
 - LED pad r1c1: The color of the LED under the pad in row 1, column 1. Red and green are used, in 4 levels each. Blue is ignored.
 - LED pad r1c2: The color of the LED under the pad in row 1, column 2. Red and green are used, in 4 levels each. Blue is ignored.
 - LED pad r1c3: The color of the LED under the pad in row 1, column 3. Red and green are used, in 4 levels each. Blue is ignored.
@@ -436,6 +438,7 @@ The Launchpad is a grid of buttons that can light up. It is a good surface for a
 - LED top Mixer: The color of the LED of the round top button Mixer. Red and green are used, in 4 levels each.
 
 ## Outputs
+- row N: The 8 pads of row N as a bus of 8 lanes, lane 1 for the leftmost pad. Each lane is on while its pad is held.
 - pads: All 64 pads on one logic bus, row by row from the top left. Lane 1 is pad r1c1, lane 9 is pad r2c1.
 - any change: A pulse of one tick whenever any pad or button changed.
 - pad r1c1: The pad in row 1, column 1: on while it is held.

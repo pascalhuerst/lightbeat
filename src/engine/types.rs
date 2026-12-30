@@ -115,6 +115,10 @@ pub struct PortDef {
     /// next to the single outputs it gathers, a hardware node's `connected`):
     /// drawn with a gap around it, so it is not counted into their groups.
     pub apart: bool,
+    /// The first port of a group the node knows of (a row of pads, the
+    /// faders of a controller): a gap before it when the port above has its
+    /// type, and the groups of eight are counted from it.
+    pub leads: bool,
 }
 
 impl PortDef {
@@ -124,7 +128,13 @@ impl PortDef {
             port_type,
             lanes: 1,
             apart: false,
+            leads: false,
         }
+    }
+
+    pub fn leads(mut self, leads: bool) -> Self {
+        self.leads = leads;
+        self
     }
 
     pub fn apart(mut self) -> Self {

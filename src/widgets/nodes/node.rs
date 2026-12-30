@@ -637,11 +637,13 @@ pub struct PortSlot {
     pub port_type: crate::engine::types::PortType,
     /// See `PortDef::apart`.
     pub apart: bool,
+    /// See `PortDef::leads`.
+    pub leads: bool,
 }
 
 impl PortSlot {
     pub fn of(ports: &[UiPortDef]) -> Vec<Self> {
-        ports.iter().map(|p| Self { port_type: p.def.port_type, apart: p.def.apart }).collect()
+        ports.iter().map(|p| Self { port_type: p.def.port_type, apart: p.def.apart, leads: p.def.leads }).collect()
     }
 }
 
@@ -750,7 +752,8 @@ pub const PORT_GROUP_SIZE: usize = 8;
 /// `PORT_START_Y`) for a list of ports. A gap is inserted every
 /// `PORT_GROUP_SIZE` ports within a run of one `PortType`; a change of type
 /// adds none. A port that stands apart is no part of a run: it gets a gap
-/// to a neighbour of its own type and the count starts over after it. The
+/// to a neighbour of its own type and the count starts over after it; a port
+/// that leads a group gets the gap above it only. The
 /// returned vec has `ports.len() + 1` entries; the extra trailing value is
 /// the cumulative height (used by `ports_min_height`).
 fn compute_port_offsets(ports: &[PortSlot]) -> Vec<f32> {
@@ -764,7 +767,7 @@ fn compute_port_offsets(ports: &[PortSlot]) -> Vec<f32> {
                 // The port colours already tell the types apart, so a new
                 // type only starts a new run of groups, with no gap.
                 run_idx = 0;
-            } else if before.apart || port.apart {
+            } else if before.apart || port.apart || port.leads {
                 y += PORT_SPACING;
                 run_idx = 0;
             } else if run_idx != 0 && run_idx.is_multiple_of(PORT_GROUP_SIZE) {
@@ -799,7 +802,7 @@ mod layout_tests {
     use crate::engine::types::PortType;
 
     fn slots(types: &[PortType]) -> Vec<PortSlot> {
-        types.iter().map(|t| PortSlot { port_type: *t, apart: false }).collect()
+        types.iter().map(|t| PortSlot { port_type: *t, apart: false, leads: false }).collect()
     }
 
     fn rect() -> Rect {
@@ -840,6 +843,19 @@ mod layout_tests {
         assert_eq!(tight, vec![0.0, PORT_SPACING, 2.0 * PORT_SPACING, 3.0 * PORT_SPACING]);
         let long = compute_port_offsets(&slots(&[Untyped; 9]));
         assert_eq!(long[8], 9.0 * PORT_SPACING, "a blank slot after the eighth");
+    }
+
+    #[test]
+    fn a_port_that_leads_starts_its_group_with_a_gap_above_only() {
+        use crate::engine::types::PortType::Logic;
+        // Two ports of the node's own, then two rows of eight.
+        let mut ports = slots(&[Logic; 18]);
+        ports[2].leads = true;
+        ports[10].leads = true;
+        let y = compute_port_offsets(&ports);
+        assert_eq!((y[1], y[2], y[3]), (PORT_SPACING, 3.0 * PORT_SPACING, 4.0 * PORT_SPACING));
+        assert_eq!(y[10] - y[9], 2.0 * PORT_SPACING);
+        assert_eq!(y[18], 20.0 * PORT_SPACING, "two gaps and no third from the count of eight");
     }
 
     #[test]

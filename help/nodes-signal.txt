@@ -49,17 +49,21 @@ There are two ways to move through the steps. In Phase mode a phase wire sets th
 - A pulse on reset (Trigger mode) goes back to the start, and the next trigger plays step 1 again. The reset itself does not make a pulse on the trigger output.
 - The trigger output fires on every change of step. Use it to fire an Envelope or an effect only when the step moves. With a single step it fires only once.
 - Step values are 0 to 1. Put a Scale Offset or Range to Unit after it if you need another range.
+- The pattern can be set from buttons. toggle is a bus with one lane for each step: a press on lane 3 switches step 3, from empty to full or from set to empty. It works while the sequencer stands still too. The bus must be as wide as the sequence, so 8 steps take a row of 8 buttons, such as a row of the Launchpad S.
+- lights shows the pattern on LEDs: a bus with one color for each step. An empty step has the Off color, a full one the On color, and a step drawn part way is between the two. The Playing color is laid over the step being played, so with the colors as they come a set step is green, the position is red and the position on a set step is yellow. Set the three colors under Lights in the inspector.
 - Changing Steps keeps the values you set. New steps at the end start at 0, and removed steps are lost.
 
 ## Inputs
 - phase: Phase mode: where in the cycle the sequencer is, 0 to 1. The step is the phase times the number of steps, rounded down. Values outside 0 to 1 wrap around.
 - trigger: Trigger mode: a rising edge moves to the next step.
 - reset: Trigger mode: a rising edge goes back to the first step. The next trigger then plays step 1.
+- toggle: A bus with one lane for each step. A rising edge on a lane switches that step between empty and full.
 
 ## Outputs
 - trigger: A short pulse on every change of step.
 - out: The value of the current step, 0 to 1 as drawn.
 - step: The number of the current step, counted from 0.
+- lights: A bus with one color for each step, showing the pattern and the step being played.
 
 ## Settings
 - Steps: How many steps the pattern has, 1 to 64.

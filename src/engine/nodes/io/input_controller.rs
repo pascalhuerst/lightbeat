@@ -1,5 +1,5 @@
 use crate::engine::types::*;
-use crate::engine::nodes::io::status::{bind_controller, level, with_status_port};
+use crate::engine::nodes::io::status::{bind_controller, level};
 use crate::input_controller::{InputBindingMode, SharedControllers};
 
 /// Display state mirrored to the widget.
@@ -125,12 +125,7 @@ impl ProcessNode for InputControllerProcessNode {
             || self.outputs.iter().skip(2).zip(c.inputs.iter())
                 .any(|(p, i)| p.name != i.name || p.port_type != port_type_for(i));
         if out_layout_changed {
-            self.outputs = base_outputs()
-                .into_iter()
-                .chain(c.inputs.iter().map(|i| {
-                    PortDef::new(i.name.clone(), port_type_for(i))
-                }))
-                .collect();
+            self.outputs = output_ports(c.inputs.iter().map(|i| (i.name.as_str(), port_type_for(i))));
             self.output_values = vec![0.0; n];
             self.prev_output_values = vec![0.0; n];
             self.cache = vec![InputCache::default(); n];
@@ -154,10 +149,10 @@ impl ProcessNode for InputControllerProcessNode {
                     p.name != i.name || p.port_type != feedback_type_for(i)
                 });
         if in_layout_changed {
-            self.inputs = desired_mapping.iter().map(|&idx| {
+            self.inputs = grouped_ports(desired_mapping.iter().map(|&idx| {
                 let i = &c.inputs[idx];
-                PortDef::new(i.name.clone(), feedback_type_for(i))
-            }).collect();
+                (i.name.as_str(), feedback_type_for(i))
+            }));
             self.input_values = vec![0.0; desired_mapping.len()];
             self.feedback_input_mapping_idx = desired_mapping;
         }
@@ -251,8 +246,45 @@ impl ProcessNode for InputControllerProcessNode {
 }
 
 /// The ports every layout starts with, ahead of the learned inputs.
+/// `connected` and `any change` are the node's own pair and stand together,
+/// so `connected` is not set apart here as it is on the other hardware nodes.
 pub fn base_outputs() -> Vec<PortDef> {
-    with_status_port(vec![PortDef::new("any change", PortType::Logic)])
+    vec![PortDef::new("connected", PortType::Logic), PortDef::new("any change", PortType::Logic)]
+}
+
+/// The ports of a list of learned inputs, in groups by their names.
+pub fn grouped_ports<'a>(learned: impl Iterator<Item = (&'a str, PortType)>) -> Vec<PortDef> {
+    let learned: Vec<_> = learned.collect();
+    let leads = group_leads(&learned.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    learned.iter().zip(leads).map(|((name, port_type), leads)| PortDef::new(*name, *port_type).leads(leads)).collect()
+}
+
+/// The outputs of a controller: the node's own two, then the learned inputs.
+pub fn output_ports<'a>(learned: impl Iterator<Item = (&'a str, PortType)>) -> Vec<PortDef> {
+    base_outputs().into_iter().chain(grouped_ports(learned)).collect()
+}
+
+/// What a name has in common with its neighbours: the name without its last
+/// number ("Pad r1c3" and "Pad r1c8" share "pad r1c", "Enc 2 Push" and "Enc 5
+/// Push" share "enc  push"), or its first word when it has no number ("Top
+/// Up", "Top Mixer").
+fn stem(name: &str) -> String {
+    let lower = name.to_lowercase();
+    let Some(end) = lower.rfind(|c: char| c.is_ascii_digit()) else {
+        return lower.split_whitespace().next().unwrap_or("").to_string();
+    };
+    let start = lower[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + lower[i..].chars().next().map_or(1, char::len_utf8));
+    format!("{}{}", &lower[..start], &lower[end + 1..])
+}
+
+/// Which names start a group: the first, and every one whose stem differs
+/// from the name before it. Names that share theirs with no neighbour are
+/// kept together instead of standing one by one.
+pub fn group_leads(names: &[&str]) -> Vec<bool> {
+    let stems: Vec<String> = names.iter().map(|n| stem(n)).collect();
+    let starts = |i: usize| i == 0 || stems[i] != stems[i - 1];
+    let alone = |i: usize| starts(i) && (i + 1 == stems.len() || stems[i + 1] != stems[i]);
+    (0..stems.len()).map(|i| starts(i) && !(i > 0 && alone(i) && alone(i - 1))).collect()
 }
 
 /// The type of a learned input's port, for both halves of the node.
@@ -290,6 +322,21 @@ mod port_type_tests {
         let midi = |s| port_type_for(&input(InputSource::Midi(s), InputBindingMode::Value));
         assert_eq!(midi(MidiSource::CcRelative { channel: 1, controller: 14 }), PortType::Untyped);
         assert_eq!(midi(MidiSource::Cc { channel: 1, controller: 14 }), PortType::Untyped);
+    }
+
+    #[test]
+    fn ports_fall_into_groups_by_what_their_names_share() {
+        let pads: Vec<String> = (1..=2).flat_map(|r| (1..=8).map(move |c| format!("Pad r{r}c{c}"))).collect();
+        let mut names: Vec<&str> = pads.iter().map(String::as_str).collect();
+        names.extend(["Side 1", "Side 2", "Top Up", "Top Down", "Play", "Stop", "Shift", "Enc 1 Push", "Enc 12 Push"]);
+        let leads: Vec<&str> = names.iter().zip(group_leads(&names)).filter(|(_, l)| *l).map(|(n, _)| *n).collect();
+        assert_eq!(leads, ["Pad r1c1", "Pad r2c1", "Side 1", "Top Up", "Play", "Enc 1 Push"]);
+        assert!(group_leads(&[]).is_empty());
+        // The node's own pair comes first and the first learned input starts anew.
+        let out = output_ports([("Fader 1", PortType::Untyped), ("Fader 2", PortType::Untyped)].into_iter());
+        assert_eq!(out.iter().map(|p| (p.name.as_str(), p.apart, p.leads)).collect::<Vec<_>>(), [
+            ("connected", false, false), ("any change", false, false), ("Fader 1", false, true), ("Fader 2", false, false),
+        ]);
     }
 
     #[test]

@@ -4,6 +4,26 @@ use crate::engine::types::*;
 
 const DEFAULT_STEPS: usize = 8;
 
+/// The colours of the `lights` output: a step that is off, one that is fully
+/// on, and the step being played. The defaults read on a pad that only has a
+/// red and a green LED: green for the pattern, red for the position, and the
+/// two together (yellow) where the position stands on a set step.
+pub type Lights = [[f32; 3]; 3];
+pub const DEFAULT_LIGHTS: Lights = [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
+pub const LIGHT_NAMES: [&str; 3] = ["Off", "On", "Playing"];
+
+/// The colour of one step: between off and on by its value, and the playing
+/// colour laid over it channel by channel, so a set step still shows under
+/// the position.
+pub fn light(lights: &Lights, value: f32, playing: bool) -> [f32; 3] {
+    let [off, on, play] = lights;
+    let v = value.clamp(0.0, 1.0);
+    std::array::from_fn(|c| {
+        let own = off[c] + (on[c] - off[c]) * v;
+        if playing { own.max(play[c]) } else { own }
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepMode {
     /// Single Phase input — step index = floor(phase * num_steps).
@@ -38,6 +58,8 @@ pub struct StepSequencerConfig {
     values: Option<Vec<f32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lights: Option<Lights>,
 }
 
 impl StepSequencerConfig {
@@ -48,6 +70,23 @@ impl StepSequencerConfig {
 
     pub fn to_value(&self) -> serde_json::Value {
         serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// An update that only changes the colours of the lights.
+    pub fn lights_only(lights: Lights) -> Self {
+        Self { lights: Some(lights), ..Self::default() }
+    }
+
+    pub fn steps(&self) -> Option<usize> {
+        self.values.as_ref().map(|v| v.len()).filter(|n| *n > 0)
+    }
+
+    pub fn step_mode(&self) -> Option<StepMode> {
+        self.mode.as_deref().map(|m| if m == "trigger" { StepMode::Trigger } else { StepMode::Phase })
+    }
+
+    pub fn lights(&self) -> Option<Lights> {
+        self.lights
     }
 }
 
@@ -75,29 +114,41 @@ pub struct StepSequencerProcessNode {
     reset_in: f32,
     prev_reset_in: f32,
     trigger_out: f32,
+    /// The lanes of the `toggle` bus and whether each was high last tick.
+    toggle_in: Vec<f32>,
+    toggle_was_high: Vec<bool>,
+    lights: Lights,
     inputs: Vec<PortDef>,
     outputs: Vec<PortDef>,
 }
 
 /// The ports, stated once: the widget builds its own from this, so the two
 /// halves cannot disagree.
-pub fn ports_for(mode: StepMode) -> (Vec<PortDef>, Vec<PortDef>) {
-    let inputs = match mode {
+///
+/// `toggle` and `lights` are buses with one lane per step, so a row of
+/// buttons sets the pattern and a row of LEDs shows it with one wire each.
+pub fn ports_for(mode: StepMode, steps: usize) -> (Vec<PortDef>, Vec<PortDef>) {
+    let mut inputs = match mode {
         StepMode::Phase => vec![PortDef::new("phase", PortType::Phase)],
         StepMode::Trigger => vec![
             PortDef::new("trigger", PortType::Logic),
             PortDef::new("reset", PortType::Logic),
         ],
     };
+    inputs.push(PortDef::new("toggle", PortType::Any).with_lanes(steps).apart());
     (
         inputs,
         vec![
             PortDef::new("trigger", PortType::Logic),
             PortDef::new("out", PortType::Untyped),
             PortDef::new("step", PortType::Untyped),
+            PortDef::new("lights", PortType::Color).with_lanes(steps).apart(),
         ],
     )
 }
+
+/// Float channels of the outputs before the `lights` bus.
+const OWN_OUTPUTS: usize = 3;
 
 impl StepSequencerProcessNode {
     pub fn new(id: NodeId) -> Self {
@@ -114,10 +165,13 @@ impl StepSequencerProcessNode {
             reset_in: 0.0,
             prev_reset_in: 0.0,
             trigger_out: 0.0,
+            toggle_in: vec![0.0; DEFAULT_STEPS],
+            toggle_was_high: vec![false; DEFAULT_STEPS],
+            lights: DEFAULT_LIGHTS,
             inputs: Vec::new(),
-            outputs: ports_for(StepMode::Phase).1,
+            outputs: Vec::new(),
         };
-        node.rebuild_inputs();
+        node.rebuild_ports();
         node
     }
 
@@ -128,20 +182,43 @@ impl StepSequencerProcessNode {
     fn set_num_steps(&mut self, n: usize) {
         let n = n.max(1);
         self.values.resize(n, 0.0);
+        self.rebuild_ports();
         if self.current_step >= n {
             self.current_step = 0;
             self.prev_step = None;
         }
     }
 
-    fn rebuild_inputs(&mut self) {
-        self.inputs = ports_for(self.mode).0;
+    fn rebuild_ports(&mut self) {
+        (self.inputs, self.outputs) = ports_for(self.mode, self.values.len());
+        self.toggle_in.resize(self.values.len(), 0.0);
+        self.toggle_was_high.resize(self.values.len(), false);
+    }
+
+    /// Float channels of the inputs before the `toggle` bus.
+    fn own_inputs(&self) -> usize {
+        match self.mode {
+            StepMode::Phase => 1,
+            StepMode::Trigger => 2,
+        }
+    }
+
+    /// A rise on a lane of `toggle` switches that step: a set step goes to 0,
+    /// an empty one to full.
+    fn take_toggles(&mut self) {
+        for ((value, input), was_high) in self.values.iter_mut().zip(&self.toggle_in).zip(&mut self.toggle_was_high) {
+            let high = *input >= 0.5;
+            if high && !*was_high {
+                *value = if *value > 0.0 { 0.0 } else { 1.0 };
+            }
+            *was_high = high;
+        }
     }
 
     fn set_mode(&mut self, m: StepMode) {
         if m == self.mode { return; }
         self.mode = m;
-        self.rebuild_inputs();
+        self.rebuild_ports();
         self.phase_in = 0.0;
         self.trigger_in = 0.0;
         self.prev_trigger_in = 0.0;
@@ -155,6 +232,9 @@ impl StepSequencerProcessNode {
 }
 
 impl ProcessNode for StepSequencerProcessNode {
+    // The node has buses of its own, one lane per step.
+    fn max_lanes(&self) -> usize { 1 }
+
     fn node_id(&self) -> NodeId { self.id }
     fn type_name(&self) -> &'static str { "Step Sequencer" }
     fn inputs(&self) -> &[PortDef] { &self.inputs }
@@ -165,7 +245,7 @@ impl ProcessNode for StepSequencerProcessNode {
             (StepMode::Phase, 0) => self.phase_in,
             (StepMode::Trigger, 0) => self.trigger_in,
             (StepMode::Trigger, 1) => self.reset_in,
-            _ => 0.0,
+            (_, i) => i.checked_sub(self.own_inputs()).and_then(|k| self.toggle_in.get(k)).copied().unwrap_or(0.0),
         }
     }
 
@@ -182,11 +262,17 @@ impl ProcessNode for StepSequencerProcessNode {
             (StepMode::Trigger, 1) => {
                 self.reset_in = value;
             }
-            _ => {}
+            (_, i) => {
+                if let Some(slot) = i.checked_sub(self.own_inputs()).and_then(|k| self.toggle_in.get_mut(k)) {
+                    *slot = value;
+                }
+            }
         }
     }
 
     fn process(&mut self) {
+        // Before the early return: the pattern is set while nothing plays it.
+        self.take_toggles();
         if !self.active {
             self.trigger_out = 0.0;
             return;
@@ -245,7 +331,10 @@ impl ProcessNode for StepSequencerProcessNode {
             0 => self.trigger_out,
             1 => self.values[self.current_step],
             2 => self.current_step as f32,
-            _ => 0.0,
+            ch => {
+                let (step, channel) = ((ch - OWN_OUTPUTS) / 3, (ch - OWN_OUTPUTS) % 3);
+                self.values.get(step).map_or(0.0, |v| light(&self.lights, *v, self.active && step == self.current_step)[channel])
+            }
         }
     }
 
@@ -290,23 +379,28 @@ impl ProcessNode for StepSequencerProcessNode {
                 StepMode::Phase => "phase",
                 StepMode::Trigger => "trigger",
             }.to_string()),
+            lights: Some(self.lights),
         }.to_value())
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
         let cfg = StepSequencerConfig::from_value(data);
+        if let Some(lights) = cfg.lights {
+            self.lights = lights;
+        }
+        if let Some(m) = cfg.step_mode() {
+            self.set_mode(m);
+        }
         if let Some(vals) = cfg.values {
             self.values = vals;
             if self.values.is_empty() {
                 self.values = vec![0.0; DEFAULT_STEPS];
             }
-        }
-        if let Some(s) = cfg.mode {
-            let m = match s.as_str() {
-                "trigger" => StepMode::Trigger,
-                _ => StepMode::Phase,
-            };
-            self.set_mode(m);
+            self.rebuild_ports();
+            if self.current_step >= self.values.len() {
+                self.current_step = 0;
+                self.prev_step = None;
+            }
         }
     }
 
@@ -326,12 +420,64 @@ mod config_tests {
 
     #[test]
     fn the_hand_written_save_shape_loads_and_saves_unchanged() {
-        let saved = serde_json::json!({ "values": [0.0, 0.5, 1.0, 0.25], "mode": "trigger" });
+        let saved = serde_json::json!({ "values": [0.0, 0.5, 1.0, 0.25], "mode": "trigger", "lights": DEFAULT_LIGHTS });
         let mut n = StepSequencerProcessNode::new(NodeId(1));
         n.load_data(&saved);
         assert_eq!(n.values, vec![0.0, 0.5, 1.0, 0.25]);
         assert_eq!(n.mode, StepMode::Trigger);
         assert_eq!(n.save_data(), Some(saved));
+    }
+
+    #[test]
+    fn a_rise_on_a_lane_of_toggle_switches_that_step_also_while_nothing_plays() {
+        let mut n = StepSequencerProcessNode::new(NodeId(1));
+        let toggle = port_base_index(n.inputs(), 1);
+        assert_eq!((n.inputs()[1].name.as_str(), n.inputs()[1].lanes), ("toggle", 8));
+        n.write_input(toggle + 2, 1.0);
+        n.process();
+        n.process();
+        assert_eq!(n.values[2], 1.0, "held down it switches once");
+        n.write_input(toggle + 2, 0.0);
+        n.process();
+        n.write_input(toggle + 2, 1.0);
+        n.process();
+        assert_eq!(n.values, vec![0.0; 8]);
+        n.set_param(100 + 5, ParamValue::Float(0.3));
+        n.write_input(toggle + 5, 1.0);
+        n.process();
+        assert_eq!(n.values[5], 0.0, "a step drawn part way counts as set");
+    }
+
+    #[test]
+    fn the_buses_are_as_wide_as_the_sequence_in_both_modes() {
+        let mut n = StepSequencerProcessNode::new(NodeId(1));
+        n.set_param(0, ParamValue::Int(16));
+        assert_eq!((n.inputs()[1].lanes, n.outputs()[3].lanes), (16, 16));
+        n.set_param(1, ParamValue::Choice(StepMode::Trigger.to_index()));
+        assert_eq!((n.inputs()[2].name.as_str(), n.inputs()[2].lanes), ("toggle", 16));
+        n.write_input(port_base_index(n.inputs(), 2) + 15, 1.0);
+        n.process();
+        assert_eq!(n.values[15], 1.0);
+        n.load_data(&serde_json::json!({ "values": [0.0, 1.0, 0.0] }));
+        assert_eq!((n.inputs()[2].lanes, n.outputs()[3].lanes), (3, 3));
+    }
+
+    #[test]
+    fn lights_show_the_pattern_and_the_step_being_played() {
+        let mut n = StepSequencerProcessNode::new(NodeId(1));
+        n.set_param(100 + 1, ParamValue::Float(1.0));
+        let lights = port_base_index(n.outputs(), 3);
+        let color = |n: &StepSequencerProcessNode, step: usize| [0, 1, 2].map(|c| n.read_output(lights + step * 3 + c));
+        assert_eq!(color(&n, 0), [0.0, 0.0, 0.0], "nothing plays yet, so no position");
+        assert_eq!(color(&n, 1), [0.0, 1.0, 0.0]);
+        n.write_input(0, 0.0);
+        n.process();
+        assert_eq!(color(&n, 0), [1.0, 0.0, 0.0], "the position on an empty step");
+        n.write_input(0, 1.5 / 8.0);
+        n.process();
+        assert_eq!(color(&n, 1), [1.0, 1.0, 0.0], "the position on a set step shows both");
+        assert_eq!(color(&n, 0), [0.0, 0.0, 0.0]);
+        assert_eq!(light(&DEFAULT_LIGHTS, 0.5, false), [0.0, 0.5, 0.0]);
     }
 
     #[test]
