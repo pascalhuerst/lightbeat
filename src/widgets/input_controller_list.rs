@@ -353,11 +353,26 @@ fn show_inputs_table(
         ui.ctx().request_repaint();
     }
 
+    let order: Vec<u32> = c.inputs.iter().map(|i| i.id).collect();
+    let selection_id = ui.id().with(("input_selection", c.id));
+    let mut selection = setup_ui::RowSelection::load(ui, selection_id, &order);
+    if selection.len() > 0 {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(format!("{} selected", selection.len())).strong());
+            ui.colored_label(theme::TEXT_DIM, "Mode, FB and Delete on one of them apply to all of them");
+            if ui.button("Clear selection").clicked() {
+                selection.clear();
+            }
+        });
+    }
+    let selection = &mut selection;
+
     let table = TableBuilder::new(ui)
         .striped(true)
         .resizable(true)
         .vscroll(true)
         .max_scroll_height(260.0)
+        .column(Column::exact(24.0))                             // selection
         .column(Column::remainder().at_least(120.0).clip(true)) // Name
         .column(Column::remainder().at_least(120.0).clip(true)) // Source
         .column(Column::initial(140.0).at_least(80.0))          // Mode
@@ -380,6 +395,7 @@ fn show_inputs_table(
 
     table
         .header(20.0, |mut header| {
+            header.col(|ui| selection.header_checkbox(ui, &order));
             header.col(|ui| { ui.strong("Name"); });
             header.col(|ui| { ui.strong("Source"); });
             header.col(|ui| { ui.strong("Mode"); });
@@ -414,6 +430,8 @@ fn show_inputs_table(
                 let this_armed = armed_relearn == Some(input.id);
 
                 body.row(22.0, |mut row| {
+                    row.set_selected(selection.contains(input.id));
+                    row.col(|ui| selection.row_checkbox(ui, &order, input.id));
                     // Name — always editable so the user can tidy up factory
                     // labels to match their workflow.
                     row.col(|ui| {
@@ -484,7 +502,18 @@ fn show_inputs_table(
                                 }
                             });
                         if mode != prev {
-                            set_mode.push((c.id, input.id, mode));
+                            // Of the selected rows only those that can be
+                            // read this way follow: an encoder has no press,
+                            // and a plain on/off source is a button already.
+                            let fits = |other: &crate::input_controller::LearnedInput| match mode {
+                                InputBindingMode::Value => true,
+                                InputBindingMode::Button => !other.source.is_encoder() && !other.source.is_binary(),
+                                InputBindingMode::TriggerOnPress | InputBindingMode::TriggerOnRelease => !other.source.is_encoder(),
+                            };
+                            let targets = selection.targets(input.id);
+                            set_mode.extend(
+                                c.inputs.iter().filter(|i| targets.contains(&i.id) && fits(i)).map(|i| (c.id, i.id, mode)),
+                            );
                         }
                     });
                     row.col(|ui| {
@@ -507,7 +536,7 @@ fn show_inputs_table(
                                 .on_hover_text("Feedback for this mapping")
                                 .changed()
                             {
-                                set_feedback_disabled.push((c.id, input.id, !enabled));
+                                set_feedback_disabled.extend(selection.targets(input.id).into_iter().map(|id| (c.id, id, !enabled)));
                             }
                         });
                     }
@@ -533,12 +562,13 @@ fn show_inputs_table(
                     // possible via Learn (generic) or Reset to factory.
                     row.col(|ui| {
                         if setup_ui::delete_button(ui, "Delete input") {
-                            remove_input.push((c.id, input.id));
+                            remove_input.extend(selection.targets(input.id).into_iter().map(|id| (c.id, id)));
                         }
                     });
                 });
             }
         });
+    selection.clone().store(ui, selection_id);
 }
 
 fn show_debug_panel(
