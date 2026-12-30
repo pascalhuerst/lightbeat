@@ -123,12 +123,12 @@ impl ProcessNode for InputControllerProcessNode {
         let expected_out_len = n + 2;
         let out_layout_changed = self.outputs.len() != expected_out_len
             || self.outputs.iter().skip(2).zip(c.inputs.iter())
-                .any(|(p, i)| p.name != i.name || p.port_type != port_type_for(&i.source));
+                .any(|(p, i)| p.name != i.name || p.port_type != port_type_for(i));
         if out_layout_changed {
             self.outputs = base_outputs()
                 .into_iter()
                 .chain(c.inputs.iter().map(|i| {
-                    PortDef::new(i.name.clone(), port_type_for(&i.source))
+                    PortDef::new(i.name.clone(), port_type_for(i))
                 }))
                 .collect();
             self.output_values = vec![0.0; n];
@@ -151,12 +151,12 @@ impl ProcessNode for InputControllerProcessNode {
             || self.inputs.iter().zip(desired_mapping.iter())
                 .any(|(p, &idx)| {
                     let i = &c.inputs[idx];
-                    p.name != i.name || p.port_type != port_type_for(&i.source)
+                    p.name != i.name || p.port_type != feedback_type_for(i)
                 });
         if in_layout_changed {
             self.inputs = desired_mapping.iter().map(|&idx| {
                 let i = &c.inputs[idx];
-                PortDef::new(i.name.clone(), port_type_for(&i.source))
+                PortDef::new(i.name.clone(), feedback_type_for(i))
             }).collect();
             self.input_values = vec![0.0; desired_mapping.len()];
             self.feedback_input_mapping_idx = desired_mapping;
@@ -184,6 +184,7 @@ impl ProcessNode for InputControllerProcessNode {
             let prev = self.cache[idx].prev_value;
             let out = match input.mode {
                 InputBindingMode::Value => raw,
+                InputBindingMode::Button => level(raw > 0.5),
                 InputBindingMode::TriggerOnPress => {
                     if raw > 0.5 && prev <= 0.5 { 1.0 } else { 0.0 }
                 }
@@ -255,32 +256,56 @@ pub fn base_outputs() -> Vec<PortDef> {
 }
 
 /// The type of a learned input's port, for both halves of the node.
-pub fn port_type_for(source: &crate::input_controller::InputSource) -> PortType {
-    if source.is_binary() {
+pub fn port_type_for(input: &crate::input_controller::LearnedInput) -> PortType {
+    if input.is_button() {
         PortType::Logic
-    } else if source.wraps() {
+    } else if input.source.wraps() {
         PortType::Phase
     } else {
         PortType::Untyped
     }
 }
 
+/// The type of the port that lights an input's LED. A button's LED takes a
+/// state as well as a level (the Launchpad's have four), so it is not typed.
+pub fn feedback_type_for(input: &crate::input_controller::LearnedInput) -> PortType {
+    if input.is_button() { PortType::Any } else { port_type_for(input) }
+}
+
 #[cfg(test)]
 mod port_type_tests {
     use super::*;
-    use crate::input_controller::InputSource;
+    use crate::input_controller::{InputSource, LearnedInput};
     use crate::input_controller::midi::MidiSource;
     use crate::input_controller::x1::{X1ButtonId, X1EncoderId, X1PotId, X1Source};
 
     #[test]
     fn an_endless_x1_encoder_is_a_phase_and_everything_that_stops_is_a_number() {
-        let x1 = |s| port_type_for(&InputSource::X1(s));
+        let input = |source, mode| LearnedInput { id: 1, name: String::new(), source, mode, disable_feedback: false };
+        let x1 = |s| port_type_for(&input(InputSource::X1(s), InputBindingMode::Value));
         assert_eq!(x1(X1Source::Encoder(X1EncoderId::Deck1Browse)), PortType::Phase);
         assert_eq!(x1(X1Source::Pot(X1PotId::Deck1DryWet)), PortType::Untyped);
         assert_eq!(x1(X1Source::Button(X1ButtonId::Deck1On)), PortType::Logic);
         // A MIDI relative encoder is added up between 0 and 1 and stops there.
-        let midi = |s| port_type_for(&InputSource::Midi(s));
+        let midi = |s| port_type_for(&input(InputSource::Midi(s), InputBindingMode::Value));
         assert_eq!(midi(MidiSource::CcRelative { channel: 1, controller: 14 }), PortType::Untyped);
         assert_eq!(midi(MidiSource::Cc { channel: 1, controller: 14 }), PortType::Untyped);
+    }
+
+    #[test]
+    fn a_control_read_as_a_button_or_a_trigger_is_logic_and_its_led_takes_anything() {
+        let pad = |mode| LearnedInput {
+            id: 1,
+            name: String::new(),
+            source: InputSource::Midi(MidiSource::NoteVelocity { channel: 1, note: 0 }),
+            mode,
+            disable_feedback: false,
+        };
+        assert_eq!(port_type_for(&pad(InputBindingMode::Value)), PortType::Untyped);
+        assert_eq!(feedback_type_for(&pad(InputBindingMode::Value)), PortType::Untyped);
+        for mode in [InputBindingMode::Button, InputBindingMode::TriggerOnPress, InputBindingMode::TriggerOnRelease] {
+            assert_eq!(port_type_for(&pad(mode)), PortType::Logic);
+            assert_eq!(feedback_type_for(&pad(mode)), PortType::Any);
+        }
     }
 }

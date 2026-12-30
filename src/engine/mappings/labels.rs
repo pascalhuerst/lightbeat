@@ -56,7 +56,7 @@ impl SetupNames {
                 inputs: c
                     .inputs
                     .iter()
-                    .map(|i| InputNames { id: i.id, name: i.name.clone(), binary: i.source.is_binary() })
+                    .map(|i| InputNames { id: i.id, name: i.name.clone(), binary: i.is_button() })
                     .collect(),
             })
             .collect();
