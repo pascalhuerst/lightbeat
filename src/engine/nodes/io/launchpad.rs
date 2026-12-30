@@ -63,7 +63,7 @@ pub fn ports() -> (Vec<PortDef>, Vec<PortDef>) {
 /// 64 lanes (Bus Pick by row * 8 + column), while a row bus cannot be turned
 /// into another (Bus Merge takes single wires only).
 fn outputs_with_status_and_bus(mut outputs: Vec<PortDef>) -> Vec<PortDef> {
-    outputs.insert(0, PortDef::new("pads", PortType::Untyped).with_lanes(pad_lanes()));
+    outputs.insert(0, PortDef::new("pads", PortType::Untyped).with_lanes(pad_lanes()).apart());
     with_status_port(outputs)
 }
 

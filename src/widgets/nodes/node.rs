@@ -475,8 +475,7 @@ impl dyn NodeWidget {
             PortDir::Input => self.ui_inputs_full(),
             PortDir::Output => self.ui_outputs(),
         };
-        let types: Vec<crate::engine::types::PortType> = ports.iter().map(|p| p.def.port_type).collect();
-        port_pos_in(rect, &self.layout(), dir, &types, &self.hidden_ports(dir), index, zoom)
+        port_pos_in(rect, &self.layout(), dir, &PortSlot::of(&ports), &self.hidden_ports(dir), index, zoom)
     }
 
     /// Starts the promoted list with `default_promoted`. Only for a node the
@@ -632,13 +631,27 @@ impl NodeLayout {
     }
 }
 
+/// What the layout of a node's ports needs to know of one port.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PortSlot {
+    pub port_type: crate::engine::types::PortType,
+    /// See `PortDef::apart`.
+    pub apart: bool,
+}
+
+impl PortSlot {
+    pub fn of(ports: &[UiPortDef]) -> Vec<Self> {
+        ports.iter().map(|p| Self { port_type: p.def.port_type, apart: p.def.apart }).collect()
+    }
+}
+
 /// Port position for a node drawn in `rect` (screen space) with `layout`.
 /// Hidden ports take no room: the others close up around them.
 pub fn port_pos_in(
     rect: Rect,
     layout: &NodeLayout,
     dir: PortDir,
-    port_types: &[crate::engine::types::PortType],
+    port_types: &[PortSlot],
     hidden: &[bool],
     index: usize,
     zoom: f32,
@@ -658,11 +671,7 @@ pub fn port_pos_in(
 }
 
 /// The types of the ports that are not hidden, and where `index` sits among them.
-fn visible_ports(
-    port_types: &[crate::engine::types::PortType],
-    hidden: &[bool],
-    index: usize,
-) -> (Vec<crate::engine::types::PortType>, usize) {
+fn visible_ports(port_types: &[PortSlot], hidden: &[bool], index: usize) -> (Vec<PortSlot>, usize) {
     if hidden.iter().all(|h| !h) {
         return (port_types.to_vec(), index);
     }
@@ -674,8 +683,8 @@ fn visible_ports(
 /// Smallest height that shows every port of a node with this layout.
 fn ports_min_height(
     layout: &NodeLayout,
-    input_types: &[crate::engine::types::PortType],
-    output_types: &[crate::engine::types::PortType],
+    input_types: &[PortSlot],
+    output_types: &[PortSlot],
 ) -> f32 {
     if layout.centre_single_port && input_types.len() <= 1 && output_types.len() <= 1 {
         return layout.content_top + PORT_SPACING;
@@ -689,8 +698,8 @@ fn ports_min_height(
 /// user has resized it, and never less than its ports need.
 pub fn node_size(node: &dyn NodeWidget, size_override: Option<Vec2>) -> Vec2 {
     let layout = node.layout();
-    let in_types: Vec<_> = node.ui_inputs_full().iter().map(|p| p.def.port_type).collect();
-    let out_types: Vec<_> = node.ui_outputs().iter().map(|p| p.def.port_type).collect();
+    let in_types = PortSlot::of(&node.ui_inputs_full());
+    let out_types = PortSlot::of(&node.ui_outputs());
     let (in_types, _) = visible_ports(&in_types, &node.hidden_ports(PortDir::Input), 0);
     let (out_types, _) = visible_ports(&out_types, &node.hidden_ports(PortDir::Output), 0);
     let min_w = node.min_width() + layout.gutter_left + layout.gutter_right;
@@ -738,21 +747,25 @@ pub fn title_bar_rect(rect: Rect, layout: &NodeLayout, zoom: f32) -> Rect {
 pub const PORT_GROUP_SIZE: usize = 8;
 
 /// Compute a per-port Y-offset (unscaled pixels, relative to
-/// `PORT_START_Y`) for a list of ports given their types. A gap is
-/// inserted every `PORT_GROUP_SIZE` ports within a run of one `PortType`;
-/// a change of type adds none. The returned vec
-/// has `types.len() + 1` entries — the extra trailing value is the
-/// cumulative height (used by `ports_height`).
-fn compute_port_offsets(types: &[crate::engine::types::PortType]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(types.len() + 1);
+/// `PORT_START_Y`) for a list of ports. A gap is inserted every
+/// `PORT_GROUP_SIZE` ports within a run of one `PortType`; a change of type
+/// adds none. A port that stands apart is no part of a run: it gets a gap
+/// to a neighbour of its own type and the count starts over after it. The
+/// returned vec has `ports.len() + 1` entries; the extra trailing value is
+/// the cumulative height (used by `ports_min_height`).
+fn compute_port_offsets(ports: &[PortSlot]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(ports.len() + 1);
     let mut y = 0.0f32;
-    let mut prev: Option<crate::engine::types::PortType> = None;
+    let mut prev: Option<PortSlot> = None;
     let mut run_idx = 0usize;
-    for &t in types {
-        if let Some(pt) = prev {
-            if pt != t {
+    for &port in ports {
+        if let Some(before) = prev {
+            if before.port_type != port.port_type {
                 // The port colours already tell the types apart, so a new
                 // type only starts a new run of groups, with no gap.
+                run_idx = 0;
+            } else if before.apart || port.apart {
+                y += PORT_SPACING;
                 run_idx = 0;
             } else if run_idx != 0 && run_idx.is_multiple_of(PORT_GROUP_SIZE) {
                 // Group break within a homogeneous run.
@@ -762,7 +775,7 @@ fn compute_port_offsets(types: &[crate::engine::types::PortType]) -> Vec<f32> {
         out.push(y);
         y += PORT_SPACING;
         run_idx += 1;
-        prev = Some(t);
+        prev = Some(port);
     }
     out.push(y); // cumulative height
     out
@@ -785,6 +798,10 @@ mod layout_tests {
     use super::*;
     use crate::engine::types::PortType;
 
+    fn slots(types: &[PortType]) -> Vec<PortSlot> {
+        types.iter().map(|t| PortSlot { port_type: *t, apart: false }).collect()
+    }
+
     fn rect() -> Rect {
         Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(120.0, 80.0))
     }
@@ -796,11 +813,11 @@ mod layout_tests {
         assert!(l.toggle && !l.bare && l.show_title);
         // First of two input ports: 38 px below the top; the second 22 px lower.
         let types = [PortType::Untyped, PortType::Untyped];
-        let p0 = port_pos_in(rect(), &l, PortDir::Input, &types, &[], 0, 1.0);
-        let p1 = port_pos_in(rect(), &l, PortDir::Input, &types, &[], 1, 1.0);
+        let p0 = port_pos_in(rect(), &l, PortDir::Input, &slots(&types), &[], 0, 1.0);
+        let p1 = port_pos_in(rect(), &l, PortDir::Input, &slots(&types), &[], 1, 1.0);
         assert_eq!((p0.x, p0.y, p1.y), (100.0, 88.0, 110.0));
         // Outputs sit on the right edge, and everything scales with zoom.
-        let out = port_pos_in(rect(), &l, PortDir::Output, &types, &[], 0, 2.0);
+        let out = port_pos_in(rect(), &l, PortDir::Output, &slots(&types), &[], 0, 2.0);
         assert_eq!((out.x, out.y), (220.0, 50.0 + 38.0 * 2.0));
     }
 
@@ -808,21 +825,41 @@ mod layout_tests {
     fn a_compact_node_centres_a_lone_port_on_its_content() {
         let l = NodeLayout::compact();
         let one = [PortType::Logic];
-        let p = port_pos_in(rect(), &l, PortDir::Output, &one, &[], 0, 1.0);
+        let p = port_pos_in(rect(), &l, PortDir::Output, &slots(&one), &[], 0, 1.0);
         // Content runs from 14 px below the top to the bottom edge.
         assert_eq!((p.x, p.y), (220.0, 50.0 + 14.0 + (80.0 - 14.0) / 2.0));
         // Input and output of a button line up on the same height.
-        let q = port_pos_in(rect(), &l, PortDir::Input, &one, &[], 0, 1.0);
+        let q = port_pos_in(rect(), &l, PortDir::Input, &slots(&one), &[], 0, 1.0);
         assert_eq!(p.y, q.y);
     }
 
     #[test]
     fn ports_of_different_types_sit_next_to_each_other_and_long_runs_still_break_into_groups() {
         use crate::engine::types::PortType::{Logic, Untyped};
-        let tight = compute_port_offsets(&[Logic, Untyped, Untyped]);
+        let tight = compute_port_offsets(&slots(&[Logic, Untyped, Untyped]));
         assert_eq!(tight, vec![0.0, PORT_SPACING, 2.0 * PORT_SPACING, 3.0 * PORT_SPACING]);
-        let long = compute_port_offsets(&[Untyped; 9]);
+        let long = compute_port_offsets(&slots(&[Untyped; 9]));
         assert_eq!(long[8], 9.0 * PORT_SPACING, "a blank slot after the eighth");
+    }
+
+    #[test]
+    fn a_port_that_stands_apart_is_not_counted_into_the_group_next_to_it() {
+        use crate::engine::types::PortType::{Logic, Untyped};
+        // A bus and the eight outputs it gathers: the bus alone, then all eight together.
+        let mut bank = slots(&[Logic; 9]);
+        bank[0].apart = true;
+        let at = compute_port_offsets(&bank);
+        assert_eq!(at[1], 2.0 * PORT_SPACING, "a blank slot after the bus");
+        assert_eq!(at[8] - at[1], 7.0 * PORT_SPACING, "and none inside the eight");
+        // Sixteen after it break after the eighth of them, not the seventh.
+        let mut wide = slots(&[Logic; 17]);
+        wide[0].apart = true;
+        let at = compute_port_offsets(&wide);
+        assert_eq!((at[8] - at[1], at[9] - at[8]), (7.0 * PORT_SPACING, 2.0 * PORT_SPACING));
+        // Next to another type the colours tell them apart: no gap.
+        let mut mixed = slots(&[Logic, Untyped, Untyped]);
+        mixed[0].apart = true;
+        assert_eq!(compute_port_offsets(&mixed)[1], PORT_SPACING);
     }
 
     #[test]
@@ -850,8 +887,8 @@ mod layout_tests {
     fn several_ports_on_a_compact_node_hang_from_just_under_the_header() {
         let l = NodeLayout::compact();
         let two = [PortType::Untyped, PortType::Untyped];
-        let p0 = port_pos_in(rect(), &l, PortDir::Output, &two, &[], 0, 1.0);
-        let p1 = port_pos_in(rect(), &l, PortDir::Output, &two, &[], 1, 1.0);
+        let p0 = port_pos_in(rect(), &l, PortDir::Output, &slots(&two), &[], 0, 1.0);
+        let p1 = port_pos_in(rect(), &l, PortDir::Output, &slots(&two), &[], 1, 1.0);
         assert_eq!(p0.y, 50.0 + 26.0);
         assert_eq!(p1.y - p0.y, PORT_SPACING);
     }

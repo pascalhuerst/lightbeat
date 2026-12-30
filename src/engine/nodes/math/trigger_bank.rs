@@ -37,7 +37,7 @@ pub fn ports_for(n: usize) -> (Vec<PortDef>, Vec<PortDef>) {
     let triggers = (0..n).map(|i| PortDef::new(format!("trigger {}", i + 1), PortType::Logic));
     (
         (0..n).map(|i| PortDef::new(format!("in {}", i + 1), PortType::Untyped)).collect(),
-        std::iter::once(PortDef::new("bus", PortType::Logic).with_lanes(n)).chain(triggers).collect(),
+        std::iter::once(PortDef::new("bus", PortType::Logic).with_lanes(n).apart()).chain(triggers).collect(),
     )
 }
 

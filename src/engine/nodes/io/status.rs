@@ -7,7 +7,7 @@ use crate::engine::types::{PortDef, PortType};
 use crate::input_controller::{ConnectionStatus, ControllerRuntime, InputControllerKind};
 
 pub fn status_port() -> PortDef {
-    PortDef::new("connected", PortType::Logic)
+    PortDef::new("connected", PortType::Logic).apart()
 }
 
 /// Prepend the status port to a node's own output layout.
