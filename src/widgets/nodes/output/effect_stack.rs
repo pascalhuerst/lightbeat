@@ -52,6 +52,7 @@ struct StackDisplaySnapshot {
     levels: Vec<(u64, f32)>,
     scenes: Option<(Vec<(u64, f32)>, usize)>,
     scene_wired: bool,
+    muted: bool,
 }
 
 /// A row of the layer list and of the header, unzoomed.
@@ -251,6 +252,7 @@ impl EffectStackWidget {
             levels: d.levels.clone(),
             scenes: d.scenes.clone(),
             scene_wired: d.scene_wired,
+            muted: d.muted,
         })
     }
 }
@@ -356,8 +358,9 @@ impl NodeWidget for EffectStackWidget {
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let detail = Detail::of(zoom);
-        let StackDisplaySnapshot { pixels, preview, rows, levels, scenes, scene_wired } =
-            self.display().unwrap_or(StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None, scene_wired: false });
+        let StackDisplaySnapshot { pixels, preview, rows, levels, scenes, scene_wired, muted } = self.display().unwrap_or(
+            StackDisplaySnapshot { pixels: 0, preview: Vec::new(), rows: 1, levels: Vec::new(), scenes: None, scene_wired: false, muted: false },
+        );
         let scenes_mode = self.config.mode == StackMode::Scenes;
         let on_surface = self.on_surface;
         let mut changed = false;
@@ -375,6 +378,8 @@ impl NodeWidget for EffectStackWidget {
                 }
                 if self.config.parent.is_empty() {
                     ui.colored_label(theme::SEM_WARNING, "not sent anywhere");
+                } else if muted {
+                    ui.colored_label(theme::SEM_WARNING, format!("{} muted in {}", egui_phosphor::regular::EYE_SLASH, self.config.parent));
                 } else if self.names.lock().contains(&self.config.parent) {
                     ui.colored_label(theme::TEXT_DIM, format!("{} {}  ·  {pixels} px", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
                 } else {
