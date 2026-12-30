@@ -1,36 +1,34 @@
 # Node: Effect Stack
-Collects the effects sent to it, blends them into one picture and writes that picture to the lights.
+Collects the effects and stacks sent to it and blends them into one picture.
 
 ## Why
-Effects do not touch the fixtures themselves. They draw a picture and hand it to a stack. The stack is the one place where pictures meet: it decides what is on top, how layers mix and how bright each one is, and it is the only thing that writes to your fixtures. That is why two effects can never fight over a light.
+Effects do not touch the fixtures. They draw a picture and hand it to a stack. The stack is the one place where pictures meet: it decides what is on top, how layers mix and how bright each one is. It only composes. Where the picture goes is decided by the Output you send it to.
 
-You need at least one stack for any effect to be seen. Make one stack per group of fixtures you want to treat as a whole, or build a tree of stacks to mix whole looks.
+For one effect on one set of lights you need no stack: send the effect straight to an Output. Use a stack as soon as you want to mix several, or a tree of stacks to mix whole looks.
 
 ## How
-- Link an effect to a stack by picking the stack's name in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
-- Name the stack in its inspector. The effects find it by that name.
+- Link an effect to a stack by picking the stack's name under "Send to" in the effect's inspector. There are no wires. The linked effects show in the stack's layer list, and the node and its effects glow in the same color.
+- Send the stack on with "Send to" in its own inspector: to an Output, which puts it on the lights, or to another stack, which blends it in. A stack that is sent nowhere draws nothing and says "not sent anywhere".
+- Name the stack in its inspector. The effects find it by that name. Stacks and Outputs need names of their own, all different.
 - Under the picture is a thin handle. Drag it up or down to give the picture or the list more room, double-click it to put it back. A list pulled down to less than one row is hidden and the node is the picture alone. Make the node taller and the picture grows with it.
 - On the Desk and on a front panel the picture is the point: a stack starts there with no list, and a small grip at the bottom edge shows the handle. Drag it up to bring the list. The Desk keeps its own split, apart from the one on the canvas.
 - The list is blended from the bottom up, and the top of the list is drawn on top. Each layer has a blend mode (Override, Add, Max, Min, Multiply), an opacity, and Mute and Solo.
 - Solo a layer to see only it, mute one to take it out for a while. Muted layers and layers nobody sees are not even drawn, which saves work.
-- Pick the groups the stack writes to in the Groups part of the inspector. Only a root stack, one that is not sent to another stack, writes to groups.
-- A root stack has an Output setting. "Fixtures (this computer)" is the usual one. "Network" writes nothing to the fixtures here: the finished picture is sent to another LightBeat, where a Remote Layer shows it, once you switch on "Send layers here" for that computer in View, Network. The stack still needs its groups, for the shape of the picture, and still shows it.
-- To mix whole looks, make several stacks and send them to a parent stack with "Send to". The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
+- To mix whole looks, make several stacks and send them to a parent stack. The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
+- The picture has the shape of the Output at the top of the tree: its groups or fixtures. The "Stack tree" in the inspector shows the way there.
 - Set the mode to Scenes to play one child at a time. The scene input picks which one, counted from 0 in the order of the list, and the fade input moves smoothly from the old scene to the new one. Without a wire on fade the change is a cut.
 - A smooth change of scene needs a phase: wire a Time to Phase through a Transition into fade, and set scene from a fader or a counter.
-- Wire a fader into amount to dim the whole stack. Wire the same fader on several stacks for a master.
+- Wire a fader into amount to dim the whole stack. For a master over what reaches the lights, use the amount of the Output.
 
 ## Inputs
-- amount: Scales the whole stack, 0 to 1. Not wired it is 1. A root stack at 0 is not drawn at all.
+- amount: Scales the whole stack, 0 to 1. Not wired it is 1. A stack at 0 is not drawn at all.
 - scene: In Scenes mode, the number of the scene to show. The first scene in the list is 0. It is rounded to a whole number and held to the scenes there are.
 - fade: In Scenes mode, a phase that fades from the old scene to the new one. At 0 the old one shows, at 1 the new one. Right after a scene change it is ignored for a few milliseconds, because whatever makes the phase restarts a moment later.
-
-## Settings
-- White: The level that a fixture set to a "separate" white gets on its white LEDs, 0 to 1. Only a root stack uses it, and of two roots on one fixture the later one wins.
 
 ## See
 - effect-stacks
 - phase
+- Output
 - Time to Phase
 
 # Node: Fill

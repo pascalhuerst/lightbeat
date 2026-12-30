@@ -26,16 +26,29 @@ use crate::theme;
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, node_identity};
 use crate::widgets::nodes::types::UiPortDef;
 
-/// The stacks in the graph and which stack each is sent to, kept up to date
-/// by the graph.
+/// The stacks and outputs in the graph and where each stack is sent, kept up
+/// to date by the graph. Stacks and outputs share one namespace, since both
+/// are sent to by name.
 #[derive(Debug, Default, Clone)]
 pub struct StackRegistry {
+    /// The Effect Stacks.
     pub names: Vec<String>,
-    /// Stack name to the name of the stack it is sent to.
+    pub outputs: Vec<String>,
+    /// Outputs something is sent to already; an output shows one source.
+    pub fed: std::collections::HashSet<String>,
+    /// Stack name to the name of the stack or output it is sent to.
     pub parent_of: std::collections::HashMap<String, String>,
 }
 
 impl StackRegistry {
+    pub fn all_names(&self) -> impl Iterator<Item = &String> {
+        self.names.iter().chain(&self.outputs)
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.all_names().any(|n| n == name)
+    }
+
     /// Every stack that is sent to `name`, directly or through others.
     pub fn descendants_of(&self, name: &str) -> std::collections::HashSet<String> {
         let mut found = std::collections::HashSet::new();
@@ -50,15 +63,17 @@ impl StackRegistry {
         found
     }
 
-    /// Every stack in tree order, roots first and each followed by what is
-    /// sent to it, with its depth. Stacks in a loop (the graph breaks those)
-    /// are left out rather than followed forever.
+    /// Outputs, then stacks sent nowhere, each followed by what is sent to
+    /// it, with its depth. Stacks in a loop (the graph breaks those) are left
+    /// out rather than followed forever.
     pub fn tree(&self) -> Vec<(usize, String)> {
         let mut out = Vec::new();
-        let is_root = |n: &String| self.parent_of.get(n).is_none_or(|p| p.is_empty() || !self.names.contains(p));
-        let mut stack: Vec<(usize, &String)> = self.names.iter().filter(|n| is_root(n)).rev().map(|n| (0, n)).collect();
+        let is_root = |n: &&String| self.parent_of.get(*n).is_none_or(|p| !self.contains(p));
+        let tops = self.outputs.iter().chain(self.names.iter().filter(is_root));
+        let mut stack: Vec<(usize, &String)> = tops.map(|n| (0, n)).collect();
+        stack.reverse();
         while let Some((depth, name)) = stack.pop() {
-            if out.len() > self.names.len() {
+            if out.len() > self.names.len() + self.outputs.len() {
                 break;
             }
             out.push((depth, name.clone()));
@@ -69,12 +84,84 @@ impl StackRegistry {
         out
     }
 
-    /// The stacks `name` may be sent to: not itself, and not one that is
-    /// (even indirectly) sent to it, which would make a loop.
-    pub fn parents_for(&self, name: &str) -> Vec<String> {
-        let below = self.descendants_of(name);
-        self.names.iter().filter(|n| n.as_str() != name && !below.contains(*n)).cloned().collect()
+    /// The outputs something can be sent to: the ones nothing feeds, and the
+    /// one it is sent to already.
+    fn open_outputs<'a>(&'a self, current: &'a str) -> impl Iterator<Item = &'a String> {
+        self.outputs.iter().filter(move |o| !self.fed.contains(*o) || o.as_str() == current)
     }
+
+    /// Where the stack `name`, sent to `current` now, may be sent: not to
+    /// itself, and not to a stack that is (even indirectly) sent to it, which
+    /// would make a loop.
+    pub fn parents_for(&self, name: &str, current: &str) -> Vec<String> {
+        let below = self.descendants_of(name);
+        let stacks = self.names.iter().filter(|n| n.as_str() != name && !below.contains(*n));
+        stacks.chain(self.open_outputs(current)).cloned().collect()
+    }
+
+    /// Where an effect sent to `current` now may be sent.
+    pub fn targets_for_effect(&self, current: &str) -> Vec<String> {
+        self.names.iter().chain(self.open_outputs(current)).cloned().collect()
+    }
+}
+
+/// What typing a name for a stack or an output comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NameVerdict {
+    /// Nothing to do: empty, or the name it has.
+    Same,
+    Taken,
+    New,
+}
+
+pub(super) fn name_verdict<'a>(typed: &str, current: &str, mut all: impl Iterator<Item = &'a String>) -> NameVerdict {
+    let typed = typed.trim();
+    if typed.is_empty() || typed == current {
+        NameVerdict::Same
+    } else if all.any(|n| n == typed) {
+        NameVerdict::Taken
+    } else {
+        NameVerdict::New
+    }
+}
+
+/// What a stack or an output says when another one has its name, which only a
+/// project from before names were checked can bring about.
+pub(super) const NAME_CLASH: &str = "name also used by another stack: rename one";
+
+/// The inspector's name field of a stack or an output. The name is what
+/// others find it by, so it changes when the typing is done, not with every
+/// letter: on the way to "Shelf 2" the text is "Shelf", and were that another
+/// node's name this one would take over what is sent to it. Returns the new
+/// name once it is to be taken.
+pub(super) fn link_name_field(ui: &mut Ui, id: NodeId, current: &str, names: &SharedStackNames) -> Option<String> {
+    let mut renamed = None;
+    ui.horizontal(|ui| {
+        ui.label("Name");
+        let buffer = ui.id().with(("link_name", id.0));
+        let pass = ui.ctx().cumulative_pass_nr();
+        let mut text = ui
+            .data(|d| d.get_temp::<(String, u64)>(buffer))
+            // Left over from an edit that was never finished (another node got selected).
+            .filter(|(_, drawn)| drawn + 1 >= pass)
+            .map_or_else(|| current.to_string(), |(text, _)| text);
+        let response = ui.text_edit_singleline(&mut text);
+        let verdict = name_verdict(&text, current, names.lock().all_names());
+        if response.lost_focus() {
+            ui.data_mut(|d| d.remove::<(String, u64)>(buffer));
+            if verdict == NameVerdict::New {
+                renamed = Some(text.trim().to_string());
+            }
+        } else if response.has_focus() {
+            ui.data_mut(|d| d.insert_temp(buffer, (text, pass)));
+        }
+        if verdict == NameVerdict::Taken {
+            ui.colored_label(theme::SEM_DANGER, "taken").on_hover_text(
+                "Another stack or output has this name. Things are sent to them by name, so each needs its own.",
+            );
+        }
+    });
+    renamed
 }
 
 pub type SharedStackNames = Arc<Mutex<StackRegistry>>;
@@ -152,7 +239,7 @@ pub const CHASE_LOOP: EffectSpec = EffectSpec {
 pub const REMOTE_LAYER: EffectSpec = EffectSpec {
     type_name: "Remote Layer",
     kind: "Remote",
-    description: "The image another LightBeat on the network sends from one of its Effect Stacks, as a layer of a stack here. Both computers need the same setup and groups.",
+    description: "The image another LightBeat on the network sends from one of its Outputs, as a layer of a stack here. Both computers need the same setup and groups.",
     inputs: Vec::new,
 };
 
@@ -278,7 +365,7 @@ impl EffectWidget {
         }
         ui.colored_label(
             theme::TEXT_DIM,
-            "The guest sets one of its root Effect Stacks to Output: Network and sends layers to this computer from View, Network.",
+            "The guest sets the target of one of its Outputs to Network and sends layers to this computer from View, Network.",
         );
         if let Some((guest, layer)) = picked {
             self.set_source(&guest, &layer);
@@ -366,7 +453,9 @@ impl NodeWidget for EffectWidget {
                 if self.stack.is_empty() {
                     ui.colored_label(theme::SEM_WARNING, "no stack");
                 } else if !linked {
-                    ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.stack));
+                    // It may be there and be sent nowhere, and so have no layout.
+                    let why = if self.names.lock().contains(&self.stack) { "not shown" } else { "not found" };
+                    ui.colored_label(theme::SEM_WARNING, format!("{} ({why})", self.stack));
                 } else {
                     ui.colored_label(theme::TEXT, &self.stack);
                 }
@@ -401,8 +490,8 @@ impl NodeWidget for EffectWidget {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Stack");
-            let names = self.names.lock().names.clone();
+            ui.label("Send to");
+            let names = self.names.lock().targets_for_effect(&self.stack);
             let current = if self.stack.is_empty() { "(none)".to_string() } else { self.stack.clone() };
             let mut picked: Option<String> = None;
             egui::ComboBox::from_id_salt(("effect_stack_pick", self.id.0))
@@ -426,9 +515,9 @@ impl NodeWidget for EffectWidget {
             self.show_source(ui, &layers, status.as_ref());
         }
         if !self.stack.is_empty() {
-            ui.colored_label(theme::TEXT_DIM, "Blend, opacity, order, mute and solo are set in the stack.");
+            ui.colored_label(theme::TEXT_DIM, "Sent to a stack, its blend, opacity, order, mute and solo are set there.");
         }
-        self.links.show(ui, "Go to stack");
+        self.links.show(ui, "Sent to");
     }
 }
 
@@ -445,6 +534,27 @@ mod tests {
         let tree = reg.tree();
         let tree: Vec<(usize, &str)> = tree.iter().map(|(d, n)| (*d, n.as_str())).collect();
         assert_eq!(tree, vec![(0, "Main"), (1, "Scenes"), (2, "Pulse"), (0, "Solo")]);
+
+        // An output is the top of its tree, and takes one source.
+        reg.outputs = vec!["Shelf".into(), "Floor".into()];
+        reg.parent_of.insert("Main".into(), "Shelf".into());
+        reg.fed.insert("Shelf".into());
+        let tree = reg.tree();
+        let tree: Vec<(usize, &str)> = tree.iter().map(|(d, n)| (*d, n.as_str())).collect();
+        assert_eq!(tree, vec![(0, "Shelf"), (1, "Main"), (2, "Scenes"), (3, "Pulse"), (0, "Floor"), (0, "Solo")]);
+        assert_eq!(reg.parents_for("Solo", ""), ["Main", "Scenes", "Pulse", "Floor"]);
+        assert_eq!(reg.parents_for("Main", "Shelf"), ["Solo", "Shelf", "Floor"]);
+        assert_eq!(reg.targets_for_effect(""), ["Main", "Scenes", "Pulse", "Solo", "Floor"]);
+    }
+
+    #[test]
+    fn a_typed_name_is_new_taken_or_nothing() {
+        use super::{NameVerdict, name_verdict};
+        let all = ["Shelf".to_string(), "Floor".to_string()];
+        assert_eq!(name_verdict("Floor", "Shelf", all.iter()), NameVerdict::Taken);
+        assert_eq!(name_verdict(" Wall ", "Shelf", all.iter()), NameVerdict::New);
+        assert_eq!(name_verdict("Shelf", "Shelf", all.iter()), NameVerdict::Same);
+        assert_eq!(name_verdict("  ", "Shelf", all.iter()), NameVerdict::Same);
     }
 
     use super::*;

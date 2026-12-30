@@ -13,7 +13,7 @@ pub enum WhiteMode {
     /// less saturated.
     Add,
     /// White is not made from the colour. R, G, B go out as they are and every
-    /// white gets the white level of the Effect Stack that writes the fixture.
+    /// white gets the white level of the Output that writes the fixture.
     Separate,
     /// Every white is as bright as the strongest of R, G and B, whatever the
     /// colour; R, G, B go out as they are. For a lamp that is only white,
@@ -280,7 +280,7 @@ pub struct Channel {
     /// - PanTilt: [pan, tilt] (0.0–1.0)
     /// - Raw: [v0, v1, ..., vN]
     pub values: Vec<f32>,
-    /// Level of the whites of a `Separate` layout, set by the Effect Stack
+    /// Level of the whites of a `Separate` layout, set by the Output
     /// that writes the object each frame. Not saved: it is live state.
     #[serde(skip)]
     pub white_level: f32,

@@ -583,16 +583,14 @@ mod tests {
             EffectWidget, RIPPLE_BURST, new_shared_stack_names,
         };
         use crate::widgets::nodes::output::effect_stack::EffectStackWidget;
-        use crate::widgets::group_context::new_shared_group_context;
         use crate::widgets::nodes::NodeGraph;
 
         fn graph() -> NodeGraph {
             let mut g = NodeGraph::new();
             let names = new_shared_stack_names();
             let stack_names = names.clone();
-            let ctx = new_shared_group_context();
             g.register_node("Effect", "Effect Stack", move |id| {
-                Box::new(EffectStackWidget::new(id, crate::engine::types::new_shared_state(3, 0), ctx.clone(), stack_names.clone()))
+                Box::new(EffectStackWidget::new(id, crate::engine::types::new_shared_state(3, 0), stack_names.clone()))
             });
             g.register_node("Effect", "Ripple Burst", move |id| {
                 Box::new(EffectWidget::new(id, crate::engine::types::new_shared_state(48, 0), RIPPLE_BURST, names.clone()))

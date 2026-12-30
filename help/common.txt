@@ -32,4 +32,4 @@
 - Type: What kind of signal the node works on. Auto picks it from the first wire you connect. A fixed type drops any wires that no longer fit.
 - Mode: Which of the node's ways of working is on. The ports and the other settings can change with it.
 - Operation: Turns the node into one of its siblings in place (Add into Sub, AND into OR, and so on). The other settings stay as they are.
-- Name: What the node is called. It is shown on the node and in lists. For most nodes it is only a label. Where other nodes find this one by its name, such as an Effect Stack or a Portal Send, changing it changes what is linked.
+- Name: What the node is called. It is shown on the node and in lists. For most nodes it is only a label. Where other nodes find this one by its name, such as an Effect Stack, an Output or a Portal Send, changing it changes what is linked.
