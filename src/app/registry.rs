@@ -1010,7 +1010,7 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["folded", "layers", "list_height", "mode", "name", "parent", "surface_list_height"]),
+        ("Effect Stack", &["folded", "layers", "list_height", "mode", "name", "parent", "scene_input", "surface_list_height"]),
         ("Output", &["fixture_ids", "group_ids", "group_names", "mode", "name", "priority", "senders", "target", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
@@ -1429,14 +1429,15 @@ mod tests {
                     let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
                     shared.lock().display = Some(Box::new(StackDisplay {
                         pixels: 32, preview: vec![strip(0), strip(1), strip(2)], rows: 3,
-                        levels: Vec::new(), scenes: None,
+                        levels: Vec::new(), scenes: Some((Vec::new(), 1)), scene_wired: false,
                     }));
                     let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
                     let members = (1..=3u64)
                         .map(|n| StackMember { node_id: NodeId(n), label: format!("fx {n}"), kind: "Burst", type_name: "Ripple Burst" })
                         .collect();
                     let key = if on_surface { "surface_list_height" } else { "list_height" };
-                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", key: split })), &[]);
+                    // Scenes: the rows then carry their play button as well.
+                    widget.restore_from_save(Some(&serde_json::json!({ "name": "S", "mode": "scenes", key: split })), &[]);
                     widget.set_stack_members(members);
                     let (content, used) = if on_surface {
                         widgets::nodes::node::NodeWidget::set_surface(widget.as_mut(), true);

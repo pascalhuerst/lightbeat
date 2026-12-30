@@ -17,12 +17,14 @@ For one effect on one set of lights you need no stack: send the effect straight 
 - To mix whole looks, make several stacks and send them to a parent stack. The parent shows them in its list like effects, each with its own blend, opacity, mute and solo.
 - The picture has the shape of the Output at the top of the tree: its groups or fixtures. The "Stack tree" in the inspector shows the way there.
 - Set the mode to Scenes to play one child at a time. The scene input picks which one, counted from 0 in the order of the list, and the fade input moves smoothly from the old scene to the new one. Without a wire on fade the change is a cut.
+- With nothing wired to scene, pick the scene on the stack itself: each row has a play button, lit on the scene that shows. Every row can be mapped too, so a key or a controller button jumps to its scene, and in the browser the stack is a row of buttons.
+- To run through the scenes with a fader, set "Scene input" to 0..1 in the inspector. The fader then covers all scenes, also after you add one. A counter or a fader with Steps wants "Number".
 - A smooth change of scene needs a phase: wire a Time to Phase through a Transition into fade, and set scene from a fader or a counter.
 - Wire a fader into amount to dim the whole stack. For a master over what reaches the lights, use the amount of the Output.
 
 ## Inputs
 - amount: Scales the whole stack, 0 to 1. Not wired it is 1. A stack at 0 is not drawn at all.
-- scene: In Scenes mode, the number of the scene to show. The first scene in the list is 0. It is rounded to a whole number and held to the scenes there are.
+- scene: In Scenes mode, the scene to show. With "Scene input" on Number it is the scene's number: the first in the list is 0, and the value is rounded and held to the scenes there are. On 0..1 the range from 0 to 1 is shared evenly among the scenes. While a wire is here, the play buttons of the rows do nothing.
 - fade: In Scenes mode, a phase that fades from the old scene to the new one. At 0 the old one shows, at 1 the new one. Right after a scene change it is ignored for a few milliseconds, because whatever makes the phase restarts a moment later.
 
 ## See

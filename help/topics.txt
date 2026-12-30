@@ -123,7 +123,7 @@ A stack can be sent to another stack with "Send to" in its inspector. It then ap
 A stack shows the image it makes, laid out like your group. A handle under it splits the node between the picture and the layer list: drag it, or double-click to reset. On the Desk the picture comes first and the list is hidden until you pull it up.
 
 ## Layers and scenes
-A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
+A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase. Without a wire on scene the play button of a row picks the scene.
 
 ## Colors
 Every effect takes a gradient on its gradient input and reads it in its own way: along the group, along the bar, along a tail, or by age. The help of each effect says which. Nothing wired means white. The picture also needs a way out: something reaches the lights only through an Output that has a group or fixtures picked.

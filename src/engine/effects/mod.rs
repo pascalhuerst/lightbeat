@@ -564,6 +564,7 @@ mod tests {
         run(&mut [&mut out, &mut master], &hub, &store, 4);
         assert_eq!(pixel(&store, 1, 0), RED, "scene 0 is the first in the list");
 
+        master.set_input_connections(&[false, true, false]);
         master.write_input(1, 1.0);
         run(&mut [&mut out, &mut master], &hub, &store, 4);
         assert_eq!(pixel(&store, 1, 0), BLUE);
@@ -642,6 +643,7 @@ mod tests {
         }));
         run(&mut [&mut out, &mut master], &hub, &store, 4);
         assert!(pixel(&store, 1, 0).r < 0.01, "scene 0 is muted, so it is dark");
+        master.set_input_connections(&[false, true, false]);
         master.write_input(1, 1.0);
         run(&mut [&mut out, &mut master], &hub, &store, 4);
         assert_eq!(pixel(&store, 1, 0), BLUE);
@@ -685,6 +687,7 @@ mod tests {
         }
 
         // A cut to B: A keeps showing until B has drawn, never a black frame.
+        master.set_input_connections(&[false, true, false]);
         master.write_input(1, 1.0);
         for _ in 0..12 {
             let mut frames = Vec::new();

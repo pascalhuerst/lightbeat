@@ -51,6 +51,33 @@ pub enum StackMode {
     Scenes,
 }
 
+/// How the `scene` input names a scene.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneInput {
+    /// The scene's number, the first being 0.
+    #[default]
+    Number,
+    /// 0..1 spread over however many scenes the list has, so a fader covers
+    /// them all and keeps doing so when one is added.
+    Unit,
+}
+
+/// The scene a value on the `scene` input asks for, of `count`.
+pub fn scene_asked(value: f32, how: SceneInput, count: usize) -> usize {
+    let last = count.saturating_sub(1);
+    let scene = match how {
+        SceneInput::Number => value.round().max(0.0) as usize,
+        SceneInput::Unit => (value.clamp(0.0, 1.0) * count as f32) as usize,
+    };
+    scene.min(last)
+}
+
+/// The hand control of scene `index`: a press shows it.
+pub fn scene_control(index: usize) -> String {
+    format!("scene {}", index + 1)
+}
+
 /// Ticks to ignore `fade` after the scene changes. The node that makes the
 /// fade restarts it a tick or two later, and until then it still reads the
 /// end of the last one.
@@ -144,6 +171,8 @@ pub struct StackConfig {
     pub folded: bool,
     #[serde(default)]
     pub mode: StackMode,
+    #[serde(default)]
+    pub scene_input: SceneInput,
     /// The height the user pulled the layer list to on the canvas, in
     /// unzoomed pixels; the picture takes the rest. `None` is the list at the
     /// height its rows need.
@@ -178,6 +207,8 @@ pub struct StackDisplay {
     /// In scenes mode, how much of each scene shows (by node id) and the
     /// index of the scene asked for.
     pub scenes: Option<(Vec<(u64, f32)>, usize)>,
+    /// A wire names the scene, so picking one by hand does nothing.
+    pub scene_wired: bool,
 }
 
 pub struct EffectStackProcessNode {
@@ -188,6 +219,11 @@ pub struct EffectStackProcessNode {
     amount: f32,
     amount_wired: bool,
     scene_in: f32,
+    scene_wired: bool,
+    /// The scene picked by hand, which shows while nothing is wired to
+    /// `scene`. Not part of the config: the engine changes it (a mapped
+    /// button, the web Desk), and a config from the UI must not undo that.
+    picked: usize,
     fade_in: f32,
     fade_wired: bool,
     scene: SceneFade,
@@ -223,6 +259,8 @@ impl EffectStackProcessNode {
             amount: 1.0,
             amount_wired: false,
             scene_in: 0.0,
+            scene_wired: false,
+            picked: 0,
             fade_in: 0.0,
             fade_wired: false,
             scene: SceneFade::default(),
@@ -429,14 +467,19 @@ impl ProcessNode for EffectStackProcessNode {
 
     fn set_input_connections(&mut self, connected: &[bool]) {
         self.amount_wired = connected.first().copied().unwrap_or(false);
+        self.scene_wired = connected.get(1).copied().unwrap_or(false);
         self.fade_wired = connected.get(2).copied().unwrap_or(false);
     }
 
     fn process(&mut self) {
         // The scene follows its inputs every tick, not just when rendering.
         if self.config.mode == StackMode::Scenes {
-            let last = self.config.layers.len().saturating_sub(1);
-            let asked = (self.scene_in.round().max(0.0) as usize).min(last);
+            let count = self.config.layers.len();
+            let asked = if self.scene_wired {
+                scene_asked(self.scene_in, self.config.scene_input, count)
+            } else {
+                self.picked.min(count.saturating_sub(1))
+            };
             self.scene.step(asked, self.fade_wired.then_some(self.fade_in));
         }
         if !self.gate.due() {
@@ -523,13 +566,42 @@ impl ProcessNode for EffectStackProcessNode {
         }
     }
 
+    /// One press per scene while the stack shows scenes: on the node, from a
+    /// mapping and in the web Desk.
+    fn hand_controls(&self) -> Vec<HandControl> {
+        match self.config.mode {
+            StackMode::Scenes => (0..self.config.layers.len()).map(|i| HandControl::press(scene_control(i)).in_cell()).collect(),
+            StackMode::Layers => Vec::new(),
+        }
+    }
+
+    fn hand_value(&self, index: usize) -> f32 {
+        if self.scene.started && self.scene.target == index { 1.0 } else { 0.0 }
+    }
+
+    /// The press picks the scene and the release changes nothing. With a
+    /// wire on `scene` the wire decides, as with any input.
+    fn set_hand_control(&mut self, index: usize, value: f32) {
+        if value >= 0.5 && index < self.config.layers.len() {
+            self.picked = index;
+        }
+    }
+
+    fn running_state_keys(&self) -> &'static [&'static str] { &["scene"] }
+
     fn save_data(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.config).ok()
+        let mut data = serde_json::to_value(&self.config).ok()?;
+        data["scene"] = serde_json::json!(self.picked);
+        Some(data)
     }
 
     fn load_data(&mut self, data: &serde_json::Value) {
         if let Ok(config) = serde_json::from_value::<StackConfig>(data.clone()) {
             self.config = config;
+        }
+        // Only a saved node carries it; the widget's config does not.
+        if let Some(scene) = data.get("scene").and_then(serde_json::Value::as_u64) {
+            self.picked = scene as usize;
         }
     }
 
@@ -571,6 +643,7 @@ impl ProcessNode for EffectStackProcessNode {
             levels: self.levels.clone(),
             scenes: (self.config.mode == StackMode::Scenes)
                 .then(|| (self.scene_weights.clone(), self.scene.target)),
+            scene_wired: self.scene_wired,
         }));
     }
 
@@ -581,6 +654,64 @@ impl ProcessNode for EffectStackProcessNode {
 #[cfg(test)]
 mod scene_tests {
     use super::*;
+
+    #[test]
+    fn a_number_names_the_scene_and_a_unit_value_is_spread_over_all_of_them() {
+        assert_eq!(scene_asked(1.4, SceneInput::Number, 3), 1);
+        assert_eq!(scene_asked(9.0, SceneInput::Number, 3), 2);
+        assert_eq!(scene_asked(-1.0, SceneInput::Number, 3), 0);
+        let unit = |v: f32, n: usize| scene_asked(v, SceneInput::Unit, n);
+        assert_eq!([unit(0.0, 3), unit(0.33, 3), unit(0.34, 3), unit(0.67, 3), unit(1.0, 3)], [0, 0, 1, 2, 2]);
+        // One more scene and the same fader still reaches the last.
+        assert_eq!([unit(0.0, 4), unit(0.5, 4), unit(1.0, 4), unit(2.0, 4)], [0, 2, 3, 3]);
+        assert_eq!((unit(0.7, 0), scene_asked(3.0, SceneInput::Number, 0)), (0, 0));
+    }
+
+    fn scenes_stack(layers: usize) -> EffectStackProcessNode {
+        let mut s = EffectStackProcessNode::new(NodeId(1), EffectHub::default());
+        s.config.mode = StackMode::Scenes;
+        s.config.layers = (0..layers as u64).map(|i| LayerConfig::new(10 + i)).collect();
+        s
+    }
+
+    #[test]
+    fn a_press_picks_the_scene_until_a_wire_names_it() {
+        let mut s = scenes_stack(3);
+        assert_eq!(s.hand_controls().iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["scene 1", "scene 2", "scene 3"]);
+        s.process();
+        assert_eq!(s.hand_value(0), 1.0);
+        s.set_hand_control(2, 1.0);
+        s.set_hand_control(2, 0.0);
+        s.process();
+        assert_eq!((s.scene.target, s.hand_value(2), s.hand_value(0)), (2, 1.0, 0.0));
+        s.set_hand_control(7, 1.0);
+        s.process();
+        assert_eq!(s.scene.target, 2, "a scene that is not there is not picked");
+        // A wire wins, and the pick is back when it is pulled.
+        s.set_input_connections(&[false, true, false]);
+        s.write_input(1, 1.0);
+        s.process();
+        assert_eq!(s.scene.target, 1);
+        s.set_input_connections(&[false, false, false]);
+        s.process();
+        assert_eq!(s.scene.target, 2);
+    }
+
+    #[test]
+    fn the_pick_is_saved_and_a_config_from_the_widget_leaves_it_alone() {
+        let mut s = scenes_stack(3);
+        s.set_hand_control(1, 1.0);
+        let saved = s.save_data().unwrap();
+        assert_eq!(saved["scene"], serde_json::json!(1));
+        let mut t = scenes_stack(3);
+        t.load_data(&saved);
+        assert_eq!(t.picked, 1);
+        t.load_data(&serde_json::to_value(&t.config).unwrap());
+        assert_eq!(t.picked, 1);
+        // Layers mode has no scenes to press.
+        t.config.mode = StackMode::Layers;
+        assert!(t.hand_controls().is_empty());
+    }
 
     fn settled(f: &mut SceneFade, asked: usize, fade: Option<f32>) {
         for _ in 0..(FADE_SETTLE_TICKS + 2) {
