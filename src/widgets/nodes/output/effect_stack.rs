@@ -121,6 +121,26 @@ pub struct EffectStackWidget {
     on_surface: bool,
 }
 
+/// What typing a name for a stack comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NameVerdict {
+    /// Nothing to do: empty, or the name it has.
+    Same,
+    Taken,
+    New,
+}
+
+fn name_verdict(typed: &str, current: &str, all: &[String]) -> NameVerdict {
+    let typed = typed.trim();
+    if typed.is_empty() || typed == current {
+        NameVerdict::Same
+    } else if all.iter().any(|n| n == typed) {
+        NameVerdict::Taken
+    } else {
+        NameVerdict::New
+    }
+}
+
 impl EffectStackWidget {
     pub fn new(id: NodeId, shared: SharedState, group_ctx: SharedGroupContext, names: SharedStackNames) -> Self {
         let name = if id.0 == 0 { "Stack".to_string() } else { format!("Stack {}", id.0) };
@@ -150,7 +170,6 @@ impl EffectStackWidget {
     }
 
     /// Rename as the inspector does, so the graph can move what is linked to it.
-    #[cfg(test)]
     pub fn rename(&mut self, name: &str) {
         self.renamed_from.get_or_insert_with(|| self.config.name.clone());
         self.config.name = name.to_string();
@@ -652,13 +671,29 @@ impl NodeWidget for EffectStackWidget {
 
         ui.horizontal(|ui| {
             ui.label("Name");
-            let mut name = self.config.name.clone();
-            if ui.text_edit_singleline(&mut name).changed() && !name.is_empty() {
-                if self.renamed_from.is_none() {
-                    self.renamed_from = Some(self.config.name.clone());
+            // The name is what effects find the stack by, so it changes when
+            // the typing is done, not with every letter: on the way to
+            // "Shelf 2" the text is "Shelf", and were that another stack's
+            // name this one would take over its effects.
+            let buffer = ui.id().with(("stack_name", self.id.0));
+            let pass = ui.ctx().cumulative_pass_nr();
+            let mut text = ui
+                .data(|d| d.get_temp::<(String, u64)>(buffer))
+                // Left over from an edit that was never finished (another node got selected).
+                .filter(|(_, drawn)| drawn + 1 >= pass)
+                .map_or_else(|| self.config.name.clone(), |(text, _)| text);
+            let response = ui.text_edit_singleline(&mut text);
+            let verdict = name_verdict(&text, &self.config.name, &self.names.lock().names);
+            if response.lost_focus() {
+                ui.data_mut(|d| d.remove::<(String, u64)>(buffer));
+                if verdict == NameVerdict::New {
+                    self.rename(text.trim());
                 }
-                self.config.name = name;
-                changed = true;
+            } else if response.has_focus() {
+                ui.data_mut(|d| d.insert_temp(buffer, (text, pass)));
+            }
+            if verdict == NameVerdict::Taken {
+                ui.colored_label(theme::SEM_DANGER, "taken").on_hover_text("Another stack has this name. Effects find their stack by name, so every stack needs its own.");
             }
         });
         if setup_ui::choice_combo(ui, ("stack_mode", self.id.0), "Mode", &mut self.config.mode, &[
@@ -839,6 +874,15 @@ mod tests {
         assert!(s.shared.lock().pending_config.take().is_some());
         s.set_stack_members(vec![member(1, "a")]);
         assert!(s.shared.lock().pending_config.is_none());
+    }
+
+    #[test]
+    fn a_typed_name_is_new_taken_or_nothing() {
+        let all = ["Shelf".to_string(), "Floor".to_string()];
+        assert_eq!(name_verdict("Floor", "Shelf", &all), NameVerdict::Taken);
+        assert_eq!(name_verdict(" Wall ", "Shelf", &all), NameVerdict::New);
+        assert_eq!(name_verdict("Shelf", "Shelf", &all), NameVerdict::Same);
+        assert_eq!(name_verdict("  ", "Shelf", &all), NameVerdict::Same);
     }
 
     #[test]
