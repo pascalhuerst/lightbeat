@@ -659,7 +659,11 @@ import; the project only when saved.
   `LearnedInput::is_button()` (a binary source, or any mode but Value) makes
   the output Logic, the LED input `Any` and the input binary to the mappings.
   The built-in layouts mark their buttons (all of the Launchpad S; setup
-  schema 3 did it for existing files).
+  schema 3 did it for existing files). The inputs table has a selection
+  column (`setup_ui::RowSelection`, kept in egui memory: header = all or none,
+  Shift+click = range): Mode, FB and Delete on a ticked row act on every
+  ticked row (`targets`), Mode only on those the mode fits. Use it for bulk
+  edits in other tables whose rows live in a hub.
 - **MIDI Input / MIDI Output** nodes are the self-contained alternative to a
   setup-level MIDI controller: the device and the list of controls are the
   node's own and saved with the project (`MidiInputConfig`, `MidiOutputConfig`

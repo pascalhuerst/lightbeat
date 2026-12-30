@@ -758,3 +758,76 @@ mod tests {
         assert!(!open_by_default(2));
     }
 }
+
+/// Ticked rows of a table, for tables whose rows live elsewhere (a hub, a
+/// manager) and so have no struct of their own to keep a selection in. The
+/// rule that goes with it: an edit made on a ticked row is made on every
+/// ticked row (`targets`); an edit on another row is that row's alone.
+#[derive(Clone, Default)]
+pub struct RowSelection {
+    selected: Vec<u32>,
+    last_clicked: Option<u32>,
+}
+
+impl RowSelection {
+    /// The selection kept under `id`, without the rows that are gone.
+    pub fn load(ui: &Ui, id: egui::Id, order: &[u32]) -> Self {
+        let mut selection: Self = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+        selection.selected.retain(|s| order.contains(s));
+        selection
+    }
+
+    pub fn store(self, ui: &Ui, id: egui::Id) {
+        ui.data_mut(|d| d.insert_temp(id, self));
+    }
+
+    pub fn len(&self) -> usize {
+        self.selected.len()
+    }
+
+    pub fn contains(&self, id: u32) -> bool {
+        self.selected.contains(&id)
+    }
+
+    pub fn clear(&mut self) {
+        self.selected.clear();
+    }
+
+    /// The rows an edit on row `id` is for.
+    pub fn targets(&self, id: u32) -> Vec<u32> {
+        if self.contains(id) { self.selected.clone() } else { vec![id] }
+    }
+
+    /// The checkbox of the header: all or none.
+    pub fn header_checkbox(&mut self, ui: &mut Ui, order: &[u32]) {
+        let mut on = !order.is_empty() && self.selected.len() == order.len();
+        if ui.checkbox(&mut on, "").on_hover_text("Select all or none").changed() {
+            self.selected = if on { order.to_vec() } else { Vec::new() };
+        }
+    }
+
+    /// The checkbox of row `id`; Shift+click takes the rows since the last click along.
+    pub fn row_checkbox(&mut self, ui: &mut Ui, order: &[u32], id: u32) {
+        ui.push_id(("select", id), |ui| {
+            let mut on = self.contains(id);
+            let hover = "Select; Shift+click selects a range. A change made on a selected row is made on all selected rows";
+            if ui.checkbox(&mut on, "").on_hover_text(hover).changed() {
+                let range = ui.input(|i| i.modifiers.shift);
+                crate::objects::patch::click_select(&mut self.selected, order, &mut self.last_clicked, id, on, range);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod row_selection_tests {
+    use super::RowSelection;
+
+    #[test]
+    fn an_edit_on_a_selected_row_is_for_all_selected_and_otherwise_for_that_row() {
+        let s = RowSelection { selected: vec![2, 5, 7], last_clicked: None };
+        assert_eq!(s.targets(5), [2, 5, 7]);
+        assert_eq!(s.targets(3), [3]);
+        assert_eq!(RowSelection::default().targets(3), [3]);
+    }
+}
