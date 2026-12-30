@@ -41,11 +41,12 @@ A row of values you set by hand, played one step at a time. It outputs the value
 ## Why
 This is how you write a pattern: a brightness that is high on beats one and three, a hue that walks through a short list, a position that jumps between four marks. The steps are faders drawn in the node. Drag across them to paint a pattern.
 
-There are two ways to move through the steps. In Phase mode a phase wire sets the position, so the pattern runs in time with whatever drives the phase, for example a clock. In Trigger mode every pulse moves to the next step, so you step it with beats, a button or any other trigger.
+There are three ways to move through the steps. In Phase mode a phase wire sets the position, so the pattern runs in time with whatever drives the phase, for example a clock. In Trigger mode every pulse moves to the next step, so you step it with beats, a button or any other trigger. In Index mode a number names the step, so a counter, a fader with steps or another sequencer picks it.
 
 ## How
 - In Phase mode the whole pattern is spread over one cycle of the phase. With 8 steps and a phase from a clock, each step lasts an eighth of the cycle. Slow the phase down with a Phase Scaler to stretch the pattern over more beats.
 - In Trigger mode the first pulse after the node is made, after a reset or after switching Mode plays step 1, the next one step 2, and after the last step it goes back to step 1. Until the first pulse the output shows the value of step 1.
+- In Index mode the number is the step, counted from 0, so it matches the step output of another sequencer and a Fader with Steps. It is rounded to the nearest whole number, and past the last step it goes round: with 8 steps, 8 is the first step again and -1 the last.
 - A pulse on reset (Trigger mode) goes back to the start, and the next trigger plays step 1 again. The reset itself does not make a pulse on the trigger output.
 - The trigger output fires on every change of step. Use it to fire an Envelope or an effect only when the step moves. With a single step it fires only once.
 - Step values are 0 to 1. Put a Scale Offset or Range to Unit after it if you need another range.
@@ -56,6 +57,7 @@ There are two ways to move through the steps. In Phase mode a phase wire sets th
 ## Inputs
 - phase: Phase mode: where in the cycle the sequencer is, 0 to 1. The step is the phase times the number of steps, rounded down. Values outside 0 to 1 wrap around.
 - trigger: Trigger mode: a rising edge moves to the next step.
+- index: Index mode: the number of the step to play, counted from 0. Rounded, and past the ends it goes round.
 - reset: Trigger mode: a rising edge goes back to the first step. The next trigger then plays step 1.
 - toggle: A bus with one lane for each step. A rising edge on a lane switches that step between empty and full.
 
@@ -67,7 +69,7 @@ There are two ways to move through the steps. In Phase mode a phase wire sets th
 
 ## Settings
 - Steps: How many steps the pattern has, 1 to 64.
-- Mode: Phase (a phase wire picks the step) or Trigger (each pulse moves on). Switching it changes the inputs and starts again from the first step.
+- Mode: Phase (a phase wire picks the step), Trigger (each pulse moves on) or Index (a number names the step). Switching it changes the inputs and starts again from the first step.
 
 ## See
 - phase

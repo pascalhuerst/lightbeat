@@ -30,14 +30,26 @@ pub enum StepMode {
     Phase,
     /// Single Logic input — current step advances by one on each rising edge.
     Trigger,
+    /// Single number input — the step with that number, counted from 0.
+    Index,
 }
 
 impl StepMode {
-    pub const ALL: [Self; 2] = [Self::Phase, Self::Trigger];
+    pub const ALL: [Self; 3] = [Self::Phase, Self::Trigger, Self::Index];
     pub fn label(&self) -> &'static str {
         match self {
             StepMode::Phase => "Phase",
             StepMode::Trigger => "Trigger",
+            StepMode::Index => "Index",
+        }
+    }
+
+    /// The word the mode is saved as.
+    fn key(&self) -> &'static str {
+        match self {
+            StepMode::Phase => "phase",
+            StepMode::Trigger => "trigger",
+            StepMode::Index => "index",
         }
     }
     pub fn to_index(self) -> usize {
@@ -82,7 +94,7 @@ impl StepSequencerConfig {
     }
 
     pub fn step_mode(&self) -> Option<StepMode> {
-        self.mode.as_deref().map(|m| if m == "trigger" { StepMode::Trigger } else { StepMode::Phase })
+        self.mode.as_deref().map(|m| StepMode::ALL.into_iter().find(|mode| mode.key() == m).unwrap_or(StepMode::Phase))
     }
 
     pub fn lights(&self) -> Option<Lights> {
@@ -106,6 +118,8 @@ pub struct StepSequencerProcessNode {
     mode: StepMode,
     /// Phase mode: most recent phase 0..1.
     phase_in: f32,
+    /// Index mode: the number last asked for.
+    index_in: f32,
     /// Trigger mode: most recent input value (rising-edge detected).
     trigger_in: f32,
     prev_trigger_in: f32,
@@ -134,6 +148,7 @@ pub fn ports_for(mode: StepMode, steps: usize) -> (Vec<PortDef>, Vec<PortDef>) {
             PortDef::new("trigger", PortType::Logic),
             PortDef::new("reset", PortType::Logic),
         ],
+        StepMode::Index => vec![PortDef::new("index", PortType::Untyped)],
     };
     inputs.push(PortDef::new("toggle", PortType::Any).with_lanes(steps).apart());
     (
@@ -160,6 +175,7 @@ impl StepSequencerProcessNode {
             active: false,
             mode: StepMode::Phase,
             phase_in: 0.0,
+            index_in: 0.0,
             trigger_in: 0.0,
             prev_trigger_in: 0.0,
             reset_in: 0.0,
@@ -198,7 +214,7 @@ impl StepSequencerProcessNode {
     /// Float channels of the inputs before the `toggle` bus.
     fn own_inputs(&self) -> usize {
         match self.mode {
-            StepMode::Phase => 1,
+            StepMode::Phase | StepMode::Index => 1,
             StepMode::Trigger => 2,
         }
     }
@@ -220,6 +236,7 @@ impl StepSequencerProcessNode {
         self.mode = m;
         self.rebuild_ports();
         self.phase_in = 0.0;
+        self.index_in = 0.0;
         self.trigger_in = 0.0;
         self.prev_trigger_in = 0.0;
         self.reset_in = 0.0;
@@ -243,6 +260,7 @@ impl ProcessNode for StepSequencerProcessNode {
     fn read_input(&self, port_index: usize) -> f32 {
         match (self.mode, port_index) {
             (StepMode::Phase, 0) => self.phase_in,
+            (StepMode::Index, 0) => self.index_in,
             (StepMode::Trigger, 0) => self.trigger_in,
             (StepMode::Trigger, 1) => self.reset_in,
             (_, i) => i.checked_sub(self.own_inputs()).and_then(|k| self.toggle_in.get(k)).copied().unwrap_or(0.0),
@@ -253,6 +271,10 @@ impl ProcessNode for StepSequencerProcessNode {
         match (self.mode, port_index) {
             (StepMode::Phase, 0) => {
                 self.phase_in = value.rem_euclid(1.0);
+                self.active = true;
+            }
+            (StepMode::Index, 0) => {
+                self.index_in = value;
                 self.active = true;
             }
             (StepMode::Trigger, 0) => {
@@ -283,6 +305,9 @@ impl ProcessNode for StepSequencerProcessNode {
                 let s = (self.phase_in * self.num_steps() as f32).floor() as usize;
                 Some(s.min(self.num_steps() - 1))
             }
+            // Rounded, so a number that is a hair off still names its step;
+            // past the ends it goes round, like a phase past 1.
+            StepMode::Index => Some((self.index_in.round() as i64).rem_euclid(self.num_steps() as i64) as usize),
             StepMode::Trigger => {
                 let reset_edge = self.reset_in >= 0.5 && self.prev_reset_in < 0.5;
                 self.prev_reset_in = self.reset_in;
@@ -375,10 +400,7 @@ impl ProcessNode for StepSequencerProcessNode {
     fn save_data(&self) -> Option<serde_json::Value> {
         Some(StepSequencerConfig {
             values: Some(self.values.clone()),
-            mode: Some(match self.mode {
-                StepMode::Phase => "phase",
-                StepMode::Trigger => "trigger",
-            }.to_string()),
+            mode: Some(self.mode.key().to_string()),
             lights: Some(self.lights),
         }.to_value())
     }
@@ -478,6 +500,23 @@ mod config_tests {
         assert_eq!(color(&n, 1), [1.0, 1.0, 0.0], "the position on a set step shows both");
         assert_eq!(color(&n, 0), [0.0, 0.0, 0.0]);
         assert_eq!(light(&DEFAULT_LIGHTS, 0.5, false), [0.0, 0.5, 0.0]);
+    }
+
+    #[test]
+    fn in_index_mode_a_number_names_the_step() {
+        let mut n = StepSequencerProcessNode::new(NodeId(1));
+        n.load_data(&serde_json::json!({ "values": [0.1, 0.2, 0.3, 0.4], "mode": "index" }));
+        assert_eq!(n.inputs().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["index", "toggle"]);
+        let at = |n: &mut StepSequencerProcessNode, index: f32| {
+            n.write_input(0, index);
+            n.process();
+            (n.read_output(2), n.read_output(1), n.read_output(0))
+        };
+        assert_eq!(at(&mut n, 2.0), (2.0, 0.3, 1.0));
+        assert_eq!(at(&mut n, 2.2), (2.0, 0.3, 0.0), "the same step makes no pulse");
+        assert_eq!(at(&mut n, 5.0), (1.0, 0.2, 1.0), "past the end it goes round");
+        assert_eq!(at(&mut n, -1.0), (3.0, 0.4, 1.0));
+        assert_eq!(n.save_data().unwrap()["mode"], "index");
     }
 
     #[test]
