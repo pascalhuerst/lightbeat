@@ -291,7 +291,8 @@ import; the project only when saved.
   which makes the height explicit), drag an end to change start or end (past
   the other end reverses the strip), drag a fixture. Drags snap to 0, 0.5, 1
   and to the other items; Shift drags freely. "Spread evenly" places the
-  fixtures by member order, "Reset layout" goes back to automatic. A group's
+  fixtures by member order, "Swap X / Y" exchanges each fixture's x and y (a
+  row becomes a column; strips stay), "Reset layout" goes back to automatic. A group's
   header reads e.g. "6 strips, 948 LEDs".
 
 ### Gradient

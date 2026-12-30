@@ -285,6 +285,21 @@ pub fn spread_fixtures(group: &mut Group, items: &[Item]) {
     }
 }
 
+/// Turns the fixtures' arrangement by a quarter: what ran left to right runs
+/// top to bottom, and back. Strips lie along the axis and stay as they are.
+pub fn swap_fixture_axes(group: &mut Group, items: &[Item]) {
+    let swapped: Vec<(u32, f32, f32)> = items
+        .iter()
+        .filter_map(|i| match i.shape {
+            ItemShape::Fixture { x } => Some((i.id, i.y, x)),
+            ItemShape::Strip { .. } => None,
+        })
+        .collect();
+    for (id, x, y) in swapped {
+        place_fixture(group, id, x, y);
+    }
+}
+
 /// Drops layout entries of objects that left the group. True when any went.
 pub fn prune_layout(group: &mut Group, objects: &[Object]) -> bool {
     let member = |id: u32, pred: fn(&Object) -> bool| {
@@ -640,6 +655,15 @@ pub fn actions(ui: &mut Ui, group: &mut Group, objects: &[Object]) -> bool {
             spread_fixtures(group, &items);
             changed = true;
         }
+        if fixtures > 0
+            && ui
+                .button("Swap X / Y")
+                .on_hover_text("Each fixture's place across and its height change roles: a row becomes a column and back. Strips stay.")
+                .clicked()
+        {
+            swap_fixture_axes(group, &items);
+            changed = true;
+        }
     });
     changed
 }
@@ -832,6 +856,22 @@ mod tests {
         assert_eq!(at(5).0, 0.0);
         assert_eq!(at(3), (0.5, 0.2));
         assert_eq!(at(4).0, 1.0);
+    }
+
+    #[test]
+    fn swapping_turns_a_row_of_fixtures_into_a_column_and_back() {
+        let objects = vec![strip_object(1, "A", 10), color_object(3, "P"), color_object(4, "Q")];
+        let mut g = Group::new(1, "G");
+        g.object_ids = vec![1, 3, 4];
+        let before = collect_items(&g, &objects);
+        swap_fixture_axes(&mut g, &before);
+        let at = |g: &Group, id: u32| g.fixture_layout.iter().find(|f| f.object_id == id).map(|f| (f.x, f.y)).unwrap();
+        // Automatic places: spread along the axis on the middle line.
+        assert_eq!((at(&g, 3), at(&g, 4)), ((0.5, 0.0), (0.5, 1.0)));
+        assert!(g.strip_layout.is_empty());
+        let turned = collect_items(&g, &objects);
+        swap_fixture_axes(&mut g, &turned);
+        assert_eq!((at(&g, 3), at(&g, 4)), ((0.0, 0.5), (1.0, 0.5)));
     }
 
     #[test]
