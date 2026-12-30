@@ -375,8 +375,13 @@ import; the project only when saved.
   picture (the main editor of a group); without them strips fall into rows by their spans (the shelf's
   halves that touch share a row) and fixtures spread along the axis on the
   middle line. `Geometry::rows` ranks the heights for the stack preview.
-  Wave Loop, Chase Loop and Comet Burst share six directions
-  (`effects/direction.rs`: Right, Left, Outward, Inward, Down, Up). Still 2D; 3D is not planned.
+  Wave Loop, Chase Loop and Comet Burst share `effects/direction.rs`
+  (`Travel`: Right, Left, Outward, Inward, Down, Up, and Angle with an `Angle`
+  setting in degrees, 0 right and 90 down, scaled so a diagonal runs corner to
+  corner; `EffectWidget::hidden_param_indices` hides Angle for the others).
+  Ripple Burst has `Origin` and `Origin height`; Fill has a Direction
+  (Horizontal, Vertical, Radial). Settings are saved by index, so a new one is
+  appended after `amount` and needs no migrate step. Still 2D; 3D is not planned.
 - The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
   this stack marked, since the sending is by name and not visible as wires.
 - **The stack node is its picture plus a list, with a splitter.** The body is cut

@@ -3,7 +3,7 @@
 
 use crate::engine::types::*;
 
-use super::direction::{DIRECTIONS, axis};
+use super::direction::Travel;
 use super::node::{EffectKind, RenderCtx};
 use super::{LayerBuffer, Pixel};
 
@@ -12,13 +12,13 @@ const SHAPES: [&str; 4] = ["Sine", "Triangle", "Saw", "Square"];
 pub struct Wave {
     wavelength: f32,
     shape: usize,
-    direction: usize,
+    travel: Travel,
     intensity: f32,
 }
 
 impl Default for Wave {
     fn default() -> Self {
-        Self { wavelength: 0.5, shape: 0, direction: 0, intensity: 1.0 }
+        Self { wavelength: 0.5, shape: 0, travel: Travel::default(), intensity: 1.0 }
     }
 }
 
@@ -44,8 +44,10 @@ impl EffectKind for Wave {
         vec![
             ParamDef::Float { name: "Wavelength".into(), value: self.wavelength, min: 0.05, max: 4.0, step: 0.01, unit: "" },
             ParamDef::Choice { name: "Shape".into(), value: self.shape, options: SHAPES.iter().map(|s| (*s).into()).collect() },
-            ParamDef::Choice { name: "Direction".into(), value: self.direction, options: DIRECTIONS.iter().map(|s| (*s).into()).collect() },
+            self.travel.direction_param(),
             ParamDef::Float { name: "amount".into(), value: self.intensity, min: 0.0, max: 1.0, step: 0.01, unit: "" },
+            // Last, because settings are saved by their place in this list.
+            self.travel.angle_param(),
         ]
     }
 
@@ -53,7 +55,8 @@ impl EffectKind for Wave {
         match index {
             0 => self.wavelength = value.as_f32().max(0.01),
             1 => self.shape = value.as_usize().min(SHAPES.len() - 1),
-            2 => self.direction = value.as_usize().min(DIRECTIONS.len() - 1),
+            2 => self.travel.set_direction(value),
+            4 => self.travel.set_angle(value),
             3 => self.intensity = value.as_f32().clamp(0.0, 1.0),
             _ => {}
         }
@@ -65,7 +68,7 @@ impl EffectKind for Wave {
             for (i, px) in strip.iter_mut().enumerate() {
                 let (x, y) = ctx.geometry.position(t, i);
                 // Distance along the direction of travel.
-                let (u, sign) = axis(self.direction, x, y);
+                let (u, sign) = self.travel.axis(x, y);
                 let v = shape_value(self.shape, u / self.wavelength + sign * phase);
                 let (color, alpha) = ctx.gradient.sample_with_alpha(x.clamp(0.0, 1.0));
                 *px = Pixel { color, alpha: alpha * v * self.intensity };

@@ -11,6 +11,8 @@ const MAX_BURSTS: usize = 24;
 
 pub struct Ripple {
     origin: f32,
+    /// Height of the origin in the group's space, 0 at the top.
+    origin_y: f32,
     speed: f32,
     width: f32,
     decay: f32,
@@ -21,7 +23,7 @@ pub struct Ripple {
 
 impl Default for Ripple {
     fn default() -> Self {
-        Self { origin: 0.5, speed: 1.0, width: 0.15, decay: 1.2, intensity: 1.0, bursts: Vec::new() }
+        Self { origin: 0.5, origin_y: 0.5, speed: 1.0, width: 0.15, decay: 1.2, intensity: 1.0, bursts: Vec::new() }
     }
 }
 
@@ -52,6 +54,8 @@ impl EffectKind for Ripple {
             ParamDef::Float { name: "Width".into(), value: self.width, min: 0.02, max: 1.0, step: 0.01, unit: "" },
             ParamDef::Float { name: "Lifetime".into(), value: self.decay, min: 0.1, max: 6.0, step: 0.05, unit: "s" },
             ParamDef::Float { name: "amount".into(), value: self.intensity, min: 0.0, max: 1.0, step: 0.01, unit: "" },
+            // Last, because settings are saved by their place in this list.
+            ParamDef::Float { name: "Origin height".into(), value: self.origin_y, min: 0.0, max: 1.0, step: 0.01, unit: "" },
         ]
     }
 
@@ -63,6 +67,7 @@ impl EffectKind for Ripple {
             2 => self.width = v.max(0.01),
             3 => self.decay = v.max(0.05),
             4 => self.intensity = v.clamp(0.0, 1.0),
+            5 => self.origin_y = v.clamp(0.0, 1.0),
             _ => {}
         }
     }
@@ -89,7 +94,7 @@ impl EffectKind for Ripple {
         for (t, strip) in buf.iter_mut().enumerate() {
             for (i, px) in strip.iter_mut().enumerate() {
                 let (x, y) = ctx.geometry.position(t, i);
-                let d = ((x - self.origin).powi(2) + (y - 0.5).powi(2)).sqrt();
+                let d = ((x - self.origin).powi(2) + (y - self.origin_y).powi(2)).sqrt();
                 let (mut total, mut color) = (0.0f32, Rgb::BLACK);
                 for &age in &self.bursts {
                     let amount = ring(d, age, self.speed, self.width, self.decay);
