@@ -279,6 +279,31 @@ impl Identify {
             .clicked()
     }
 
+    /// How many bytes the user overrides by hand (the DMX monitor): the
+    /// overridden ones that are not identify's own, and those identify
+    /// took over from the user and will give back.
+    pub fn manual_overrides(&self, state: &DmxSharedState) -> usize {
+        state.universes.iter()
+            .flat_map(|(key, uni)| uni.overrides.active.iter().enumerate().map(move |(ch, on)| (*key, ch, *on)))
+            .filter(|(key, ch, on)| *on && self.saved.get(&(*key, *ch)).is_none_or(Option::is_some))
+            .count()
+    }
+
+    /// Hands every byte the user overrides by hand back to the show. What
+    /// identify lights stays lit, and it no longer gives those bytes back to
+    /// an override afterwards.
+    pub fn release_manual_overrides(&mut self, state: &mut DmxSharedState) {
+        for (key, uni) in &mut state.universes {
+            let overridden: Vec<usize> = uni.overrides.active.iter().enumerate().filter_map(|(ch, on)| on.then_some(ch)).collect();
+            for ch in overridden {
+                match self.saved.get_mut(&(*key, ch)) {
+                    Some(before) => *before = None,
+                    None => uni.overrides.clear(ch),
+                }
+            }
+        }
+    }
+
     fn apply(&mut self, state: &mut DmxSharedState, wanted: &[(UniverseKey, usize, u8)]) {
         let keep: HashSet<(UniverseKey, usize)> = wanted.iter().map(|(key, ch, _)| (*key, *ch)).collect();
         let stale: Vec<(UniverseKey, usize)> = self.saved.keys().filter(|k| !keep.contains(k)).copied().collect();
@@ -407,6 +432,28 @@ mod tests {
         assert!(!ov.active[0] && !ov.active[2]);
         assert!(ov.active[1] && ov.values[1] == 77);
         assert!(id.saved.is_empty());
+    }
+
+    #[test]
+    fn overrides_made_by_hand_are_counted_and_released_without_touching_identify() {
+        let o = object(vec![Channel::color("C", ColorMode::rgb())], 1);
+        let key = UniverseKey::of(&o);
+        let mut state = state_with(key);
+        let uni = state.universes.entry(key).or_insert_with(UniverseOutput::new);
+        uni.overrides.set(1, 77);
+        uni.overrides.set(40, 9);
+        let mut id = Identify::default();
+        assert_eq!(id.manual_overrides(&state), 2);
+        // Identify takes three bytes, one of them the user's: still two by hand.
+        id.apply(&mut state, &wanted_bytes(&[o], &[1]));
+        assert_eq!(id.manual_overrides(&state), 2);
+        id.release_manual_overrides(&mut state);
+        assert_eq!(id.manual_overrides(&state), 0);
+        let ov = &state.universes[&key].overrides;
+        assert!(ov.active[0] && ov.active[1] && ov.active[2] && !ov.active[40]);
+        // And the released byte does not come back when identify ends.
+        id.apply(&mut state, &[]);
+        assert!(state.universes[&key].overrides.active.iter().all(|on| !on));
     }
 
     #[test]

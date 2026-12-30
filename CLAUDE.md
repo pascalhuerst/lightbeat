@@ -291,7 +291,8 @@ import; the project only when saved.
   which makes the height explicit), drag an end to change start or end (past
   the other end reverses the strip), drag a fixture. Drags snap to 0, 0.5, 1
   and to the other items; Shift drags freely. "Spread evenly" places the
-  fixtures by member order, "Reset layout" goes back to automatic. A group's
+  fixtures by member order, "Swap X / Y" exchanges each fixture's x and y (a
+  row becomes a column; strips stay), "Reset layout" goes back to automatic. A group's
   header reads e.g. "6 strips, 948 LEDs".
 
 ### Gradient
@@ -531,6 +532,11 @@ import; the project only when saved.
   modes, the Separate white level, 16 bit), so a wrong white is found by asking
   for a known colour. A channel with an overridden byte shows its name in the
   override colour and a Release button; each object has one for all its bytes.
+  "Clear overrides" (Channels view) clears the shown universe, "Clear all
+  universes" (both views) every one. Overrides outlive the window, so the
+  status bar says "N DMX channels overridden" with a Release button while any
+  byte is overridden by hand (`Identify::manual_overrides`, which leaves out
+  identify's own bytes; `release_manual_overrides`).
 - The Channels grid has an "Objects" checkbox (`overlay_marks`): a frame in
   the object's colour around its channels and, along the bottom of every group
   of channels that make one value, that value: the colour sent (per pixel on

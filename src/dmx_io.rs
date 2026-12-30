@@ -184,6 +184,13 @@ impl DmxSharedState {
         }
     }
 
+    /// Hands every channel of every universe back to the show.
+    pub fn clear_all_overrides(&mut self) {
+        for uni in self.universes.values_mut() {
+            uni.overrides.clear_all();
+        }
+    }
+
     /// Hands the channels of `range` back to the show.
     pub fn release_override(&mut self, key: &UniverseKey, range: std::ops::Range<usize>) {
         if let Some(uni) = self.universes.get_mut(key) {

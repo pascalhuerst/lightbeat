@@ -776,6 +776,19 @@ impl LightBeatApp {
                         }
                     }
 
+                    // Overrides outlive the DMX monitor's window, and a forgotten
+                    // one looks like a fixture that does not follow the show.
+                    let overridden = self.identify.manual_overrides(&shared);
+                    if overridden > 0 {
+                        ui.separator();
+                        let text = if overridden == 1 { "1 DMX channel overridden".to_string() } else { format!("{overridden} DMX channels overridden") };
+                        ui.colored_label(theme::SEM_WARNING, egui::RichText::new(text).strong())
+                            .on_hover_text("Values set by hand in the DMX monitor are sent instead of the show's until they are released.");
+                        if ui.small_button("Release").on_hover_text("Hand every overridden channel of every universe back to the show").clicked() {
+                            self.identify.release_manual_overrides(&mut shared);
+                        }
+                    }
+
                     ui.separator();
 
                     // Status text.
