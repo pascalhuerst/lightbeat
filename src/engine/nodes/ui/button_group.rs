@@ -60,7 +60,7 @@ pub fn ports_for(rows: usize, cols: usize, inputs_enabled: bool) -> (Vec<PortDef
             .flat_map(move |r| (0..cols).map(move |c| PortDef::new(format!("{},{}", r + 1, c + 1), PortType::Logic)))
             .collect::<Vec<_>>()
     };
-    let outputs = std::iter::once(PortDef::new("bus", PortType::Logic).with_lanes(bus_lanes(rows * cols))).chain(cells());
+    let outputs = std::iter::once(PortDef::new("bus", PortType::Logic).with_lanes(bus_lanes(rows * cols)).apart()).chain(cells());
     (if inputs_enabled { cells() } else { Vec::new() }, outputs.collect())
 }
 

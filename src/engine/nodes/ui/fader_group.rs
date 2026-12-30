@@ -68,7 +68,7 @@ pub fn ports_for(rows: usize, cols: usize, any_input: bool, any_output: bool) ->
     };
     let mut outputs = cells(any_output);
     if any_output {
-        outputs.insert(0, PortDef::new("bus", PortType::Untyped).with_lanes(bus_lanes(rows * cols)));
+        outputs.insert(0, PortDef::new("bus", PortType::Untyped).with_lanes(bus_lanes(rows * cols)).apart());
     }
     (cells(any_input), outputs)
 }

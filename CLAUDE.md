@@ -1729,6 +1729,13 @@ declarations named below.
   are unaffected, but nothing may position or hit-test a port itself: use
   `NodeWidget::port_pos` / `is_port_hidden` and `node_size`, never
   `compute_port_offsets` or the raw port list.
+- **Port groups**: within a run of one port type a blank slot follows every
+  eighth port (`compute_port_offsets`). A port of another kind than its
+  neighbours is marked `PortDef::apart()`: it gets a gap to a neighbour of its
+  own type and is not counted into the groups (the `bus` output of the banks
+  and groups, the Launchpad's `pads`, the `connected` of hardware nodes). A
+  widget that builds its ports by hand must carry the flag; the registry's
+  port comparison checks it.
 - **Port names inside a node**: a node with many ports and little else
   returns `show_port_labels() == true`; inputs are named to the right of their
   port, outputs to the left. Reserve the room with

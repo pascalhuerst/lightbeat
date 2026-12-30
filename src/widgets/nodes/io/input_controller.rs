@@ -1,5 +1,6 @@
 use egui::{self, Ui};
 
+use crate::engine::nodes::io::status::status_port;
 use crate::engine::nodes::io::input_controller::{base_outputs, port_type_for, InputControllerDisplay};
 use crate::engine::types::*;
 use crate::input_controller::SharedControllers;
@@ -81,8 +82,9 @@ impl NodeWidget for InputControllerWidget {
         }).collect()
     }
     fn ui_outputs(&self) -> Vec<UiPortDef> {
-        self.outputs.iter().map(|(name, ty, _)| {
-            UiPortDef::from_def(&PortDef::new(name.clone(), *ty))
+        // The first is the status port, which the list keeps by name only.
+        self.outputs.iter().enumerate().map(|(i, (name, ty, _))| {
+            if i == 0 { UiPortDef::from_def(&status_port()) } else { UiPortDef::from_def(&PortDef::new(name.clone(), *ty)) }
         }).collect()
     }
 

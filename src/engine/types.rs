@@ -111,6 +111,10 @@ pub struct PortDef {
     /// output, the bus outputs of a controller). A laned node's ports stay at 1:
     /// the graph runs several copies of the node instead (`engine::lanes`).
     pub lanes: usize,
+    /// A port of another kind than its neighbours of the same type (the bus
+    /// next to the single outputs it gathers, a hardware node's `connected`):
+    /// drawn with a gap around it, so it is not counted into their groups.
+    pub apart: bool,
 }
 
 impl PortDef {
@@ -119,7 +123,13 @@ impl PortDef {
             name: name.into(),
             port_type,
             lanes: 1,
+            apart: false,
         }
+    }
+
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
+        self
     }
 
     pub fn with_lanes(mut self, lanes: usize) -> Self {

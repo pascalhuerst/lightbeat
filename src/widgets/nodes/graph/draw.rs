@@ -30,6 +30,8 @@ struct CachedPorts {
     layout: NodeLayout,
     in_types: Vec<PortType>,
     out_types: Vec<PortType>,
+    in_slots: Vec<PortSlot>,
+    out_slots: Vec<PortSlot>,
     in_hidden: Vec<bool>,
     out_hidden: Vec<bool>,
 }
@@ -37,12 +39,17 @@ struct CachedPorts {
 impl PortCache {
     pub(super) fn build(level: &GraphLevel) -> Self {
         let index = level.states.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
-        let nodes = level.nodes.iter().map(|n| CachedPorts {
+        let nodes = level.nodes.iter().map(|n| {
+            let (inputs, outputs) = (n.ui_inputs_full(), n.ui_outputs());
+            CachedPorts {
             layout: n.layout(),
-            in_types: n.ui_inputs_full().iter().map(|p| p.def.port_type).collect(),
-            out_types: n.ui_outputs().iter().map(|p| p.def.port_type).collect(),
+            in_types: inputs.iter().map(|p| p.def.port_type).collect(),
+            out_types: outputs.iter().map(|p| p.def.port_type).collect(),
+            in_slots: PortSlot::of(&inputs),
+            out_slots: PortSlot::of(&outputs),
             in_hidden: n.hidden_ports(PortDir::Input),
             out_hidden: n.hidden_ports(PortDir::Output),
+            }
         }).collect();
         Self { index, nodes }
     }
@@ -65,8 +72,8 @@ impl PortCache {
         let i = self.index_of(port_id.node)?;
         let n = &self.nodes[i];
         let (types, hidden) = match port_id.dir {
-            PortDir::Input => (&n.in_types, &n.in_hidden),
-            PortDir::Output => (&n.out_types, &n.out_hidden),
+            PortDir::Input => (&n.in_slots, &n.in_hidden),
+            PortDir::Output => (&n.out_slots, &n.out_hidden),
         };
         Some(port_pos_in(node_rects[i], &n.layout, port_id.dir, types, hidden, port_id.index, zoom))
     }
@@ -232,8 +239,8 @@ pub(super) fn draw_node_chrome(
     painter.rect_stroke(rect, NODE_CORNER_RADIUS, border, StrokeKind::Inside);
 
     // Input ports
-    let in_types: Vec<PortType> = inputs.iter().map(|p| p.def.port_type).collect();
-    let out_types: Vec<PortType> = outputs.iter().map(|p| p.def.port_type).collect();
+    let in_types = PortSlot::of(inputs);
+    let out_types = PortSlot::of(outputs);
     for (i, ui_port) in inputs.iter().enumerate() {
         if hidden_in.get(i).copied().unwrap_or(false) { continue; }
         let pos = port_pos_in(rect, layout, PortDir::Input, &in_types, hidden_in, i, zoom);

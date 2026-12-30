@@ -4,6 +4,7 @@ use egui::{self, Color32, Pos2, Stroke, StrokeKind, Ui};
 
 use crate::audio::analyzers::AnalyzerKind;
 use crate::audio::manager::{AudioInputManager, SharedAudioInputs};
+use crate::engine::nodes::io::status::status_port;
 use crate::engine::nodes::io::audio_input::AudioInputDisplay;
 use crate::engine::types::*;
 use crate::theme;
@@ -161,7 +162,9 @@ impl NodeWidget for AudioInputWidget {
     fn ui_outputs(&self) -> Vec<UiPortDef> {
         self.outputs
             .iter()
-            .map(|(name, ty, _)| UiPortDef::from_def(&PortDef::new(name.clone(), *ty)))
+            .enumerate()
+            // The first is the status port, which the list keeps by name only.
+            .map(|(i, (name, ty, _))| if i == 0 { UiPortDef::from_def(&status_port()) } else { UiPortDef::from_def(&PortDef::new(name.clone(), *ty)) })
             .collect()
     }
 
