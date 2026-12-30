@@ -741,6 +741,14 @@ import; the project only when saved.
   `io::status::bind_controller`, and the widgets of Launchpad, Push 1 and X1
   share `widgets/nodes/io/controller_binding.rs`. The Link Clock has none (it
   has `bpm` and `peers`).
+- **A push button is a Logic output** on every controller node: the Launchpad
+  S's pads, side and top buttons and its `pads` bus (it does not sense
+  velocity; any value above 0 is down), the X1's buttons, the Push 1's
+  buttons, a learned binary input of the Input Controller. Only a pad that
+  senses how hard it is hit keeps a number next to it (Push 1 `pad vel`). The
+  X1's LED inputs are `Any`, so a state or a level lights them. The Toggle
+  Bank's triggers are `Any` too (an edge is a rise past one half) and its
+  "Output type" (Logic / Number) types `bus` and the outs.
 - **An endless encoder that wraps is a Phase port**: the X1's four encoders
   (X1 node, and a learned X1 encoder on the Input Controller node:
   `InputSource::wraps`, `port_type_for`), which is what the Phase Accumulator's

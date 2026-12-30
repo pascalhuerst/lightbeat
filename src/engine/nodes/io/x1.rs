@@ -1,11 +1,11 @@
 //! Dedicated Native Instruments Kontrol X1 (Mk1) node.
 //!
 //! Binds to an `InputControllerKind::X1` runtime and surfaces every physical
-//! control as a named port — 34 button outputs (Logic, 1 while held),
-//! 4 encoder outputs (Untyped, 0..1 wrapping), and 8 potentiometer outputs
+//! control as a named port — 34 button outputs (Logic, on while held),
+//! 4 encoder outputs (Phase, wrapping), and 8 potentiometer outputs
 //! (Untyped, 0..1 absolute). Per-button LED feedback is done with one
-//! Untyped input per button, so you can drive any individual LED by wiring
-//! a Button or Fader output into the matching input port.
+//! input per button that takes any signal, so a logic state lights an LED
+//! as well as a Fader's level dims it.
 
 use crate::engine::types::*;
 use crate::input_controller::x1::{
@@ -208,14 +208,14 @@ fn out_count() -> usize {
 }
 
 fn build_outputs() -> Vec<PortDef> {
-    // Buttons and pots are Untyped, the same convention as the generic
-    // Input Controller node: any 0..1 signal wires in without friction. The
-    // encoders are phases, because their value wraps. The single `any
+    // Buttons are Logic (down or up), pots are numbers and the encoders are
+    // phases, because their value wraps: the same typing the generic Input
+    // Controller node gives a learned input. The single `any
     // change` trigger is Logic because that's its nature (1-tick pulse).
     let mut v = Vec::with_capacity(out_count());
     v.push(PortDef::new("any change", PortType::Logic));
     for &b in ALL_BUTTONS {
-        v.push(PortDef::new(button_name(b), PortType::Untyped));
+        v.push(PortDef::new(button_name(b), PortType::Logic));
     }
     for &e in ALL_ENCODERS {
         // An encoder turns without end, so its value runs round 0..1.
@@ -241,7 +241,7 @@ fn led_buttons() -> Vec<X1ButtonId> {
 fn build_inputs() -> Vec<PortDef> {
     led_buttons()
         .into_iter()
-        .map(|b| PortDef::new(format!("LED {}", button_name(b)), PortType::Untyped))
+        .map(|b| PortDef::new(format!("LED {}", button_name(b)), PortType::Any))
         .collect()
 }
 
