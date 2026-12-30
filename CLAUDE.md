@@ -1614,11 +1614,11 @@ declarations named below.
   is multiplied by `zoom`, and `min_content_height` states what the content
   really needs at zoom 1 (count the rows). Never clamp an `available_*()` with
   a fixed pixel minimum. **Level of detail**: `Detail::of(zoom)`
-  (`Minimal` below 0.45, `Reduced` below 0.7, else `Full`): Reduced drops
+  (`Minimal` below 0.3, `Reduced` below 0.55, else `Full`): Reduced drops
   captions, read-outs and small controls, Minimal keeps only the picture of
   the state (fill, lit state, level, swatch, trace); a hidden control is not
   drawn and so does not react. Two registry tests draw every widget at
-  zooms 0.25 to 3 and in its Desk cell and fail when the content leaves its rect.
+  zooms 0.25 to 3 (both borders included) and in its Desk cell and fail when the content leaves its rect.
 - **Comments** describe *why*, not what. Don't narrate steps. Don't add
   comments that just restate the next line.
 - **No backward-compat aliases** and no tolerance for old formats in loading

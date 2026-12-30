@@ -1365,7 +1365,7 @@ mod tests {
         let ctx = context();
         let mut bad = Vec::new();
         for desc in node_table() {
-            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+            for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                 let mut widget = (desc.widget)(NodeId(1), new_shared_state(desc.channels.0, desc.channels.1), &ctx);
                 let (content, used) = drawn_extent(widget.as_mut(), None, zoom);
                 if overflow(content, used) > 1.5 {
@@ -1424,7 +1424,7 @@ mod tests {
         let mut bad = Vec::new();
         for on_surface in [false, true] {
             for split in [None, Some(0.0), Some(10.0), Some(60.0), Some(500.0)] {
-                for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+                for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                     let shared = new_shared_state(desc.channels.0, desc.channels.1);
                     let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
                     shared.lock().display = Some(Box::new(StackDisplay {
@@ -1469,7 +1469,7 @@ mod tests {
         let ctx = context();
         for (name, cell_name) in [("Fader Group", "fader"), ("Button Group", "button")] {
             let desc = node_table().into_iter().find(|d| d.name == name).unwrap();
-            for zoom in [0.25_f32, 0.5, 1.0, 2.0, 3.0] {
+            for zoom in [0.25_f32, 0.3, 0.5, 0.55, 1.0, 2.0, 3.0] {
                 let shared = new_shared_state(desc.channels.0, desc.channels.1);
                 for n in [1, 2] {
                     let mut s = shared.lock();
