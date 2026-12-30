@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use parking_lot::{Mutex, MutexGuard};
 
 use crate::color::{BlendMode, Rgb};
@@ -46,7 +47,14 @@ pub struct OutputEntry {
     pub mode: OutputMode,
     pub priority: i32,
     pub geometry: Arc<Geometry>,
+    /// When the node last ran. A node that is switched off is not processed
+    /// and so cannot take its entry back; it stops delivering by going stale.
+    pub refreshed: Instant,
 }
+
+/// An output refreshes its entry about 60 times a second; this long without
+/// means the node is switched off, not that a frame was late.
+const OUTPUT_STALE: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub struct HubState {
@@ -119,6 +127,9 @@ impl HubState {
     /// The picture an output delivers and what its coverage is scaled by.
     /// None while its source has no image of the output's shape.
     pub fn delivery(&self, output: &OutputEntry) -> Option<(&LayerBuffer, f32)> {
+        if output.refreshed.elapsed() >= OUTPUT_STALE {
+            return None;
+        }
         let (buf, _, amount) = self.sent_to(&output.name, output.source?)?;
         output.geometry.fits(buf).then_some((buf, amount * output.amount))
     }

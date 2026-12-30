@@ -50,6 +50,7 @@ fn feed(effects: &EffectHub, network: bool, red: f32) {
         mode: OutputMode::Override,
         priority: 0,
         geometry,
+        refreshed: std::time::Instant::now(),
     });
 }
 
@@ -102,7 +103,11 @@ fn a_network_stack_arrives_on_the_host_and_follows_changes() {
     wait_for("the changed frame", || first_red(&shared).is_some_and(|(_, r)| r == 32768));
 
     // Quiet, it is still heard from: the keep-alives hold it live for longer than the silence limit.
-    std::thread::sleep(Duration::from_millis(1400));
+    // The output node keeps running meanwhile, which is what refreshes its entry.
+    for _ in 0..14 {
+        std::thread::sleep(Duration::from_millis(100));
+        effects.lock().outputs.get_mut(&10).unwrap().refreshed = Instant::now();
+    }
     assert_eq!(first_red(&shared).map(|(s, _)| s), Some(Source::Live(3)));
 
     // Stopping the sending ends the session and the guest leaves the list.

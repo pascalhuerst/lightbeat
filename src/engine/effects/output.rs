@@ -221,6 +221,7 @@ impl ProcessNode for OutputProcessNode {
                 mode: self.config.mode,
                 priority: self.config.priority,
                 geometry,
+                refreshed: std::time::Instant::now(),
             },
         );
     }

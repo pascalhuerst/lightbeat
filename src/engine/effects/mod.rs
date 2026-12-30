@@ -309,6 +309,7 @@ mod tests {
             mode: OutputMode::Override,
             priority: 0,
             geometry,
+            refreshed: std::time::Instant::now(),
         });
     }
 
@@ -758,6 +759,25 @@ mod tests {
         drop(out);
         hub.flatten(&store);
         assert!(pixel(&store, 1, 0).r < 0.01);
+    }
+
+    #[test]
+    fn an_output_that_is_switched_off_stops_writing() {
+        let (hub, store) = (EffectHub::new(), store_with_strips(&[3]));
+        let (mut out, mut stack) = shelf(&store, &hub, &[2]);
+        let mut fill = EffectNode::new(NodeId(2), Fill::default(), hub.clone());
+        fill.load_data(&serde_json::json!({ "stack": "shelf" }));
+        run(&mut [&mut out, &mut stack, &mut fill], &hub, &store, 4);
+        assert!(pixel(&store, 1, 0).r > 0.9);
+
+        // Switched off, the output is no longer processed; the rest goes on.
+        run(&mut [&mut stack, &mut fill], &hub, &store, 5);
+        assert!(pixel(&store, 1, 0).r > 0.9, "a late frame is not switched off");
+        std::thread::sleep(Duration::from_millis(500));
+        run(&mut [&mut stack, &mut fill], &hub, &store, 1);
+        assert!(pixel(&store, 1, 0).r < 0.01);
+        run(&mut [&mut out, &mut stack, &mut fill], &hub, &store, 2);
+        assert!(pixel(&store, 1, 0).r > 0.9, "and writes again when switched on");
     }
 
     /// Two stacks named "first", sent to "mid", which shows one and mutes the
