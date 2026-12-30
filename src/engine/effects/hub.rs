@@ -72,6 +72,9 @@ pub struct HubState {
     /// The children that are judged and that no judge shows, kept from
     /// `judges` so that asking is cheap.
     unwanted: HashSet<u64>,
+    /// Per child, the nodes that list it with Mute on: the one reason for
+    /// not being shown that the user set by hand, so the child can say so.
+    mutes: HashMap<u64, HashSet<u64>>,
     /// Objects written by the last flatten, to black out the ones dropped since.
     lit: HashSet<u32>,
 }
@@ -91,8 +94,26 @@ impl HubState {
         }
     }
 
+    /// Node `judge` says whether its Mute for `child` is on.
+    pub fn set_muted(&mut self, judge: u64, child: u64, muted: bool) {
+        if muted {
+            self.mutes.entry(child).or_default().insert(judge);
+        } else if let Some(by) = self.mutes.get_mut(&child) {
+            by.remove(&judge);
+            if by.is_empty() {
+                self.mutes.remove(&child);
+            }
+        }
+    }
+
+    /// Whether a node that lists `child` has muted it.
+    pub fn is_muted(&self, child: u64) -> bool {
+        self.mutes.contains_key(&child)
+    }
+
     /// `judge` has nothing to say about `child` any more.
     pub fn withdraw_verdict(&mut self, judge: u64, child: u64) {
+        self.set_muted(judge, child, false);
         if self.judges.get_mut(&child).is_some_and(|j| j.remove(&judge).is_some()) {
             self.settle(child);
         }

@@ -707,10 +707,13 @@ mod tests {
         master.load_data(&muted_colour());
         run(&mut [&mut out, &mut master, &mut colour, &mut base], &hub, &store, 10);
         assert!(!hub.lock().layers.contains_key(&3), "the effect under a muted stack does not draw");
+        // The stack is the one that is muted and can say so; its effect is only not shown.
+        assert!(hub.lock().is_muted(2) && !hub.lock().is_muted(3));
 
         master.load_data(&stack_config("Master", &[2]));
         run(&mut [&mut out, &mut master, &mut colour, &mut base], &hub, &store, 10);
         assert!(pixel(&store, 1, 0).r > 0.99);
+        assert!(!hub.lock().is_muted(2));
     }
 
     #[test]

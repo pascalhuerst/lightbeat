@@ -67,6 +67,8 @@ pub struct EffectDisplay {
     pub linked: bool,
     pub level: f32,
     pub status: Option<EffectStatus>,
+    /// The stack this effect is sent to has it muted.
+    pub muted: bool,
 }
 
 pub struct EffectNode<E: EffectKind> {
@@ -257,6 +259,7 @@ impl<E: EffectKind> ProcessNode for EffectNode<E> {
             linked: self.linked,
             level: self.level,
             status: self.kind.status(),
+            muted: self.hub.lock().is_muted(self.id.0),
         }));
     }
 

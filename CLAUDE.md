@@ -364,7 +364,10 @@ import; the project only when saved.
   `HubState::judge`. A child is unwanted (`is_unwanted`) only when no judge
   shows it, since two stacks of one name list the same children. Such effects
   skip `render` (they still count triggers); an unwanted stack
-  publishes no image and passes the verdict down. A stack whose children have
+  publishes no image and passes the verdict down. Mute is the one reason set
+  by hand, so the stack also records it (`HubState::set_muted`, cleared with
+  the verdict) and the muted effect or stack says "muted in <stack>"
+  (`EffectDisplay::muted`, `StackDisplay::muted`). A stack whose children have
   not drawn their first image yet publishes nothing (for up to
   `READY_PATIENCE` frames), and a scenes stack keeps showing the last scene
   meanwhile, so a cut never flashes black.

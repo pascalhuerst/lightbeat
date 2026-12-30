@@ -316,13 +316,13 @@ impl EffectWidget {
         self.push_config();
     }
 
-    fn display(&self) -> Option<(bool, f32, Option<EffectStatus>)> {
+    fn display(&self) -> Option<(bool, f32, Option<EffectStatus>, bool)> {
         let shared = self.shared.lock();
         shared
             .display
             .as_ref()
             .and_then(|d| d.downcast_ref::<EffectDisplay>())
-            .map(|d| (d.linked, d.level, d.status.clone()))
+            .map(|d| (d.linked, d.level, d.status.clone(), d.muted))
     }
 
     /// The guest and layer pickers of a Remote Layer.
@@ -434,10 +434,14 @@ impl NodeWidget for EffectWidget {
 
     fn show_content(&mut self, ui: &mut Ui, zoom: f32) {
         let detail = Detail::of(zoom);
-        let (linked, level, status) = self.display().unwrap_or((false, 0.0, None));
+        let (linked, level, status, muted) = self.display().unwrap_or((false, 0.0, None, false));
         ui.horizontal(|ui| {
-            // A named effect shows its type as text below, which leaves no room for the icon.
-            if detail >= Detail::Reduced && (self.name.is_empty() || detail != Detail::Full) {
+            // Muted in its stack: said first, and it stays when zoomed out.
+            if muted && detail >= Detail::Reduced {
+                ui.colored_label(theme::SEM_WARNING, egui_phosphor::regular::EYE_SLASH)
+                    .on_hover_text(format!("Muted in {}", self.stack));
+            } else if detail >= Detail::Reduced && (self.name.is_empty() || detail != Detail::Full) {
+                // A named effect shows its type as text below, which leaves no room for the icon.
                 let icon = match self.spec.kind {
                     "Burst" => egui_phosphor::regular::LIGHTNING,
                     "Remote" => egui_phosphor::regular::BROADCAST,
@@ -456,6 +460,8 @@ impl NodeWidget for EffectWidget {
                     // It may be there and be sent nowhere, and so have no layout.
                     let why = if self.names.lock().contains(&self.stack) { "not shown" } else { "not found" };
                     ui.colored_label(theme::SEM_WARNING, format!("{} ({why})", self.stack));
+                } else if muted {
+                    ui.colored_label(theme::SEM_WARNING, format!("muted in {}", self.stack));
                 } else {
                     ui.colored_label(theme::TEXT, &self.stack);
                 }

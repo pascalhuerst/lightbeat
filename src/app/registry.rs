@@ -1429,7 +1429,7 @@ mod tests {
                     let strip = |row| PreviewStrip { row, start: 0.0, end: 1.0, colors: vec![[200, 80, 20]; 16] };
                     shared.lock().display = Some(Box::new(StackDisplay {
                         pixels: 32, preview: vec![strip(0), strip(1), strip(2)], rows: 3,
-                        levels: Vec::new(), scenes: Some((Vec::new(), 1)), scene_wired: false,
+                        levels: Vec::new(), scenes: Some((Vec::new(), 1)), scene_wired: false, muted: true,
                     }));
                     let mut widget = (desc.widget)(NodeId(1), shared, &ctx);
                     let members = (1..=3u64)

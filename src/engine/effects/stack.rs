@@ -209,6 +209,8 @@ pub struct StackDisplay {
     pub scenes: Option<(Vec<(u64, f32)>, usize)>,
     /// A wire names the scene, so picking one by hand does nothing.
     pub scene_wired: bool,
+    /// The stack this one is sent to has it muted.
+    pub muted: bool,
 }
 
 pub struct EffectStackProcessNode {
@@ -296,6 +298,7 @@ impl EffectStackProcessNode {
             };
             let wanted = stack_wanted && shows && !layer.muted && layer.opacity > 0.0 && amount > 0.0;
             hub.judge(self.id.0, layer.node_id, wanted);
+            hub.set_muted(self.id.0, layer.node_id, layer.muted);
         }
         // Whatever left the list is nobody's concern any more.
         for id in self.judged.iter().filter(|id| !self.config.layers.iter().any(|l| l.node_id == **id)) {
@@ -644,6 +647,7 @@ impl ProcessNode for EffectStackProcessNode {
             scenes: (self.config.mode == StackMode::Scenes)
                 .then(|| (self.scene_weights.clone(), self.scene.target)),
             scene_wired: self.scene_wired,
+            muted: self.hub.lock().is_muted(self.id.0),
         }));
     }
 
