@@ -5,38 +5,41 @@
 #   contrib/install_on_lightdesk.sh [options] [user@host]
 #
 #   user@host    where to install; default da@lightdesk.local
-#   --no-build   install target/release/lightbeat as it is
+#   --no-build   install the last build as it is
+#   --native     build on this system even when the other one is older
+#   --container  build in the container even when it is not needed
 #   --udev       also install the udev rule for the Traktor Kontrol X1
 #                (asks for the sudo password of the other computer)
 #   --run        start LightBeat there afterwards (needs a desktop session)
 #
 # A build made this way carries no release stamp, so it never looks for
 # updates and is not replaced behind your back.
+#
+# When the other computer has an older C library (glibc) than this one, a
+# build made here does not start there. The script then builds in a container
+# of the system the releases are built on (needs podman or docker; the first
+# time takes several minutes, later builds are incremental).
 set -euo pipefail
 
 target="da@lightdesk.local"
 build=1
+where=auto
 udev=0
 run=0
 for arg in "$@"; do
     case "$arg" in
         --no-build) build=0 ;;
+        --native) where=native ;;
+        --container) where=container ;;
         --udev) udev=1 ;;
         --run) run=1 ;;
-        -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "unknown option: $arg" >&2; exit 2 ;;
         *) target=$arg ;;
     esac
 done
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-binary="$root/target/release/lightbeat"
-
-if [[ $build == 1 ]]; then
-    # libusb is linked in, so the other computer does not need it installed.
-    (cd "$root" && cargo build --release --locked --features vendored-usb)
-fi
-[[ -x $binary ]] || { echo "no build at $binary (run without --no-build)" >&2; exit 1; }
 
 # One connection for all the steps, so a password is asked for once.
 socket=$(mktemp -u "${TMPDIR:-/tmp}/lightbeat-install-XXXXXX")
@@ -49,6 +52,70 @@ here=$(uname -m)
 there=$(remote uname -m)
 if [[ $here != "$there" ]]; then
     echo "this computer is $here, $target is $there: the build will not run there" >&2
+    exit 1
+fi
+
+# "2.35" from the last word of the first line of `ldd --version`.
+glibc_of() { "$@" ldd --version 2>/dev/null | head -n1 | grep -o '[0-9]\+\.[0-9]\+$' || true; }
+older() { [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1) == "$1" ]]; }
+
+glibc_here=$(glibc_of)
+glibc_there=$(glibc_of remote)
+if [[ $where == auto ]]; then
+    where=native
+    if [[ -n $glibc_here && -n $glibc_there ]] && older "$glibc_there" "$glibc_here"; then
+        echo "$target has glibc $glibc_there, this computer $glibc_here: building in the container"
+        where=container
+    fi
+fi
+
+build_in_container() {
+    # The first one that answers: an installed podman is not always a set-up one.
+    local engine="" candidate
+    for candidate in podman docker; do
+        if "$candidate" info >/dev/null 2>&1; then
+            engine=$candidate
+            break
+        fi
+    done
+    if [[ -z $engine ]]; then
+        echo "building for an older system needs a working podman or docker" >&2
+        exit 1
+    fi
+    # Docker's root is the real root, so the build would leave root's files in
+    # target/; rootless podman maps its root to this user by itself.
+    local as=()
+    if [[ $engine == docker ]] && ! docker info 2>/dev/null | grep -q rootless; then
+        as=(--user "$(id -u):$(id -g)")
+    fi
+    echo "building in a container ($engine)"
+    "$engine" build -q -t lightbeat-lightdesk-build -f "$root/contrib/lightdesk-build.Containerfile" "$root/contrib" >/dev/null
+    # A target directory of its own: the two systems' builds must not mix.
+    # The commit is handed in because the container has no git.
+    "$engine" run --rm --security-opt label=disable "${as[@]}" \
+        -v "$root:/src" -v lightbeat-lightdesk-cargo:/opt/cargo/registry \
+        -w /src -e HOME=/tmp -e CARGO_TARGET_DIR=/src/target/lightdesk \
+        -e GITHUB_SHA="$(cd "$root" && git rev-parse HEAD 2>/dev/null || true)" \
+        lightbeat-lightdesk-build \
+        cargo build --release --locked --features vendored-usb
+}
+
+if [[ $where == container ]]; then
+    binary="$root/target/lightdesk/release/lightbeat"
+    [[ $build == 1 ]] && build_in_container
+else
+    binary="$root/target/release/lightbeat"
+    if [[ $build == 1 ]]; then
+        # libusb is linked in, so the other computer does not need it installed.
+        (cd "$root" && cargo build --release --locked --features vendored-usb)
+    fi
+fi
+[[ -x $binary ]] || { echo "no build at $binary (run without --no-build)" >&2; exit 1; }
+
+# Better said here than by a program that does not start over there.
+needs=$(objdump -T "$binary" 2>/dev/null | grep -o 'GLIBC_[0-9]\+\.[0-9]\+' | cut -d_ -f2 | sort -Vu | tail -n1 || true)
+if [[ -n $needs && -n $glibc_there ]] && older "$glibc_there" "$needs"; then
+    echo "this build needs glibc $needs, $target has $glibc_there: run again without --native" >&2
     exit 1
 fi
 
