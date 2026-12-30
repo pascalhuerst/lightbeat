@@ -16,7 +16,7 @@ use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
-use crate::widgets::nodes::output::effect::{SharedStackNames, link_name_field};
+use crate::widgets::nodes::output::effect::{NAME_CLASH, SharedStackNames, link_name_field};
 use crate::widgets::nodes::types::UiPortDef;
 
 const BLEND_MODES: &[(&str, BlendMode)] = &[
@@ -106,6 +106,8 @@ pub struct EffectStackWidget {
     names: SharedStackNames,
     config: StackConfig,
     members: Vec<StackMember>,
+    /// Another stack or output has this one's name.
+    name_clash: bool,
     /// The layer whose stack-level settings the inspector shows.
     selected: Option<u64>,
     /// Set when the user renames the stack, for the graph to retarget effects.
@@ -124,11 +126,17 @@ impl EffectStackWidget {
             names,
             config: StackConfig { name, ..Default::default() },
             members: Vec::new(),
+            name_clash: false,
             selected: None,
             renamed_from: None,
             links: LinkJump::default(),
             on_surface: false,
         }
+    }
+
+    #[cfg(test)]
+    pub fn name_clash(&self) -> bool {
+        self.name_clash
     }
 
     #[cfg(test)]
@@ -283,7 +291,8 @@ impl NodeWidget for EffectStackWidget {
             let want = self.config.list_height.unwrap_or_else(|| self.config.layers.len().max(1) as f32 * LINE);
             if want < LINE { 0.0 } else { want + HANDLE_H }
         };
-        LINE + picture + list
+        let warning = if self.name_clash { LINE } else { 0.0 };
+        LINE + warning + picture + list
     }
     /// A wide cell with room for the picture's rows and the splitter; the
     /// list is not part of it, since on a surface it starts hidden.
@@ -308,6 +317,7 @@ impl NodeWidget for EffectStackWidget {
         (!self.config.parent.is_empty()).then(|| self.config.parent.clone())
     }
     fn effect_kind(&self) -> &'static str { "Stack" }
+    fn set_name_clash(&mut self, clash: bool) { self.name_clash = clash; }
     fn break_stack_link(&mut self) {
         self.set_parent("");
     }
@@ -369,6 +379,9 @@ impl NodeWidget for EffectStackWidget {
                     ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.config.parent));
                 }
             });
+            if self.name_clash {
+                ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
+            }
         }
 
         // The rest of the node is cut by hand between the picture, the
@@ -596,6 +609,9 @@ impl NodeWidget for EffectStackWidget {
 
         if let Some(name) = link_name_field(ui, self.id, &self.config.name, &self.names) {
             self.rename(&name);
+        }
+        if self.name_clash {
+            ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
         }
         if setup_ui::choice_combo(ui, ("stack_mode", self.id.0), "Mode", &mut self.config.mode, &[
             (StackMode::Layers, "Layers", "Blend everything sent here, bottom to top"),

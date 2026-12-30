@@ -125,6 +125,10 @@ pub(super) fn name_verdict<'a>(typed: &str, current: &str, mut all: impl Iterato
     }
 }
 
+/// What a stack or an output says when another one has its name, which only a
+/// project from before names were checked can bring about.
+pub(super) const NAME_CLASH: &str = "name also used by another stack: rename one";
+
 /// The inspector's name field of a stack or an output. The name is what
 /// others find it by, so it changes when the typing is done, not with every
 /// letter: on the way to "Shelf 2" the text is "Shelf", and were that another

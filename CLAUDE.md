@@ -352,14 +352,19 @@ import; the project only when saved.
   after a change because the node producing it restarts a tick or two later.
   Children are blended with amount `w_k / (w_1 + ... + w_k)` bottom to top,
   which gives an exact crossfade without a dip (`compose_scenes`).
-- **Not rendering what nobody sees**: every stack, each frame, puts the
-  children that nothing shows (muted, solo-excluded, zero opacity or amount, a
-  scene that is not on or being faded to) into `HubState::unwanted`, and those
-  effects skip `render` (they still count triggers); an unwanted stack
+- **Not rendering what nobody sees**: every stack, each frame, says of each
+  child whether it shows it (not when muted, solo-excluded, at zero opacity or
+  amount, or in a scene that is not on or being faded to) with
+  `HubState::judge`. A child is unwanted (`is_unwanted`) only when no judge
+  shows it, since two stacks of one name list the same children. Such effects
+  skip `render` (they still count triggers); an unwanted stack
   publishes no image and passes the verdict down. A stack whose children have
   not drawn their first image yet publishes nothing (for up to
   `READY_PATIENCE` frames), and a scenes stack keeps showing the last scene
   meanwhile, so a cut never flashes black.
+- Stacks and outputs share one namespace. A project from before that was
+  checked can hold two of one name: each says so (`set_name_clash`), and
+  renaming one leaves what is sent to the name with the other.
 - Names: a **Burst** is spawned by a trigger and lives for a while (ripple,
   comet); a **Loop** is a function of a phase (wave, chase). Fill and Bar take
   no phase and carry no suffix. Not "voices".

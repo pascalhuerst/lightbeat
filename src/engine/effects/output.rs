@@ -120,14 +120,10 @@ impl OutputProcessNode {
         let mut hub = self.hub.lock();
         for (i, id) in self.config.senders.iter().enumerate() {
             let dimmed = hub.stacks.get(id).is_some_and(|s| s.amount <= 0.0);
-            if i == 0 && shown && !dimmed {
-                hub.unwanted.remove(id);
-            } else {
-                hub.unwanted.insert(*id);
-            }
+            hub.judge(self.id.0, *id, i == 0 && shown && !dimmed);
         }
         for id in self.judged.iter().filter(|id| !self.config.senders.contains(id)) {
-            hub.unwanted.remove(id);
+            hub.withdraw_verdict(self.id.0, *id);
         }
         self.judged.clone_from(&self.config.senders);
     }
@@ -149,7 +145,7 @@ impl Drop for OutputProcessNode {
         self.withdraw();
         let mut hub = self.hub.lock();
         for id in &self.judged {
-            hub.unwanted.remove(id);
+            hub.withdraw_verdict(self.id.0, *id);
         }
     }
 }
@@ -200,16 +196,17 @@ impl ProcessNode for OutputProcessNode {
             Some(g) if same => g.clone(),
             _ => Arc::new(resolved),
         };
-        if !same || self.published_name != self.config.name {
-            let mut hub = self.hub.lock();
+        let mut hub = self.hub.lock();
+        // Missing also when another node of this name took its entry with it.
+        if !same || self.published_name != self.config.name || !hub.geometry.contains_key(&self.config.name) {
             if !self.published_name.is_empty() && self.published_name != self.config.name {
                 hub.geometry.remove(&self.published_name);
             }
             hub.geometry.insert(self.config.name.clone(), geometry.clone());
-            drop(hub);
             self.published_name.clone_from(&self.config.name);
             self.geometry = Some(geometry.clone());
         }
+        drop(hub);
 
         let amount = if self.amount_wired { self.amount } else { 1.0 };
         self.judge(amount > 0.0);

@@ -257,15 +257,11 @@ impl EffectStackProcessNode {
                 None => !(soloed && !layer.solo),
             };
             let wanted = stack_wanted && shows && !layer.muted && layer.opacity > 0.0 && amount > 0.0;
-            if wanted {
-                hub.unwanted.remove(&layer.node_id);
-            } else {
-                hub.unwanted.insert(layer.node_id);
-            }
+            hub.judge(self.id.0, layer.node_id, wanted);
         }
         // Whatever left the list is nobody's concern any more.
         for id in self.judged.iter().filter(|id| !self.config.layers.iter().any(|l| l.node_id == **id)) {
-            hub.unwanted.remove(id);
+            hub.withdraw_verdict(self.id.0, *id);
         }
         self.judged = self.config.layers.iter().map(|l| l.node_id).collect();
     }
@@ -390,7 +386,7 @@ impl EffectStackProcessNode {
         self.withdraw();
         let mut hub = self.hub.lock();
         for id in self.judged.drain(..) {
-            hub.unwanted.remove(&id);
+            hub.withdraw_verdict(self.id.0, id);
         }
     }
 }
@@ -466,20 +462,21 @@ impl ProcessNode for EffectStackProcessNode {
             return;
         };
         let same = self.geometry.as_ref().is_some_and(|g| Arc::ptr_eq(g, &geometry));
-        if !same || self.published_name != self.config.name {
-            let mut hub = self.hub.lock();
+        let mut hub = self.hub.lock();
+        // Missing also when another node of this name took its entry with it.
+        if !same || self.published_name != self.config.name || !hub.geometry.contains_key(&self.config.name) {
             if !self.published_name.is_empty() && self.published_name != self.config.name {
                 hub.geometry.remove(&self.published_name);
             }
             hub.geometry.insert(self.config.name.clone(), geometry.clone());
-            drop(hub);
             self.published_name.clone_from(&self.config.name);
             self.geometry = Some(geometry.clone());
         }
+        drop(hub);
 
         let amount = if self.amount_wired { self.amount } else { 1.0 };
         // Shown when the parent says so.
-        let wanted = !self.hub.lock().unwanted.contains(&self.id.0);
+        let wanted = !self.hub.lock().is_unwanted(self.id.0);
         self.judge_children(wanted);
 
         self.levels.clear();

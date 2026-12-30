@@ -58,15 +58,54 @@ pub struct HubState {
     pub stacks: HashMap<u64, StackEntry>,
     /// Outputs by output node id.
     pub outputs: HashMap<u64, OutputEntry>,
-    /// Nodes (effects and stacks) whose image nothing shows right now: muted,
-    /// at zero opacity or in a scene that is not on. They skip rendering.
-    /// Anything not listed is wanted, so a node nobody has judged yet renders.
-    pub unwanted: HashSet<u64>,
+    /// Per child (effect or stack), what each node that lists it says: whether
+    /// it shows it. There is more than one judge when two stacks have one name.
+    judges: HashMap<u64, HashMap<u64, bool>>,
+    /// The children that are judged and that no judge shows, kept from
+    /// `judges` so that asking is cheap.
+    unwanted: HashSet<u64>,
     /// Objects written by the last flatten, to black out the ones dropped since.
     lit: HashSet<u32>,
 }
 
 impl HubState {
+    /// Whether nothing shows the image of a node right now: muted, at zero
+    /// opacity or in a scene that is not on. It skips rendering then. A node
+    /// nobody has judged yet is wanted.
+    pub fn is_unwanted(&self, child: u64) -> bool {
+        self.unwanted.contains(&child)
+    }
+
+    /// Node `judge` says whether it shows `child`. One that does is enough.
+    pub fn judge(&mut self, judge: u64, child: u64, wants: bool) {
+        if self.judges.entry(child).or_default().insert(judge, wants) != Some(wants) {
+            self.settle(child);
+        }
+    }
+
+    /// `judge` has nothing to say about `child` any more.
+    pub fn withdraw_verdict(&mut self, judge: u64, child: u64) {
+        if self.judges.get_mut(&child).is_some_and(|j| j.remove(&judge).is_some()) {
+            self.settle(child);
+        }
+    }
+
+    fn settle(&mut self, child: u64) {
+        match self.judges.get(&child) {
+            Some(j) if !j.is_empty() => {
+                if j.values().any(|wants| *wants) {
+                    self.unwanted.remove(&child);
+                } else {
+                    self.unwanted.insert(child);
+                }
+            }
+            _ => {
+                self.judges.remove(&child);
+                self.unwanted.remove(&child);
+            }
+        }
+    }
+
     /// What a node sent to `name` has published: its image, the level it
     /// reports (an effect does) and its own amount (a stack has one).
     pub fn sent_to(&self, name: &str, node_id: u64) -> Option<(&LayerBuffer, Option<f32>, f32)> {

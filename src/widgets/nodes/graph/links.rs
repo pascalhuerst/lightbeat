@@ -191,6 +191,11 @@ impl NodeGraph {
             }
         }
         for (from, to) in &renames {
+            // With two of one name, renaming one is how that is put right:
+            // what is sent to the name stays with the one that keeps it.
+            if self.levels.iter().flat_map(|l| l.nodes.iter()).any(|n| n.stack_name().as_ref() == Some(from)) {
+                continue;
+            }
             for level in self.levels.iter_mut() {
                 for node in level.nodes.iter_mut() {
                     node.rename_linked_stack(from, to);
@@ -272,6 +277,19 @@ impl NodeGraph {
             parent_of.remove(name);
         }
         effects.retain(|(_, _, own)| own.as_ref().is_none_or(|n| !looping.contains(n)));
+
+        // Projects from before names were checked can have two of one name.
+        let mut uses: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for name in stacks.iter().chain(&outputs) {
+            *uses.entry(name).or_default() += 1;
+        }
+        for level in self.levels.iter_mut() {
+            for node in level.nodes.iter_mut() {
+                if let Some(name) = node.stack_name() {
+                    node.set_name_clash(uses.get(name.as_str()).is_some_and(|n| *n > 1));
+                }
+            }
+        }
 
         // Outputs on one fixture lie on each other by priority; each says
         // with whom it shares.
@@ -462,6 +480,29 @@ mod stack_tree_tests {
         assert_eq!(reg.names, ["Mix", "Mix 2"]);
         assert_eq!(reg.parent_of.get("Mix 2").map(String::as_str), Some("Shelf 2"));
         assert_eq!(output(&mut g, out).config().senders, [11]);
+    }
+
+    #[test]
+    fn two_of_one_name_are_told_and_renaming_one_leaves_what_is_sent_with_the_other() {
+        let (mut g, _) = graph();
+        let out = add_output(&mut g, 10, "Shelf", &[1]);
+        let a = add(&mut g, 1, "Mix", "Shelf");
+        let b = add(&mut g, 2, "Mix", "");
+        let c = add(&mut g, 3, "Shelf", "");
+        let child = add(&mut g, 4, "Colour", "Mix");
+        g.reconcile_effect_stacks();
+        let clash = |g: &mut NodeGraph, i: usize| g.node_mut(i).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().name_clash();
+        assert!(clash(&mut g, a) && clash(&mut g, b));
+        assert!(clash(&mut g, c) && output(&mut g, out).name_clash(), "a stack and an output share the names");
+        assert!(!clash(&mut g, child));
+
+        g.node_mut(b).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().rename("Other");
+        g.node_mut(c).as_any_mut().downcast_mut::<EffectStackWidget>().unwrap().rename("Wall");
+        g.reconcile_effect_stacks();
+        assert!(!clash(&mut g, a) && !clash(&mut g, b) && !clash(&mut g, c));
+        assert!(!output(&mut g, out).name_clash());
+        assert_eq!(parent(&mut g, child), "Mix");
+        assert_eq!(parent(&mut g, a), "Shelf");
     }
 
     #[test]

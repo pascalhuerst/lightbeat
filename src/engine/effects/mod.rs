@@ -416,7 +416,7 @@ mod tests {
         assert!(pixel(&store, 1, 0).r > 0.99, "an effect can be sent to an output directly");
         let state = hub.lock();
         assert!(state.layers.contains_key(&2) && !state.layers.contains_key(&3));
-        assert!(state.unwanted.contains(&3) && !state.unwanted.contains(&2));
+        assert!(state.is_unwanted(3) && !state.is_unwanted(2));
     }
 
     #[test]
@@ -522,7 +522,7 @@ mod tests {
         run(&mut [&mut out, &mut stack, &mut fill], &hub, &store, 4);
         let state = hub.lock();
         assert!(!state.stacks.contains_key(&1) && !state.geometry.contains_key("shelf"));
-        assert!(state.unwanted.contains(&2) && !state.layers.contains_key(&2));
+        assert!(state.is_unwanted(2) && !state.layers.contains_key(&2));
         drop(state);
         assert!(pixel(&store, 1, 0).r < 0.01);
     }
@@ -680,7 +680,7 @@ mod tests {
             let hub = hub.lock();
             assert!(hub.layers.contains_key(&4), "A's fill draws");
             assert!(!hub.layers.contains_key(&5), "B's fill does not");
-            assert!(hub.unwanted.contains(&3) && hub.unwanted.contains(&5));
+            assert!(hub.is_unwanted(3) && hub.is_unwanted(5));
         }
 
         // A cut to B: A keeps showing until B has drawn, never a black frame.
@@ -758,5 +758,64 @@ mod tests {
         drop(out);
         hub.flatten(&store);
         assert!(pixel(&store, 1, 0).r < 0.01);
+    }
+
+    /// Two stacks named "first", sent to "mid", which shows one and mutes the
+    /// other; both list the one Fill. The muted one must not take the Fill
+    /// away from the other, whichever of the two is processed last.
+    #[test]
+    fn a_muted_stack_of_the_same_name_does_not_silence_a_shared_effect() {
+        for muted_last in [true, false] {
+            let (hub, store) = (EffectHub::new(), store_with_strips(&[4]));
+            let mut out = output(&store, &hub, &[1], &[(1, 0.0, 1.0)]);
+            let mut mid = EffectStackProcessNode::new(NodeId(1), hub.clone());
+            mid.load_data(&serde_json::json!({
+                "name": "mid", "parent": "out",
+                "layers": [{"node_id": 2}, {"node_id": 3, "muted": true}],
+            }));
+            let first = |id| {
+                let mut s = EffectStackProcessNode::new(NodeId(id), hub.clone());
+                s.load_data(&serde_json::json!({ "name": "first", "parent": "mid", "layers": [{"node_id": 4}] }));
+                s
+            };
+            let (mut shown, mut muted) = (first(2), first(3));
+            let mut fill = EffectNode::new(NodeId(4), Fill::default(), hub.clone());
+            fill.load_data(&serde_json::json!({ "stack": "first" }));
+
+            for frame in 0..16 {
+                let (a, b): (&mut dyn ProcessNode, &mut dyn ProcessNode) =
+                    if muted_last { (&mut shown, &mut muted) } else { (&mut muted, &mut shown) };
+                run(&mut [&mut out, &mut mid, a, b, &mut fill], &hub, &store, 1);
+                if frame >= 6 {
+                    let covered = hub.lock().stacks.get(&2).is_some_and(|s| super::layer_level(&s.buf) > 0.99);
+                    assert!(covered, "muted processed last: {muted_last}, frame {frame}");
+                    assert!(pixel(&store, 1, 0).r > 0.99);
+                }
+            }
+
+            // With the judge that wanted it gone, the muted one's word stands.
+            drop(shown);
+            run(&mut [&mut out, &mut mid, &mut muted, &mut fill], &hub, &store, 3);
+            assert!(hub.lock().is_unwanted(4));
+            drop(muted);
+            assert!(!hub.lock().is_unwanted(4), "nobody judges it any more");
+        }
+    }
+
+    /// A stack of the same name that is sent nowhere takes the shared entry
+    /// of the layout away once; the other puts it back.
+    #[test]
+    fn a_namesake_that_goes_away_leaves_the_layout_for_the_effects() {
+        let (hub, store) = (EffectHub::new(), store_with_strips(&[4]));
+        let (mut out, mut stack) = shelf(&store, &hub, &[2]);
+        let mut namesake = EffectStackProcessNode::new(NodeId(3), hub.clone());
+        namesake.load_data(&stack_config("shelf", &[2]));
+        let mut fill = EffectNode::new(NodeId(2), Fill::default(), hub.clone());
+        fill.load_data(&serde_json::json!({ "stack": "shelf" }));
+        run(&mut [&mut out, &mut stack, &mut namesake, &mut fill], &hub, &store, 4);
+        drop(namesake);
+        run(&mut [&mut out, &mut stack, &mut fill], &hub, &store, 4);
+        assert!(hub.lock().geometry.contains_key("shelf"));
+        assert!(pixel(&store, 1, 0).r > 0.99);
     }
 }

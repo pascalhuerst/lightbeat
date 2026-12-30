@@ -193,7 +193,7 @@ impl<E: EffectKind> ProcessNode for EffectNode<E> {
 
         // Nothing shows this effect right now, so it does not draw (it still
         // follows its inputs above, so a burst does not miss a trigger).
-        if self.hub.lock().unwanted.contains(&self.id.0) {
+        if self.hub.lock().is_unwanted(self.id.0) {
             self.level = 0.0;
             self.unpublish();
             return;

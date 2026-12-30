@@ -288,6 +288,9 @@ pub trait NodeWidget: Any {
     /// nothing is picked, and for a network output).
     fn output_fixtures(&self) -> Option<Vec<u32>> { None }
 
+    /// Told to a stack or an output whether another one has its name.
+    fn set_name_clash(&mut self, _clash: bool) {}
+
     /// Told to an Output which other outputs write some of its fixtures.
     fn set_also_written_by(&mut self, _others: Vec<String>) {}
 

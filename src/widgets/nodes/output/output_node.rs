@@ -14,7 +14,7 @@ use crate::theme;
 use crate::widgets::group_context::{GroupContext, SharedGroupContext};
 use crate::widgets::group_space::contents_summary;
 use crate::widgets::nodes::node::{Detail, LinkJump, NodeWidget, StackMember, node_identity};
-use crate::widgets::nodes::output::effect::{SharedStackNames, link_name_field};
+use crate::widgets::nodes::output::effect::{NAME_CLASH, SharedStackNames, link_name_field};
 use crate::widgets::nodes::types::UiPortDef;
 use crate::widgets::setup_ui;
 
@@ -32,6 +32,8 @@ pub struct OutputWidget {
     senders: Vec<StackMember>,
     /// Other outputs that write some of the same fixtures.
     also_written_by: Vec<String>,
+    /// Another stack or output has this one's name.
+    name_clash: bool,
     /// Set when the user renames the output, for the graph to retarget.
     renamed_from: Option<String>,
     links: LinkJump,
@@ -97,9 +99,15 @@ impl OutputWidget {
             config: OutputNodeConfig { name, ..Default::default() },
             senders: Vec::new(),
             also_written_by: Vec::new(),
+            name_clash: false,
             renamed_from: None,
             links: LinkJump::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub fn name_clash(&self) -> bool {
+        self.name_clash
     }
 
     #[cfg(test)]
@@ -225,7 +233,9 @@ impl NodeWidget for OutputWidget {
 
     fn min_width(&self) -> f32 { 210.0 }
     fn min_content_height(&self) -> f32 {
-        let extra = usize::from(self.senders.len() > 1) + usize::from(!self.also_written_by.is_empty());
+        let extra = usize::from(self.senders.len() > 1)
+            + usize::from(!self.also_written_by.is_empty())
+            + usize::from(self.name_clash);
         (2 + extra) as f32 * LINE
     }
 
@@ -248,6 +258,7 @@ impl NodeWidget for OutputWidget {
         ids.dedup();
         Some(ids)
     }
+    fn set_name_clash(&mut self, clash: bool) { self.name_clash = clash; }
     fn set_also_written_by(&mut self, others: Vec<String>) {
         self.also_written_by = others;
     }
@@ -273,6 +284,9 @@ impl NodeWidget for OutputWidget {
         if Detail::of(zoom) == Detail::Minimal {
             return;
         }
+        if self.name_clash {
+            ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
+        }
         match target_summary(&self.config, &self.group_ctx.lock()) {
             Some(text) => ui.colored_label(theme::TEXT_DIM, text),
             None => ui.colored_label(theme::SEM_WARNING, self.what_is_missing()),
@@ -292,6 +306,9 @@ impl NodeWidget for OutputWidget {
     fn show_inspector(&mut self, ui: &mut Ui) {
         if let Some(name) = link_name_field(ui, self.id, &self.config.name, &self.names) {
             self.rename(&name);
+        }
+        if self.name_clash {
+            ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
         }
 
         setup_ui::section(ui, "Source");
