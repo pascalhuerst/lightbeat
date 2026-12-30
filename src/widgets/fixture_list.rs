@@ -282,7 +282,7 @@ fn kind_label(kind: &ChannelKind) -> String {
 /// The layouts people ask for most.
 fn layout_presets() -> [(&'static str, PixelFormat); 7] {
     [
-        ("W (one white only)", PixelFormat::new(vec![PixelChannel::White { temperature_k: 2700 }])),
+        ("W (one white only)", PixelFormat::new(vec![PixelChannel::White { temperature_k: 2700 }]).with_white(WhiteMode::Brightness)),
         ("RGB", PixelFormat::rgb()),
         ("GRB", PixelFormat::grb()),
         ("RGBW", PixelFormat::rgbw(6500)),
@@ -292,11 +292,12 @@ fn layout_presets() -> [(&'static str, PixelFormat); 7] {
     ]
 }
 
-fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 3] {
+fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 4] {
     [
         (WhiteMode::Blend, "Blend with colour", "The white LEDs take over the part of the colour they can make and red, green and blue are reduced by it. The colour stays right."),
         (WhiteMode::Add, "Add on top", "Red, green and blue go out as they are and white is added on top: brighter, less saturated."),
         (WhiteMode::Separate, "Separate level", "White is not made from the colour. Its level comes from the White setting of the Effect Stack that writes this fixture."),
+        (WhiteMode::Brightness, "Follow brightness", "White is as bright as the strongest of red, green and blue, whatever the colour. For a lamp that is only white: it follows every effect. On a fixture that also has colours it washes saturated ones out."),
     ]
 }
 
@@ -332,6 +333,11 @@ fn show_layout(ui: &mut Ui, index: usize, format: &mut PixelFormat) -> bool {
         .show_ui(ui, |ui| {
             for (label, preset) in layout_presets() {
                 if ui.selectable_label(false, label).clicked() {
+                    // Only a preset that needs its mode brings one: a layout
+                    // picked again must not undo the mode chosen for it.
+                    if preset.white != WhiteMode::default() {
+                        format.white = preset.white;
+                    }
                     format.channels = preset.channels;
                     ui.data_mut(|d| d.remove::<String>(text_id));
                     changed = true;

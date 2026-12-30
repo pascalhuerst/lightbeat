@@ -447,7 +447,10 @@ import; the project only when saved.
 - `WhiteMode` says what the Ws do. `Blend`: the whites take over the part of
   the colour they make and R, G, B are reduced by it (`rgb_to_rgbw` for one
   white). `Add`: R, G, B unchanged, white on top. `Separate`: R, G, B unchanged
-  and every W gets the fixture's own white level. Several whites go through
+  and every W gets the fixture's own white level. `Brightness`: R, G, B
+  unchanged and every W gets the largest of r, g, b (for a lamp that is one
+  white only, layout "W": the preset "W (one white only)" sets it; the same
+  rule a dimmer-only fixture follows). Several whites go through
   `color::temperature::split_whites`: equal temperatures share a level and are
   subtracted once, different ones greedily (the one that takes most first).
 - The separate level is the **White** param of the Effect Stack (param 0, a
