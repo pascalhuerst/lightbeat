@@ -679,6 +679,32 @@ A mixing desk of brightness for several groups, or the levels of a few effects: 
 - Bus Pick
 - desk
 
+# Node: Angle Dial
+A circle with a handle you turn. It gives the angle the handle points at.
+
+## Why
+Some things are a direction: where a wave travels across a group, where a moving head pans to. A dial shows the direction as you set it, which a fader cannot. Wire its angle to the Angle setting of Wave Loop, Chase Loop or Comet Burst (promote that setting to an input first) and you turn the travel of the effect by hand. On the Desk it is a dial you play.
+
+## How
+- Click or drag anywhere on the dial. The handle goes to the side of the circle the pointer is on. The number in the middle is the angle in degrees.
+- 0 points to the right and the angle grows clockwise: 90 is down, 180 left, 270 up. That is how the effects' Angle and a group's Space picture read it too.
+- Hold Shift while dragging to snap to steps of 15 degrees. Double-click puts the handle back to 0.
+- Angle is also in the inspector as a setting, so you can type it or save it in a snapshot. It cannot be promoted to an input: the dial has no inputs, it is a control.
+- Map a fader or an encoder of a controller to the dial with Learn mapping: the whole travel of the fader is one turn.
+- Give it a name in the inspector to tell several of them apart.
+
+## Outputs
+- angle: The angle in degrees, 0 to 360. 0 is to the right, 90 down.
+- phase: The same angle as a phase: 0 to 1 for one turn. A full turn is 0 again.
+
+## Settings
+- Angle: Where the handle points, in degrees from 0 to 360, clockwise from the right.
+
+## See
+- XY Pad
+- Wave Loop
+- Fader
+
 # Node: XY Pad
 A square you drag a point in. It gives the point as a Position.
 
