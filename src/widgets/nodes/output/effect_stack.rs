@@ -2,24 +2,21 @@
 //! name, their order and blending, and a live picture of the result.
 //!
 //! The effects themselves are separate nodes that pick this stack in their
-//! inspector, and a stack picks the stack it is sent to the same way. The
-//! graph tells the stack every frame which nodes point at it
+//! inspector, and a stack picks the stack or output it is sent to the same
+//! way. The graph tells the stack every frame which nodes point at it
 //! (`set_stack_members`); the stack keeps their order and per-layer settings.
-//! A stack that is sent nowhere is a root and writes to its groups.
+//! It takes its layout from where it is sent; sent nowhere, it shows nothing.
 
 
 use egui::{self, Color32, Rect, Sense, Ui, Vec2};
 
 use crate::color::BlendMode;
-use crate::engine::effects::Geometry;
-use crate::engine::effects::hub::StackOutput;
 use crate::engine::effects::stack::{LayerConfig, PreviewStrip, StackConfig, StackDisplay, StackMode};
 use crate::engine::types::*;
 use crate::theme;
 use crate::widgets::setup_ui;
 use crate::widgets::nodes::node::{Detail, LinkJump, LinkedNode, NodeWidget, StackMember, node_identity};
-use crate::widgets::group_context::SharedGroupContext;
-use crate::widgets::nodes::output::effect::SharedStackNames;
+use crate::widgets::nodes::output::effect::{NAME_CLASH, SharedStackNames, link_name_field};
 use crate::widgets::nodes::types::UiPortDef;
 
 const BLEND_MODES: &[(&str, BlendMode)] = &[
@@ -105,13 +102,12 @@ fn split_layout(area: Rect, want_list: f32, min_preview: f32, row: f32, handle_h
 pub struct EffectStackWidget {
     id: NodeId,
     shared: SharedState,
-    group_ctx: SharedGroupContext,
-    /// The stacks in the graph, for the "send to" list.
+    /// The stacks and outputs in the graph, for the "send to" list.
     names: SharedStackNames,
     config: StackConfig,
     members: Vec<StackMember>,
-    /// Other roots that write to the same groups.
-    conflicts: Vec<String>,
+    /// Another stack or output has this one's name.
+    name_clash: bool,
     /// The layer whose stack-level settings the inspector shows.
     selected: Option<u64>,
     /// Set when the user renames the stack, for the graph to retarget effects.
@@ -121,37 +117,16 @@ pub struct EffectStackWidget {
     on_surface: bool,
 }
 
-/// What typing a name for a stack comes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NameVerdict {
-    /// Nothing to do: empty, or the name it has.
-    Same,
-    Taken,
-    New,
-}
-
-fn name_verdict(typed: &str, current: &str, all: &[String]) -> NameVerdict {
-    let typed = typed.trim();
-    if typed.is_empty() || typed == current {
-        NameVerdict::Same
-    } else if all.iter().any(|n| n == typed) {
-        NameVerdict::Taken
-    } else {
-        NameVerdict::New
-    }
-}
-
 impl EffectStackWidget {
-    pub fn new(id: NodeId, shared: SharedState, group_ctx: SharedGroupContext, names: SharedStackNames) -> Self {
+    pub fn new(id: NodeId, shared: SharedState, names: SharedStackNames) -> Self {
         let name = if id.0 == 0 { "Stack".to_string() } else { format!("Stack {}", id.0) };
         Self {
             id,
             shared,
-            group_ctx,
             names,
             config: StackConfig { name, ..Default::default() },
             members: Vec::new(),
-            conflicts: Vec::new(),
+            name_clash: false,
             selected: None,
             renamed_from: None,
             links: LinkJump::default(),
@@ -160,13 +135,13 @@ impl EffectStackWidget {
     }
 
     #[cfg(test)]
-    pub fn config(&self) -> &StackConfig {
-        &self.config
+    pub fn name_clash(&self) -> bool {
+        self.name_clash
     }
 
     #[cfg(test)]
-    pub fn conflicts(&self) -> &[String] {
-        &self.conflicts
+    pub fn config(&self) -> &StackConfig {
+        &self.config
     }
 
     /// Rename as the inspector does, so the graph can move what is linked to it.
@@ -179,7 +154,6 @@ impl EffectStackWidget {
     /// Restore a saved configuration and send it to the engine.
     pub fn set_config(&mut self, config: StackConfig) {
         self.config = config;
-        self.refresh_targets();
         self.push_config();
     }
 
@@ -189,30 +163,13 @@ impl EffectStackWidget {
         }
     }
 
-    /// Work out what the selected groups are made of: LED strips with their
-    /// layout, and single fixtures spread evenly along the axis by their
-    /// order in the group. True when that differs from what the engine has.
-    fn refresh_targets(&mut self) -> bool {
-        let ctx = self.group_ctx.lock();
-        let mut names = Vec::new();
-        let mut targets = Vec::new();
-        for gid in &self.config.group_ids {
-            let Some(group) = ctx.groups.iter().find(|g| g.id == *gid) else { continue };
-            names.push(group.name.clone());
-
-            targets.extend(Geometry::target_specs(group, &ctx.objects));
-        }
-        drop(ctx);
-        let changed = targets != self.config.targets || names != self.config.group_names;
-        self.config.targets = targets;
-        self.config.group_names = names;
-        changed
-    }
-
-    /// All stacks as a tree, this one marked, so it is clear where the picture
-    /// goes: down the tree to a root, which writes to the groups.
+    /// All outputs and stacks as a tree, this one marked, so it is clear where
+    /// the picture goes: up the tree to an output, which delivers it.
     fn show_tree(&self, ui: &mut Ui) {
-        let tree = self.names.lock().tree();
+        let (tree, outputs) = {
+            let names = self.names.lock();
+            (names.tree(), names.outputs.clone())
+        };
         if tree.len() < 2 {
             return;
         }
@@ -220,7 +177,8 @@ impl EffectStackWidget {
         egui::CollapsingHeader::new("Stack tree").id_salt(("stack_tree", self.id.0)).default_open(true).show(ui, |ui| {
             for (depth, name) in &tree {
                 let here = *name == self.config.name;
-                let text = format!("{}{}{}", "    ".repeat(*depth), if *depth > 0 { "\u{2514} " } else { "" }, name);
+                let kind = if outputs.contains(name) { "  (output)" } else { "" };
+                let text = format!("{}{}{name}{kind}", "    ".repeat(*depth), if *depth > 0 { "\u{2514} " } else { "" });
                 let text = egui::RichText::new(text);
                 ui.label(if here { text.strong().color(theme::SEM_PRIMARY) } else { text.color(theme::TEXT_MUTED) });
             }
@@ -233,10 +191,6 @@ impl EffectStackWidget {
             .find(|m| m.node_id.0 == node_id)
             .map(|m| m.label.clone())
             .unwrap_or_else(|| "(missing)".into())
-    }
-
-    fn is_root(&self) -> bool {
-        self.config.parent.is_empty()
     }
 
     fn set_parent(&mut self, parent: &str) {
@@ -312,7 +266,7 @@ impl NodeWidget for EffectStackWidget {
     node_identity!("Effect Stack");
     fn title(&self) -> &str { &self.config.name }
     fn description(&self) -> &'static str {
-        "Blends the effects and stacks sent to it, bottom to top. A stack that is sent to no other stack writes the result to its groups; the others blend into the stack they are sent to. Its White setting is the level of fixtures set to a separate white, and only a stack that writes to groups uses it."
+        "Blends the effects and stacks sent to it, bottom to top. Send it to an Output to put the result on the lights, or to another stack to blend it in there."
     }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> {
@@ -337,7 +291,7 @@ impl NodeWidget for EffectStackWidget {
             let want = self.config.list_height.unwrap_or_else(|| self.config.layers.len().max(1) as f32 * LINE);
             if want < LINE { 0.0 } else { want + HANDLE_H }
         };
-        let warning = if self.conflicts.is_empty() { 0.0 } else { LINE };
+        let warning = if self.name_clash { LINE } else { 0.0 };
         LINE + warning + picture + list
     }
     /// A wide cell with room for the picture's rows and the splitter; the
@@ -360,16 +314,10 @@ impl NodeWidget for EffectStackWidget {
         Some(self.config.name.clone())
     }
     fn linked_stack(&self) -> Option<String> {
-        (!self.is_root()).then(|| self.config.parent.clone())
+        (!self.config.parent.is_empty()).then(|| self.config.parent.clone())
     }
     fn effect_kind(&self) -> &'static str { "Stack" }
-    fn root_groups(&self) -> Vec<u32> {
-        // A network root only borrows the groups' geometry; it writes to no fixture here.
-        if self.is_root() && self.config.output == StackOutput::Fixtures { self.config.group_ids.clone() } else { Vec::new() }
-    }
-    fn set_stack_conflicts(&mut self, others: Vec<String>) {
-        self.conflicts = others;
-    }
+    fn set_name_clash(&mut self, clash: bool) { self.name_clash = clash; }
     fn break_stack_link(&mut self) {
         self.set_parent("");
     }
@@ -387,7 +335,6 @@ impl NodeWidget for EffectStackWidget {
     fn take_jump(&mut self) -> Option<NodeId> { self.links.take() }
 
     fn set_stack_members(&mut self, members: Vec<StackMember>) {
-        let mut changed = self.refresh_targets();
         // Keep the order of effects already listed, drop the ones that left,
         // and put new ones on top.
         let before = self.config.layers.clone();
@@ -397,9 +344,8 @@ impl NodeWidget for EffectStackWidget {
                 self.config.layers.insert(0, LayerConfig::new(m.node_id.0));
             }
         }
-        changed |= before != self.config.layers;
         self.members = members;
-        if changed {
+        if before != self.config.layers {
             self.push_config();
         }
     }
@@ -425,24 +371,16 @@ impl NodeWidget for EffectStackWidget {
                     self.config.folded = !self.config.folded;
                     changed = true;
                 }
-                if self.is_root() {
-                    if self.config.group_ids.is_empty() {
-                        ui.colored_label(theme::SEM_WARNING, "no group");
-                    } else {
-                        let sends = if self.config.output == StackOutput::Network { format!("{} to network  ·  ", egui_phosphor::regular::BROADCAST) } else { String::new() };
-                        ui.colored_label(theme::TEXT_DIM, format!("{sends}{}  ·  {} px", self.config.group_names.join(", "), pixels));
-                    }
-                } else if self.names.lock().names.contains(&self.config.parent) {
-                    ui.colored_label(theme::TEXT_DIM, format!("{} {}", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
+                if self.config.parent.is_empty() {
+                    ui.colored_label(theme::SEM_WARNING, "not sent anywhere");
+                } else if self.names.lock().contains(&self.config.parent) {
+                    ui.colored_label(theme::TEXT_DIM, format!("{} {}  ·  {pixels} px", egui_phosphor::regular::ARROW_BEND_DOWN_RIGHT, self.config.parent));
                 } else {
                     ui.colored_label(theme::SEM_WARNING, format!("{} (not found)", self.config.parent));
                 }
             });
-            if !self.conflicts.is_empty() {
-                ui.colored_label(
-                    theme::SEM_DANGER,
-                    format!("{} also writes to this group", self.conflicts.join(", ")),
-                );
+            if self.name_clash {
+                ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
             }
         }
 
@@ -669,33 +607,12 @@ impl NodeWidget for EffectStackWidget {
     fn show_inspector(&mut self, ui: &mut Ui) {
         let mut changed = false;
 
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            // The name is what effects find the stack by, so it changes when
-            // the typing is done, not with every letter: on the way to
-            // "Shelf 2" the text is "Shelf", and were that another stack's
-            // name this one would take over its effects.
-            let buffer = ui.id().with(("stack_name", self.id.0));
-            let pass = ui.ctx().cumulative_pass_nr();
-            let mut text = ui
-                .data(|d| d.get_temp::<(String, u64)>(buffer))
-                // Left over from an edit that was never finished (another node got selected).
-                .filter(|(_, drawn)| drawn + 1 >= pass)
-                .map_or_else(|| self.config.name.clone(), |(text, _)| text);
-            let response = ui.text_edit_singleline(&mut text);
-            let verdict = name_verdict(&text, &self.config.name, &self.names.lock().names);
-            if response.lost_focus() {
-                ui.data_mut(|d| d.remove::<(String, u64)>(buffer));
-                if verdict == NameVerdict::New {
-                    self.rename(text.trim());
-                }
-            } else if response.has_focus() {
-                ui.data_mut(|d| d.insert_temp(buffer, (text, pass)));
-            }
-            if verdict == NameVerdict::Taken {
-                ui.colored_label(theme::SEM_DANGER, "taken").on_hover_text("Another stack has this name. Effects find their stack by name, so every stack needs its own.");
-            }
-        });
+        if let Some(name) = link_name_field(ui, self.id, &self.config.name, &self.names) {
+            self.rename(&name);
+        }
+        if self.name_clash {
+            ui.colored_label(theme::SEM_WARNING, NAME_CLASH);
+        }
         if setup_ui::choice_combo(ui, ("stack_mode", self.id.0), "Mode", &mut self.config.mode, &[
             (StackMode::Layers, "Layers", "Blend everything sent here, bottom to top"),
             (StackMode::Scenes, "Scenes", "Show one at a time; the scene input picks it (the first in the list is 0) and the fade input fades to it"),
@@ -704,13 +621,14 @@ impl NodeWidget for EffectStackWidget {
         }
         ui.horizontal(|ui| {
             ui.label("Send to");
-            let choices = self.names.lock().parents_for(&self.config.name);
-            let current = if self.is_root() { "(write to groups)".to_string() } else { self.config.parent.clone() };
+            let choices = self.names.lock().parents_for(&self.config.name, &self.config.parent);
+            let none = self.config.parent.is_empty();
+            let current = if none { "(nowhere)".to_string() } else { self.config.parent.clone() };
             let mut picked: Option<String> = None;
             egui::ComboBox::from_id_salt(("stack_parent", self.id.0))
                 .selected_text(current)
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(self.is_root(), "(write to groups)").clicked() {
+                    if ui.selectable_label(none, "(nowhere)").clicked() {
                         picked = Some(String::new());
                     }
                     for name in &choices {
@@ -724,61 +642,12 @@ impl NodeWidget for EffectStackWidget {
                 changed = true;
             }
         });
+        if self.config.parent.is_empty() {
+            ui.colored_label(theme::SEM_WARNING, "Not sent anywhere: send it to an Output to see it on the lights, or to another stack.");
+        }
 
         self.show_tree(ui);
-
-        if self.is_root() {
-            if setup_ui::choice_combo(ui, ("stack_output", self.id.0), "Output", &mut self.config.output, &[
-                (StackOutput::Fixtures, "Fixtures (this computer)", "Write the image to the fixtures of this computer's setup"),
-                (StackOutput::Network, "Network", "Send the image to another LightBeat, where a Remote Layer shows it. Nothing is written to the fixtures here. Pick the host in View, Network."),
-            ]) {
-                changed = true;
-            }
-            if self.config.output == StackOutput::Network {
-                ui.colored_label(
-                    theme::TEXT_DIM,
-                    "The groups below only give this stack the shape of the picture; both computers need the same setup and groups.",
-                );
-            }
-            ui.horizontal(|ui| {
-                ui.label("Blend");
-                if blend_combo(ui, "stack_blend", &mut self.config.blend) {
-                    changed = true;
-                }
-                ui.colored_label(theme::TEXT_DIM, "over other stacks on the same group");
-            });
-            if !self.conflicts.is_empty() {
-                ui.colored_label(
-                    theme::SEM_DANGER,
-                    format!("{} also writes to the same group; they blend in the order they were made.", self.conflicts.join(", ")),
-                );
-            }
-
-            ui.colored_label(
-                theme::TEXT_DIM,
-                "White (above) is the level of the white LEDs of fixtures set to \"Separate level\" in their fixture type.",
-            );
-
-            ui.add_space(4.0);
-            setup_ui::section(ui, "Groups");
-            let groups: Vec<(u32, String)> =
-                self.group_ctx.lock().groups.iter().map(|g| (g.id, g.name.clone())).collect();
-            for (gid, name) in &groups {
-                let mut on = self.config.group_ids.contains(gid);
-                if ui.checkbox(&mut on, name).changed() {
-                    if on {
-                        self.config.group_ids.push(*gid);
-                    } else {
-                        self.config.group_ids.retain(|id| id != gid);
-                    }
-                    self.refresh_targets();
-                    changed = true;
-                }
-            }
-        } else {
-            ui.colored_label(theme::TEXT_DIM, format!("Writes to the groups of {}. Its White setting is ignored: the root's counts.", self.config.parent));
-            self.links.show(ui, "Sent to");
-        }
+        self.links.show(ui, "Sent to");
 
         ui.add_space(6.0);
         ui.separator();
@@ -827,14 +696,13 @@ impl NodeWidget for EffectStackWidget {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::group_context::new_shared_group_context;
 
     fn member(id: u64, label: &str) -> StackMember {
         StackMember { node_id: NodeId(id), label: label.into(), kind: "Burst", type_name: "Ripple Burst" }
     }
 
     fn stack() -> EffectStackWidget {
-        EffectStackWidget::new(NodeId(7), new_shared_state(1, 0), new_shared_group_context(), crate::widgets::nodes::output::effect::new_shared_stack_names())
+        EffectStackWidget::new(NodeId(7), new_shared_state(1, 0), crate::widgets::nodes::output::effect::new_shared_stack_names())
     }
 
     fn order(w: &EffectStackWidget) -> Vec<u64> {
@@ -874,15 +742,6 @@ mod tests {
         assert!(s.shared.lock().pending_config.take().is_some());
         s.set_stack_members(vec![member(1, "a")]);
         assert!(s.shared.lock().pending_config.is_none());
-    }
-
-    #[test]
-    fn a_typed_name_is_new_taken_or_nothing() {
-        let all = ["Shelf".to_string(), "Floor".to_string()];
-        assert_eq!(name_verdict("Floor", "Shelf", &all), NameVerdict::Taken);
-        assert_eq!(name_verdict(" Wall ", "Shelf", &all), NameVerdict::New);
-        assert_eq!(name_verdict("Shelf", "Shelf", &all), NameVerdict::Same);
-        assert_eq!(name_verdict("  ", "Shelf", &all), NameVerdict::Same);
     }
 
     #[test]

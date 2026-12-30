@@ -138,6 +138,8 @@ use crate::widgets::nodes::meta::subgraph::SubgraphWidget;
 use crate::widgets::nodes::math::scaler::ScalerWidget;
 use crate::widgets::nodes::math::position_ops::{PositionMergeWidget, PositionSplitWidget};
 use crate::widgets::nodes::output::effect_stack::EffectStackWidget;
+use crate::widgets::nodes::output::output_node::OutputWidget;
+use crate::engine::effects::output::OutputProcessNode;
 use crate::widgets::nodes::transport::clock_divider::ClockDividerWidget;
 use crate::widgets::nodes::transport::clock_gen::ClockGenWidget;
 use crate::widgets::nodes::transport::delay::TriggerDelayWidget;
@@ -738,8 +740,13 @@ pub(crate) fn node_table() -> Vec<NodeDescriptor> {
     ));
     table.push(node(
         "Effect", "Effect Stack", (3, 0),
-        |id, s, ctx| Box::new(EffectStackWidget::new(id, s, ctx.group_ctx.clone(), ctx.stack_names.clone())),
-        |id, ctx| Box::new(EffectStackProcessNode::new(id, ctx.effect_hub.clone(), ctx.object_store.clone())),
+        |id, s, ctx| Box::new(EffectStackWidget::new(id, s, ctx.stack_names.clone())),
+        |id, ctx| Box::new(EffectStackProcessNode::new(id, ctx.effect_hub.clone())),
+    ));
+    table.push(node(
+        "Output", "Output", (1, 0),
+        |id, s, ctx| Box::new(OutputWidget::new(id, s, ctx.group_ctx.clone(), ctx.stack_names.clone())),
+        |id, ctx| Box::new(OutputProcessNode::new(id, ctx.effect_hub.clone(), ctx.object_store.clone())),
     ));
     table.push(node(
         "Effect", widgets::nodes::output::effect::FILL.type_name, (48, 0),
@@ -1003,7 +1010,8 @@ mod tests {
         ("Level Meter", &["name", "unit"]),
         ("Gauge", &["name", "unit"]),
         ("LED Display", &["name"]),
-        ("Effect Stack", &["blend", "folded", "group_ids", "group_names", "layers", "list_height", "mode", "name", "output", "parent", "surface_list_height", "targets"]),
+        ("Effect Stack", &["folded", "layers", "list_height", "mode", "name", "parent", "surface_list_height"]),
+        ("Output", &["fixture_ids", "group_ids", "group_names", "mode", "name", "priority", "senders", "target", "targets"]),
         ("Fill", &["stack", "name"]),
         ("Bar", &["stack", "name"]),
         ("Wave Loop", &["stack", "name"]),
@@ -1263,7 +1271,7 @@ mod tests {
             "Button", "Fader", "Button Group", "Fader Group", "XY Pad", "Angle Dial", "Color Picker", "Peak Level Meter",
             "Trigger Bank", "Toggle Bank",
             // Structure.
-            "Subgraph", "Portal Send", "Portal Receive", "Effect Stack",
+            "Subgraph", "Portal Send", "Portal Receive", "Effect Stack", "Output",
             // The bus tools themselves.
             "Bus Merge", "Bus Split", "Bus Pick",
         ];

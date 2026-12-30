@@ -170,9 +170,9 @@ impl NodeGraph {
         format!("{} 2", name)
     }
 
-    /// New names for the Effect Stacks among `copied` whose name is `taken`:
-    /// effects find their stack by name, so two stacks under one name would
-    /// share their effects. Each gets the next free number.
+    /// New names for the Effect Stacks and Outputs among `copied` whose name
+    /// is `taken`: effects and stacks are sent to them by name, so two under
+    /// one name would share what is sent. Each gets the next free number.
     fn stack_renames(
         copied: impl Iterator<Item = String>,
         mut taken: std::collections::HashSet<String>,
@@ -193,10 +193,14 @@ impl NodeGraph {
         renames
     }
 
-    /// Gives a pasted stack its new name and points what was copied along
-    /// with it (its effects, the stacks sent to it) at the copy.
+    /// Gives a pasted stack or output its new name and points what was
+    /// copied along with it (what is sent to it) at the copy.
     fn apply_stack_renames(type_name: &str, data: &mut serde_json::Value, renames: &std::collections::HashMap<String, String>) {
-        let keys: &[&str] = if type_name == "Effect Stack" { &["name", "parent"] } else { &["stack"] };
+        let keys: &[&str] = match type_name {
+            "Effect Stack" => &["name", "parent"],
+            "Output" => &["name"],
+            _ => &["stack"],
+        };
         for key in keys {
             if let Some(new) = data.get(*key).and_then(|v| v.as_str()).and_then(|old| renames.get(old)) {
                 data[*key] = serde_json::Value::String(new.clone());
@@ -251,7 +255,7 @@ impl NodeGraph {
 
         let stack_renames = Self::stack_renames(
             clip.iter()
-                .filter(|c| c.type_name == "Effect Stack")
+                .filter(|c| c.type_name == "Effect Stack" || c.type_name == "Output")
                 .filter_map(|c| c.data.as_ref()?.get("name")?.as_str().map(String::from)),
             self.levels.iter().flat_map(|l| l.nodes.iter()).filter_map(|n| n.stack_name()).collect(),
         );
@@ -431,6 +435,9 @@ mod paste_tests {
         let mut effect = serde_json::json!({ "stack": "Shelf", "name": "Shelf" });
         NodeGraph::apply_stack_renames("Wave Loop", &mut effect, &renames);
         assert_eq!(effect, serde_json::json!({ "stack": "Shelf 3", "name": "Shelf" }), "its own title is not a link");
+        let mut output = serde_json::json!({ "name": "Shelf" });
+        NodeGraph::apply_stack_renames("Output", &mut output, &renames);
+        assert_eq!(output["name"], "Shelf 3");
         let mut elsewhere = serde_json::json!({ "stack": "Other" });
         NodeGraph::apply_stack_renames("Fill", &mut elsewhere, &renames);
         assert_eq!(elsewhere["stack"], "Other");

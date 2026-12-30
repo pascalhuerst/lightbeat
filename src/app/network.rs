@@ -192,7 +192,7 @@ impl LightBeatApp {
     fn layers_warning(&self) -> Option<&'static str> {
         let live = !self.dmx_shared.lock().bypass && self.interface_manager.interfaces.iter().any(|i| i.enabled);
         (self.net.sender.is_sending() && live).then_some(
-            "This computer's DMX outputs are on. Its other stacks (Output: Fixtures) send to the same devices as the host, and the two of you will fight over them. Switch Bypass on in the status bar, or turn the outputs off in Setup.",
+            "This computer's DMX outputs are on. Its other outputs send to the same devices as the host, and the two of you will fight over them. Switch Bypass on in the status bar, or turn the outputs off in Setup.",
         )
     }
 
@@ -519,7 +519,7 @@ impl LightBeatApp {
             let mut sending = self.network_ui.send_to.as_deref() == Some(peer.instance_id.as_str());
             if ui
                 .checkbox(&mut sending, "Send layers here")
-                .on_hover_text("Stream the image of every root Effect Stack whose Output is Network to this computer, where a Remote Layer shows it")
+                .on_hover_text("Stream the picture of every Output whose target is Network to this computer, where a Remote Layer shows it")
                 .clicked()
             {
                 *layers_toggle = Some(peer.instance_id.clone());
@@ -529,7 +529,7 @@ impl LightBeatApp {
             let (color, text) = match self.net.sender.status().state {
                 SenderState::Idle | SenderState::Connecting => (theme::TEXT_DIM, "Connecting...".to_string()),
                 SenderState::Sending { layers: 0 } => {
-                    (theme::TEXT_DIM, "Connected. No stack has Output: Network yet.".to_string())
+                    (theme::TEXT_DIM, "Connected. No Output targets Network yet.".to_string())
                 }
                 SenderState::Sending { layers } => {
                     let word = if layers == 1 { "layer" } else { "layers" };

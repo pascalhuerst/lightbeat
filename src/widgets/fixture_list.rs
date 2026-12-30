@@ -296,7 +296,7 @@ fn white_mode_options() -> [(WhiteMode, &'static str, &'static str); 4] {
     [
         (WhiteMode::Blend, "Blend with colour", "The white LEDs take over the part of the colour they can make and red, green and blue are reduced by it. The colour stays right."),
         (WhiteMode::Add, "Add on top", "Red, green and blue go out as they are and white is added on top: brighter, less saturated."),
-        (WhiteMode::Separate, "Separate level", "White is not made from the colour. Its level comes from the White setting of the Effect Stack that writes this fixture."),
+        (WhiteMode::Separate, "Separate level", "White is not made from the colour. Its level comes from the White setting of the Output that writes this fixture."),
         (WhiteMode::Brightness, "Follow brightness", "White is as bright as the strongest of red, green and blue, whatever the colour. For a lamp that is only white: it follows every effect. On a fixture that also has colours it washes saturated ones out."),
     ]
 }

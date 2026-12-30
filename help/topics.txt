@@ -108,15 +108,16 @@ Every effect setting can be promoted, so a Bar can follow an LFO with its Positi
 - desk
 
 # Topic: effect-stacks | Effects and stacks
-An effect is a small node that draws a picture of light: a fill, a bar, a wave, a ripple. It has controls as inputs and no outputs. It does not write to any fixture. It hands its picture to an Effect Stack, and the stack decides what is seen.
+An effect is a small node that draws a picture of light: a fill, a bar, a wave, a ripple. It has controls as inputs and no outputs. It does not write to any fixture. It hands its picture to an Effect Stack, which mixes it with others, or straight to an Output, which puts it on the lights.
 
 ## How effects reach the lights
 - You pick a stack by name in the effect's inspector. Wires are not needed: effects and stacks are linked by name, so copy, paste and macros keep working.
 - The stack blends the pictures of its effects in the order of its list, top first, each with its own blend mode and opacity, and publishes one image.
-- A stack that is sent to no other stack is a root. A root picks groups and writes its image to the fixtures in them.
+- A stack only composes. Send it to an Output, or to another stack. Sent nowhere, it draws nothing.
+- An Output takes one stack or effect and writes it to groups or single fixtures. It gives the picture its shape.
 
 ## Stacks inside stacks
-A stack can be sent to another stack with "Send to" in its inspector. It then appears in that stack's list like an effect, with its own blend, opacity, mute and solo. Only root stacks write to fixtures. Two roots on one group is allowed but you are warned, since they would fight over it.
+A stack can be sent to another stack with "Send to" in its inspector. It then appears in that stack's list like an effect, with its own blend, opacity, mute and solo. Only Outputs write to fixtures. Several Outputs may write the same fixtures: they lie on each other by priority, each with its mode (Override, HTP or Add).
 
 ## The picture
 A stack shows the image it makes, laid out like your group. A handle under it splits the node between the picture and the layer list: drag it, or double-click to reset. On the Desk the picture comes first and the list is hidden until you pull it up.
@@ -125,16 +126,17 @@ A stack shows the image it makes, laid out like your group. A handle under it sp
 A stack in Layers mode blends everything sent to it. In Scenes mode it shows one child at a time, and a change of the scene input fades from the old one to the new one by the fade phase.
 
 ## Colors
-Every effect takes a gradient on its gradient input and reads it in its own way: along the group, along the bar, along a tail, or by age. The help of each effect says which. Nothing wired means white. A stack also needs a group: only a root stack that has groups picked writes to lights, so a stack with no group stays dark.
+Every effect takes a gradient on its gradient input and reads it in its own way: along the group, along the bar, along a tail, or by age. The help of each effect says which. Nothing wired means white. The picture also needs a way out: something reaches the lights only through an Output that has a group or fixtures picked.
 
 ## Why effects do not write directly
-Because only stacks write to fixtures, two effects can never fight over a fixture. You see the result of the blend, and you can mute or solo a layer to find out what is doing what.
+Because only Outputs write to fixtures, and lie on each other in an order you set, two effects can never fight over a fixture. You see the result of the blend, and you can mute or solo a layer to find out what is doing what.
 
 ## See
 - groups-and-space
 - palettes-and-gradients
 - getting-started
 - Effect Stack
+- Output
 - phase
 - Wave Loop
 
@@ -154,8 +156,8 @@ LightBeat turns music and tempo into light. You build a patch of nodes on a canv
 
 ## From a clock to light
 - Open View, Setup. The Start page lists the steps and takes you to each one. Add a DMX output for your lights in DMX outputs. Then, in Fixtures, use Add fixtures: pick a type (your own fixture types or a built-in one like RGB or LED strip), a count, the output and the address, and a group to put them in. The start channel is proposed for you.
-- On the canvas add an Effect Stack and pick your group in its inspector.
-- Add an effect, for example Wave Loop, and pick the stack in the effect's inspector. It needs no wire.
+- On the canvas add an Output and pick your group in its inspector.
+- Add an effect, for example Wave Loop, and pick the Output under Send to in the effect's inspector. It needs no wire. To mix several effects, send them to an Effect Stack and the stack to the Output.
 - Add a Link Clock or an Internal Clock and wire its phase output to the effect's phase input. The light now moves with the tempo.
 
 ## Getting help
@@ -170,6 +172,7 @@ Select a node and press F1 to see what it is for, with every port and setting ex
 - navigation
 - mappings
 - Effect Stack
+- Output
 - Link Clock
 - Wave Loop
 
@@ -493,13 +496,14 @@ Heights matter to the effects that move Down and Up and to Ripple Burst and Spar
 - Wave Loop, Chase Loop and Comet Burst can run along it, outward from the middle, inward, or down and up by height.
 
 ## What commonly goes wrong
-A group that is not picked by any root stack stays dark. A fixture or strip that is not in the group is not touched.
+A group that no Output picks stays dark. A fixture or strip that is not in the group is not touched.
 
 ## See
 - palettes-and-gradients
 - effect-stacks
 - setup
 - Effect Stack
+- Output
 - Wave Loop
 - Bar
 
@@ -548,8 +552,8 @@ The list on the left holds the pages of the window, grouped under three captions
 - Add a DMX output: done when an enabled output exists.
 - Add your fixtures: done when a fixture is sent to an output that exists. If fixtures exist but none has an output, the row says so.
 - Put them in a group: done when a group has a member.
-- Add an Effect Stack and pick the group: done when the project has an Effect Stack that is sent nowhere (a root) and has a group picked. The button adds one in the middle of the canvas.
-- Send an effect to it: done when an effect points at a stack. A Fill with a gradient lights the whole group. The button adds a Fill.
+- Add an Output and pick the group: done when the project has an Output that writes to fixtures. The button adds one in the middle of the canvas.
+- Send an effect to it: done when an effect reaches such an Output, directly or through stacks. A Fill with a gradient lights the whole group. The button adds a Fill.
 When all five are done the page says that light is set up. The list stays, so you can use it as a map.
 
 ## Devices
@@ -659,7 +663,7 @@ Home Assistant does not put its own entities on the broker by itself. Turn on th
 - MQTT Output
 
 # Topic: dmx-output | DMX output
-LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an effect stack writes colors to the fixtures of its group, each fixture turns them into the channels of its fixture type, and its DMX output sends the universe.
+LightBeat sends DMX as Art-Net or sACN. The path from a picture to a byte is: an Output writes colors to its fixtures, each fixture turns them into the channels of its fixture type, and its DMX output sends the universe.
 
 ## DMX outputs
 In Setup, DMX outputs, add an Art-Net or an sACN output and set its address and universes. Each output can be switched on or off. Under Found on the network, Art-Net nodes that answer are listed, each with Add output, which makes an Art-Net output that sends straight to that node. The list is only searched while the page is open.
@@ -670,7 +674,7 @@ Each output also says what it does. Sending shows the frames per second and the 
 A fixture has a DMX address: a start channel, a universe and an output. Its footprint is the number of channels it uses. A universe holds 512 channels. A fixture never spans two universes: Add fixtures puts one that does not fit at channel 1 of the next universe, and anything that takes more than 512 channels is cut off.
 
 ## LED layouts and whites
-A color is sent as the channels of its layout, for example RGB, GRB or GRBWW. A W is a white LED with a temperature in Kelvin. The White mode of a layout says what the white does: Blend takes the white part out of R, G and B, Add leaves R, G and B and adds white, Separate leaves R, G and B and gives the whites the level of the stack's White setting, Follow brightness makes the whites as bright as the strongest of R, G and B. A lamp that is only one white is the layout W with Follow brightness: it then follows every effect, whatever its color.
+A color is sent as the channels of its layout, for example RGB, GRB or GRBWW. A W is a white LED with a temperature in Kelvin. The White mode of a layout says what the white does: Blend takes the white part out of R, G and B, Add leaves R, G and B and adds white, Separate leaves R, G and B and gives the whites the level of the Output's White setting, Follow brightness makes the whites as bright as the strongest of R, G and B. A lamp that is only one white is the layout W with Follow brightness: it then follows every effect, whatever its color.
 
 ## The DMX monitor
 Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, with an output and a universe to pick. Fixtures lists every fixture with a cell for each byte it sends, and what the bytes add up to, which is how a wrong white is found. Ctrl+drag a cell to override it, Ctrl+double-click to clear, and Shift for fine steps. Clear overrides drops them all. Overrides win over the show, and the monitor can also check a universe that has no objects.
@@ -687,6 +691,7 @@ Open it with View, DMX monitor. Channels shows the 512 bytes of one universe, wi
 - groups-and-space
 - effect-stacks
 - Effect Stack
+- Output
 
 # Topic: navigation | Finding your way
 A large patch needs ways to get around it. LightBeat has a canvas you can pan and zoom, a way to fit what you have, search across all levels, a history of where you have been, bookmarks, and an outline.
@@ -819,19 +824,19 @@ Two people, two laptops, one rig: the host is connected to the lights, the guest
 ## The recipe
 - Host: switch on "Share on the network" in View, Network. Note the name and the PIN.
 - Guest: open View, Network, find the host under "On this network" and click Load setup, so both have the same fixtures, groups and outputs. Enter the host's PIN when asked.
-- Guest: select a root Effect Stack and set its Output to Network. Build the look in that stack as usual; it still shows its picture, and it no longer writes to the fixtures on the guest.
+- Guest: select an Output and set its Target to Network. Build the look in the stack sent to it as usual; the stack still shows its picture, and the Output no longer writes to the fixtures on the guest.
 - Guest: in View, Network, switch on "Send layers here" next to the host. The window says "Sending 1 layer to ...".
 - Host: add a Remote Layer (Effect group), pick one of the host's stacks, then the guest and the layer in its inspector. The layer joins that stack's list and has blend, opacity, mute and solo like any other.
 
 ## What each side sees
-The guest sees its own stack picture as always. The host sees the same picture in the Remote Layer and in the stack it is linked to, blended with the host's own layers. The host's Network window lists the layers coming in with their pixel counts and rates. The guest can send several stacks at once, each as a layer of its own.
+The guest sees its own stack picture as always. The host sees the same picture in the Remote Layer and in the stack it is linked to, blended with the host's own layers. The host's Network window lists the layers coming in with their pixel counts and rates. The guest can send several Outputs at once, each as a layer of its own, named like the Output.
 
 ## The guest's own outputs
-Because the guest loaded the host's setup, its DMX outputs are the same ones: its other stacks (Output: Fixtures) would send to the very devices the host sends to, and the two would fight. The Network window warns while layers are being sent and the guest's outputs are on. Switch on Bypass in the status bar of the guest, or turn its outputs off in Setup. LightBeat does not do it for you.
+Because the guest loaded the host's setup, its DMX outputs are the same ones: its other Outputs would send to the very devices the host sends to, and the two would fight. The Network window warns while layers are being sent and the guest's outputs are on. Switch on Bypass in the status bar of the guest, or turn its outputs off in Setup. LightBeat does not do it for you.
 
 ## What commonly goes wrong
 - "sends 948 pixels, this stack has 632": the two setups or the groups of the stacks differ. Load the host's setup again on the guest, and use the same groups.
-- The node says "waiting": nothing has come for a second. Is "Send layers here" on, is the guest's stack a root with Output: Network, and is the guest's window being drawn?
+- The node says "waiting": nothing has come for a second. Is "Send layers here" on, does the guest's Output have Target Network and something sent to it, and is the guest's window being drawn?
 - Wrong PIN: the guest asks again and forgets the wrong one.
 - At most 8 guests, with 8 layers each, can send to one host.
 
@@ -841,6 +846,7 @@ Because the guest loaded the host's setup, its DMX outputs are the same ones: it
 - setup
 - Remote Layer
 - Effect Stack
+- Output
 
 # Topic: web-desk | The Desk in a browser
 Play the pages of the Desk from a phone, a tablet or another computer, with a browser and nothing installed. It is part of Network sharing, so it is off until you switch sharing on.

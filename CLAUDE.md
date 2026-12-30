@@ -90,10 +90,11 @@ src/
 │   │   │                         # portal (wireless connections).
 │   │   └── ui/                   # button(+group), fader(+group), xy_pad,
 │   │                             # color_mixer, peak_meter.
-│   └── effects/                  # Effects and the Effect Stack: hub, stack,
-│                                 # geometry, node (the shared ProcessNode),
-│                                 # direction (shared travel directions),
-│                                 # fill, bar, wave, ripple, spark, comet, flash, chase.
+│   └── effects/                  # Effects, the Effect Stack and the Output: hub,
+│                                 # stack, output, geometry, node (the shared
+│                                 # ProcessNode), direction (shared travel
+│                                 # directions), fill, bar, wave, ripple, spark,
+│                                 # comet, flash, chase, remote.
 ├── widgets/
 │   ├── inspector.rs              # show_inspector(node) — generic params/ports
 │   │                             # view, plus the multi-selection variant.
@@ -140,8 +141,9 @@ src/
 │       ├── node.rs               # NodeWidget trait + layout helpers.
 │       ├── paths.rs              # Quick-add addresses (group/name) per node.
 │       ├── types.rs              # UI port colors, UiPortDef.
-│       ├── output/               # effect.rs (all effects, by EffectSpec) and
-│       │                         # effect_stack.rs; engine side is engine/effects/.
+│       ├── output/               # effect.rs (all effects by EffectSpec, the
+│       │                         # StackRegistry of names), effect_stack.rs and
+│       │                         # output_node.rs; engine side is engine/effects/.
 │       └── <dir>/<name>.rs       # widget per node, mirrors engine/nodes.
 ├── color/                        # Reusable color types/utilities — USE THESE for
 │   │                             # any new color/blend/palette code.
@@ -309,21 +311,39 @@ import; the project only when saved.
   Position and Width promoted to inputs does the same, and a stack shows the
   picture.
 
-### Effects and stacks (`engine/effects/`, `widgets/nodes/output/effect*.rs`)
+### Effects, stacks and outputs (`engine/effects/`, `widgets/nodes/output/`)
 - An **effect** is a small node (Fill, Bar, Wave Loop, Ripple Burst, Spark Burst, Comet Burst, Flash Burst, Chase Loop, ...) with control
   inputs and no outputs. It picks an **Effect Stack** by name in its inspector,
   renders its own pixel layer about 60 times a second and hands it to the
   `EffectHub`. The stack blends its linked effects' layers in the order of its
   list (top first) and publishes one image. Effects never write to the
   objects, so they cannot fight over them.
-- Stacks form a **tree**. A stack picks the stack it is sent to ("Send to" in
-  its inspector, `StackConfig::parent`) and then appears in that stack's list,
-  with the same blend, opacity, mute and solo as an effect; its own `amount`
-  input scales it too. A stack that is sent nowhere is a **root**: only roots
-  pick groups and only roots are written to the objects (`EffectHub::flatten`,
-  in the order the stacks were made). Children inherit the root's geometry
-  through the hub, one frame per level. Two roots on one group is allowed but
-  warned about. A loop is broken by the graph (`break_stack_link`).
+- Stacks form a **tree** and only compose. A stack picks where it is sent
+  ("Send to", `StackConfig::parent`): another stack, where it appears in the
+  list with the same blend, opacity, mute and solo as an effect (its own
+  `amount` input scales it too), or an **Output**. It takes its geometry from
+  there, one frame per level; sent nowhere (or to a missing name) it publishes
+  nothing, marks its children unwanted and says "not sent anywhere". A loop is
+  broken by the graph (`break_stack_link`).
+- The **Output** node (`engine/effects/output.rs`,
+  `widgets/nodes/output/output_node.rs`, category Output) is the only way to
+  the fixtures. It shows **one source**, a stack or an effect: the graph hands
+  it everything sent to its name (`OutputNodeConfig::senders`) and it shows the
+  lowest node id, naming the others as ignored; the pickers offer an output
+  only while nothing is sent to it. It owns the layout and publishes it under
+  its name. `OutputTarget`: `Groups`, `Fixtures` (picked objects, laid out by
+  `Geometry::target_specs` on a temporary group) or `Network` (groups for the
+  shape; `flatten` skips it and `net::layer::sender` streams it under the
+  output's name). Input `amount`, param `White`. `EffectHub::flatten` lays the
+  outputs on each other in ascending `priority`, node id breaking ties, each
+  with its `OutputMode` (`Override` weighted by pixel alpha times amounts, so
+  transparent parts show what is below; `Htp` = Max; `Add`). It reads the
+  source's image directly, so an output adds no frame of latency. Outputs that
+  share fixtures say "also written by"; that is legitimate.
+- Stacks and outputs share **one namespace** (both are sent to by name): paste
+  numbers a taken name and repoints what was copied along, the name field
+  refuses a taken one and renames are followed (`link_name_field`,
+  `take_stack_rename`).
 - A stack has a **mode**. *Layers* blends its children bottom to top. *Scenes*
   shows one child at a time (the first in the list is scene 0): the `scene`
   input picks it, and when it changes the stack fades from the old scene to the
@@ -332,25 +352,22 @@ import; the project only when saved.
   after a change because the node producing it restarts a tick or two later.
   Children are blended with amount `w_k / (w_1 + ... + w_k)` bottom to top,
   which gives an exact crossfade without a dip (`compose_scenes`).
-- **Not rendering what nobody sees**: every stack, each frame, puts the
-  children that nothing shows (muted, solo-excluded, zero opacity or amount, a
-  scene that is not on or being faded to) into `HubState::unwanted`, and those
-  effects skip `render` (they still count triggers); an unwanted stack
+- **Not rendering what nobody sees**: every stack, each frame, says of each
+  child whether it shows it (not when muted, solo-excluded, at zero opacity or
+  amount, or in a scene that is not on or being faded to) with
+  `HubState::judge`. A child is unwanted (`is_unwanted`) only when no judge
+  shows it, since two stacks of one name list the same children. Such effects
+  skip `render` (they still count triggers); an unwanted stack
   publishes no image and passes the verdict down. A stack whose children have
   not drawn their first image yet publishes nothing (for up to
   `READY_PATIENCE` frames), and a scenes stack keeps showing the last scene
   meanwhile, so a cut never flashes black.
+- Stacks and outputs share one namespace. A project from before that was
+  checked can hold two of one name: each says so (`set_name_clash`), and
+  renaming one leaves what is sent to the name with the other.
 - Names: a **Burst** is spawned by a trigger and lives for a while (ripple,
   comet); a **Loop** is a function of a phase (wave, chase). Fill and Bar take
   no phase and carry no suffix. Not "voices".
-- **Output of a root stack** (`StackConfig::output`, `hub::StackOutput`):
-  "Fixtures" (default) is today's behaviour; "Network" keeps the stack's
-  groups (it needs their geometry) and its picture, but `EffectHub::flatten`
-  skips it, and its final image is what `net::layer::sender` streams to
-  another LightBeat, where a **Remote Layer** (an `EffectKind` fed by the
-  `LayerHub`, see section 3h) shows it as one more layer with blend, opacity,
-  mute and solo. A network root counts for no conflict (`root_groups` is
-  empty). The key is plain config with a serde default, so no migrate step.
 - To add an effect: implement `EffectKind` (ports, params, `update` for state,
   `render`) in `engine/effects/`, give it an `EffectSpec` in
   `widgets/nodes/output/effect.rs`, add its entry to `node_table()`.
@@ -382,8 +399,9 @@ import; the project only when saved.
   Ripple Burst has `Origin` and `Origin height`; Fill has a Direction
   (Horizontal, Vertical, Radial). Settings are saved by index, so a new one is
   appended after `amount` and needs no migrate step. Still 2D; 3D is not planned.
-- The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`) with
-  this stack marked, since the sending is by name and not visible as wires.
+- The Effect Stack inspector shows a "Stack tree" (`StackRegistry::tree`, the
+  outputs as its tops) with this stack marked, since the sending is by name and
+  not visible as wires.
 - **The stack node is its picture plus a list, with a splitter.** The body is cut
   by hand (`split_layout` in `effect_stack.rs`): picture, a thin handle, list.
   The user pulls the handle; the height of the *list* is what is stored
@@ -458,11 +476,10 @@ import; the project only when saved.
   rule a dimmer-only fixture follows). Several whites go through
   `color::temperature::split_whites`: equal temperatures share a level and are
   subtracted once, different ones greedily (the one that takes most first).
-- The separate level is the **White** param of the Effect Stack (param 0, a
-  normal param: promote, snapshot, pin to the Desk). Only a root stack's value
-  counts (`StackEntry::white`, written by `EffectHub::flatten` into
-  `Channel::white_level`, which is `#[serde(skip)]` live state; of two roots on
-  one object the later one wins). Objects keep it through
+- The separate level is the **White** param of the Output (param 0, a normal
+  param: promote, snapshot, pin to the Desk), written by `EffectHub::flatten`
+  into `Channel::white_level`, which is `#[serde(skip)]` live state; of two
+  outputs on one object the one on top wins. Objects keep it through
   `Object::sync_with_fixture`.
 - Fixture editor (`widgets/fixture_list.rs`, `show_layout`): letters field,
   Preset menu, one Kelvin drag per W, and a "White" mode dropdown when the
@@ -1457,24 +1474,24 @@ declarations named below.
     upgrade and the thread hand-over); a message is a variant of `ClientMsg` /
     `ServerMsg` and an arm in `session::apply` / `answer_sync`.
 - **Remote layers** (`net/layer/`, `engine/effects/remote.rs`): a guest's
-  root Effect Stack with Output "Network" appears on the host as a layer of
-  one of its stacks (a Remote Layer node). The host stays the master of the
+  Output with target Network appears on the host as a layer of one of its
+  stacks (a Remote Layer node). The host stays the master of the
   lights; tempo is Link's business.
   - *Wire*: `GET /layer?token=T` (`Route::Layer`, `server::layer_socket`; the
     token from `/api/login`, same lockout, same `upgrade` as `/ws`, a refusal
     is a text `{"bye": "token"|"locked"|"busy"|"hello"|"frame"}`). The guest
     sends a text hello `{name, instance_id}` (`session::Hello`), then binary
     messages, defined once in `layer/frame.rs`: kind (1 pixels, 2 keep-alive),
-    name length and name (a stack's name, 64 bytes at most), pixel count u32
+    name length and name (an output's name, 64 bytes at most), pixel count u32
     LE (at most `MAX_PIXELS` = 32768, refused before anything is allocated),
     and for kind 1 count x (r, g, b, alpha) as u16 LE, linear light, 0..65535,
     in the stack geometry's target order. Alpha is the stack's coverage.
   - *Guest*: `sender::LayerSender` (one thread, owned by `NetService::sender`)
     streams to ONE host chosen in the Network window ("Send layers here" per
     peer, PIN from the per-session memory or asked once). It reads
-    `network_layers(EffectHub)`: root stacks with `StackOutput::Network`
-    (`StackEntry::output`, from `StackConfig::output`, which `flatten` skips,
-    so the objects stay untouched), in the order they were made, at most 8.
+    `network_layers(EffectHub)`: outputs with target Network (which `flatten`
+    skips, so the objects stay untouched), in the order they were made, at
+    most 8, their amounts folded into the alpha.
     `Streamer` sends pixels when a layer changed and a keep-alive every 250
     ms when not (loop at 16 ms). Reconnects with a 1 s to 15 s backoff; a
     wrong PIN stops it and the app forgets that PIN. The state

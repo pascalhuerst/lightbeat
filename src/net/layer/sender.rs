@@ -1,5 +1,5 @@
 //! The guest's end: a thread that connects to one host and streams the final
-//! image of every root stack whose Output is "Network".
+//! picture of every Output whose target is "Network".
 //!
 //! It logs in with the host's PIN (`/api/login`, the same door the web Desk
 //! uses), opens `/layer?token=...` as a WebSocket client, says hello and then
@@ -19,8 +19,7 @@ use tungstenite::{Message, WebSocket};
 use super::frame::{self, MAX_PIXELS, Sample};
 use super::hub::MAX_LAYERS;
 use super::session::Hello;
-use crate::engine::effects::EffectHub;
-use crate::engine::effects::hub::StackOutput;
+use crate::engine::effects::{EffectHub, Pixel};
 use crate::net::client::{self, FetchError};
 
 /// How often the loop looks for a new image; the stacks render at 60 Hz.
@@ -133,19 +132,24 @@ impl Drop for LayerSender {
     }
 }
 
-/// The final image of every root stack that sends to the network, in the
-/// order the stacks were made.
+/// The picture of every output that sends to the network, under the output's
+/// name, in the order the outputs were made.
 pub fn network_layers(hub: &EffectHub) -> Vec<(String, Vec<Sample>)> {
     let hub = hub.lock();
-    let mut stacks: Vec<_> = hub
-        .stacks
-        .iter()
-        .filter(|(_, s)| s.parent.is_empty() && s.output == StackOutput::Network && !s.name.is_empty() && s.geometry.fits(&s.buf))
-        .collect();
-    stacks.sort_by_key(|(id, _)| **id);
-    stacks
+    let mut outputs: Vec<_> = hub.outputs.iter().filter(|(_, o)| o.network && !o.name.is_empty()).collect();
+    outputs.sort_by_key(|(id, _)| **id);
+    outputs
         .into_iter()
-        .map(|(_, s)| (frame::clip_name(&s.name).to_string(), s.buf.iter().flatten().map(frame::quantize).collect::<Vec<_>>()))
+        .filter_map(|(_, o)| {
+            let (buf, scale) = hub.delivery(o)?;
+            // The amounts travel as coverage, so the host's blend sees them.
+            let pixels: Vec<Sample> = buf
+                .iter()
+                .flatten()
+                .map(|p| frame::quantize(&Pixel { color: p.color, alpha: p.alpha * scale }))
+                .collect();
+            Some((frame::clip_name(&o.name).to_string(), pixels))
+        })
         .filter(|(_, pixels)| !pixels.is_empty() && pixels.len() <= MAX_PIXELS)
         .take(MAX_LAYERS)
         .collect()
