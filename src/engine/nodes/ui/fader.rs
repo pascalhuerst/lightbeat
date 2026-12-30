@@ -1,10 +1,34 @@
 use crate::engine::nodes::ui::common::MouseOverrideMode;
+use crate::engine::param_spec::IntParam;
 use crate::engine::types::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FaderOrientation {
     Vertical,
     Horizontal,
+    /// Round, turned by dragging up and down.
+    Knob,
+}
+
+/// The order of the "Orientation" dropdown; saved settings go by position.
+pub const ORIENTATIONS: [(FaderOrientation, &str); 3] = [
+    (FaderOrientation::Vertical, "Vertical"),
+    (FaderOrientation::Horizontal, "Horizontal"),
+    (FaderOrientation::Knob, "Knob"),
+];
+
+/// 0 leaves the fader continuous; from 2 on it has that many positions.
+const STEPS: IntParam = IntParam::new("Steps", 0, 64).at_least(0);
+
+/// The nearest of `steps` evenly spread positions to `value` (0..1), and its
+/// number counted from 0. None while the fader is continuous.
+pub fn step_of(value: f32, steps: usize) -> Option<(f32, usize)> {
+    if steps < 2 {
+        return None;
+    }
+    let last = (steps - 1) as f32;
+    let index = (value.clamp(0.0, 1.0) * last).round();
+    Some((index / last, index as usize))
 }
 
 impl FaderOrientation {
@@ -36,6 +60,10 @@ pub struct FaderDisplay {
     pub override_active: bool,
     pub override_value: f32,
     pub bipolar: bool,
+    /// Where the fader stands, 0..1, on a step when it has steps. The output
+    /// is then the step's number, so the two differ.
+    pub position: f32,
+    pub steps: usize,
 }
 
 pub struct FaderProcessNode {
@@ -55,6 +83,9 @@ pub struct FaderProcessNode {
     inputs_enabled: bool,
     mouse_override: MouseOverrideMode,
     bipolar: bool,
+    steps: usize,
+    /// Where the fader stands, 0..1; `output` is this or the step's number.
+    position: f32,
 
     inputs: Vec<PortDef>,
     outputs: Vec<PortDef>,
@@ -81,6 +112,8 @@ impl FaderProcessNode {
             inputs_enabled: false,
             mouse_override: MouseOverrideMode::No,
             bipolar: false,
+            steps: 0,
+            position: 0.0,
             inputs: Vec::new(),
             outputs: ports_for(false).1,
         }
@@ -129,12 +162,18 @@ impl ProcessNode for FaderProcessNode {
                 }
         self.prev_input_value = self.input_value;
 
-        self.output = if !self.inputs_enabled {
+        let raw = if !self.inputs_enabled {
             self.mouse_value
         } else if let Some(ov) = self.override_value {
             ov
         } else {
             self.input_value
+        };
+        // With steps the output is the step's number, ready to address a
+        // scene or a row; an input signal is taken as 0..1 over the steps.
+        (self.position, self.output) = match step_of(raw, self.steps) {
+            Some((position, index)) => (position, index as f32),
+            None => (raw, raw),
         };
     }
 
@@ -153,17 +192,19 @@ impl ProcessNode for FaderProcessNode {
     /// What the fader shows under the mouse: the override when an input is
     /// driving it and the mouse may override, the stored value otherwise.
     fn hand_value(&self, _index: usize) -> f32 {
-        if self.inputs_enabled && self.mouse_override.allows_override() {
+        let raw = if self.inputs_enabled && self.mouse_override.allows_override() {
             self.override_value.unwrap_or(self.input_value)
         } else {
             self.mouse_value
-        }
+        };
+        step_of(raw, self.steps).map_or(raw, |(position, _)| position)
     }
 
     /// The drag of the widget: the stored value without an input, an override
     /// with one that allows it, and nothing where the mouse is not sensed.
     fn set_hand_control(&mut self, _index: usize, value: f32) {
         let value = value.clamp(0.0, 1.0);
+        let value = step_of(value, self.steps).map_or(value, |(position, _)| position);
         if !self.inputs_enabled {
             self.mouse_value = value;
         } else if self.mouse_override.allows_override() {
@@ -175,8 +216,8 @@ impl ProcessNode for FaderProcessNode {
         vec![
             ParamDef::Choice {
                 name: "Orientation".into(),
-                value: if self.orientation == FaderOrientation::Horizontal { 1 } else { 0 },
-                options: vec!["Vertical".into(), "Horizontal".into()],
+                value: ORIENTATIONS.iter().position(|(o, _)| *o == self.orientation).unwrap_or(0),
+                options: ORIENTATIONS.iter().map(|(_, label)| (*label).into()).collect(),
             },
             ParamDef::Bool { name: "Input enabled".into(), value: self.inputs_enabled },
             ParamDef::Choice {
@@ -185,17 +226,14 @@ impl ProcessNode for FaderProcessNode {
                 options: MOUSE_OVERRIDE_ORDER.iter().map(|m| m.label().into()).collect(),
             },
             ParamDef::Bool { name: "Bipolar".into(), value: self.bipolar },
+            STEPS.def(self.steps as i64),
         ]
     }
 
     fn set_param(&mut self, index: usize, value: ParamValue) {
         match index {
             0 => {
-                self.orientation = if value.as_usize() == 1 {
-                    FaderOrientation::Horizontal
-                } else {
-                    FaderOrientation::Vertical
-                };
+                self.orientation = ORIENTATIONS.get(value.as_usize()).map_or(FaderOrientation::Vertical, |(o, _)| *o);
             }
             1 => self.set_inputs_enabled(value.as_usize() != 0),
             2 => {
@@ -205,6 +243,7 @@ impl ProcessNode for FaderProcessNode {
                     .unwrap_or(MouseOverrideMode::No);
             }
             3 => self.bipolar = value.as_usize() != 0,
+            4 => self.steps = STEPS.apply(&value).min(STEPS.max) as usize,
             _ => {}
         }
     }
@@ -255,6 +294,8 @@ impl ProcessNode for FaderProcessNode {
             override_active: self.override_value.is_some(),
             override_value: self.override_value.unwrap_or(0.0),
             bipolar: self.bipolar,
+            position: self.position,
+            steps: self.steps,
         }));
     }
 }
@@ -281,6 +322,35 @@ mod tests {
         f.set_hand_control(0, 0.9);
         f.process();
         assert_eq!((f.read_output(0), f.hand_value(0)), (0.9, 0.9));
+    }
+
+    #[test]
+    fn with_steps_the_fader_stands_on_a_step_and_outputs_its_number() {
+        assert_eq!(step_of(0.6, 0), None);
+        assert_eq!(step_of(0.6, 1), None);
+        assert_eq!(step_of(0.6, 5), Some((0.5, 2)));
+        assert_eq!(step_of(0.9, 5), Some((1.0, 4)));
+        let mut f = FaderProcessNode::new(NodeId(1));
+        f.set_param(4, ParamValue::Int(4));
+        f.set_hand_control(0, 0.4);
+        f.process();
+        assert_eq!(f.read_output(0), 1.0);
+        assert!((f.hand_value(0) - 1.0 / 3.0).abs() < 1e-6, "a mapping reads the step's place back");
+        f.set_hand_control(0, 1.0);
+        f.process();
+        assert_eq!(f.read_output(0), 3.0);
+        // A wired input is spread over the steps too.
+        f.set_param(1, ParamValue::Bool(true));
+        f.write_input(0, 0.7);
+        f.process();
+        assert_eq!(f.read_output(0), 2.0);
+        // Back to continuous.
+        f.set_param(4, ParamValue::Int(0));
+        f.process();
+        assert_eq!(f.read_output(0), 0.7);
+        // The knob is the third look of the same control.
+        f.set_param(0, ParamValue::Choice(2));
+        assert!(matches!(&f.params()[0], ParamDef::Choice { value: 2, options, .. } if options.len() == 3));
     }
 
     #[test]

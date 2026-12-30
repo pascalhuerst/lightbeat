@@ -14,18 +14,21 @@ It can also follow a signal. Then it shows the incoming value, and you can take 
 - Pickup modes avoid a jump. With "pickup increase" the input takes control again when it rises past your value, with "pickup decrease" when it falls past it.
 - Give the fader a name in the inspector. The name becomes the node's title, wherever the fader is shown.
 - Make the node taller or wider to get a longer throw and so finer control.
+- Set Orientation to Knob for a round control. Drag up or right to turn it up, down or left to turn it down; Shift is fine here too. The number in its middle is the value.
+- To pick one of a few things (a scene, a row of a table, a palette), set Steps to how many there are. The fader then stops at that many places, marked along its edge, and the output is the number of the place, counted from 0.
 
 ## Inputs
 - in: The signal the fader follows. Only there while Input enabled is on. The fader's output is this value, unless you have taken over by hand with Mouse override.
 
 ## Outputs
-- out: The fader's value, 0 to 1. With an input and no override it is the input.
+- out: The fader's value, 0 to 1. With an input and no override it is the input. With Steps it is the number of the step instead: 0, 1, 2 and so on up to Steps minus 1.
 
 ## Settings
-- Orientation: Vertical or Horizontal.
+- Orientation: Vertical, Horizontal or Knob. The knob is the same control drawn round.
 - Input enabled: Adds the input port, so the fader can follow a wire. Off, the fader is only moved by hand.
 - Mouse override: What your hand may do while an input is wired. "No" leaves the fader to the input. "Yes, clear on reset" lets you override it until you double-click. The two pickup modes hand control back to the input when it passes your value, rising or falling.
 - Bipolar: Draws the fill from the middle, and makes a double-click return to the middle. The output stays 0 to 1 with 0.5 in the middle.
+- Steps: 0 leaves the fader smooth. From 2 on, the fader has that many places and outputs the number of the one it stands on, from 0. A wired input is read as 0 to 1 and put on the nearest step.
 
 ## See
 - promoted-params
