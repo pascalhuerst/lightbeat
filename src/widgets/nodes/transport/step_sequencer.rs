@@ -34,7 +34,7 @@ impl StepSequencerWidget {
 impl NodeWidget for StepSequencerWidget {
     fn shows_on_surfaces(&self) -> bool { true }
     node_identity!("Step Sequencer");
-    fn description(&self) -> &'static str { "N-step pattern of values. In Phase mode a phase wire picks the step; in Trigger mode each trigger advances it and a rising edge on reset goes back to step 0. Outputs the current step value, its index and a per-step trigger." }
+    fn description(&self) -> &'static str { "N-step pattern of values. In Phase mode a phase wire picks the step; in Trigger mode each trigger advances it and a rising edge on reset goes back to step 0; in Index mode a number names the step. Outputs the current step value, its index and a per-step trigger." }
 
     fn ui_inputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&ports_for(self.mode, self.steps).0) }
     fn ui_outputs(&self) -> Vec<UiPortDef> { UiPortDef::from_defs(&ports_for(self.mode, self.steps).1) }
