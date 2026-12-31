@@ -693,9 +693,9 @@ impl NodeGraph {
         //     frames where the pointer briefly leaves the frame's screen rect.
         if self.frame_drag.is_some() {
             if primary_down {
-                let (frame_id, mode, hitched) = {
+                let (frame_id, mode, hitched, hitched_frames) = {
                     let fd = self.frame_drag.as_ref().unwrap();
-                    (fd.frame_id, fd.mode, fd.hitched_nodes.clone())
+                    (fd.frame_id, fd.mode, fd.hitched_nodes.clone(), fd.hitched_frames.clone())
                 };
                 let delta = drag_delta / z;
                 let level = self.active_mut();
@@ -705,7 +705,7 @@ impl NodeGraph {
                 } else {
                     match mode {
                         FrameDragMode::Move => {
-                            if let Some(frame) = level.frames.iter_mut().find(|f| f.id == frame_id) {
+                            for frame in level.frames.iter_mut().filter(|f| f.id == frame_id || hitched_frames.contains(&f.id)) {
                                 frame.pos += delta;
                             }
                             // Drag hitched nodes by the same world-space delta.
@@ -870,6 +870,7 @@ impl NodeGraph {
                                 frame_id: id,
                                 mode: FrameDragMode::Move,
                                 hitched_nodes: hitched,
+                                hitched_frames: self.frames_inside(id),
                             });
                         }
                         FrameHit::Corner(_) => {
@@ -877,6 +878,7 @@ impl NodeGraph {
                                 frame_id: id,
                                 mode: FrameDragMode::Resize,
                                 hitched_nodes: Vec::new(),
+                                hitched_frames: Vec::new(),
                             });
                         }
                         _ => {}
