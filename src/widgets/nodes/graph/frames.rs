@@ -45,6 +45,16 @@ impl NodeGraph {
             .collect()
     }
 
+    /// The frames that lie wholly inside the frame `frame_id`. A frame that
+    /// only overlaps it, or that contains it, is no part of it.
+    pub(super) fn frames_inside(&self, frame_id: u64) -> Vec<u64> {
+        let frames = &self.active().frames;
+        let Some(outer) = frames.iter().find(|f| f.id == frame_id).map(|f| f.rect()) else {
+            return Vec::new();
+        };
+        frames.iter().filter(|f| f.id != frame_id && outer.contains_rect(f.rect())).map(|f| f.id).collect()
+    }
+
     pub(super) fn frame_hit_at(&self, pointer: Pos2, canvas_rect: Rect) -> Option<FrameHit> {
         let level = self.active();
         let z = level.zoom;
@@ -219,5 +229,30 @@ impl NodeGraph {
         let seen = Rect::from_min_max(to_map(view.min), to_map(view.max)).intersect(rect);
         painter.rect_filled(seen, 0.0, theme::SEM_PRIMARY_FILL);
         painter.rect_stroke(seen, 0.0, Stroke::new(1.0_f32, theme::SEM_PRIMARY), StrokeKind::Inside);
+    }
+}
+
+#[cfg(test)]
+mod nesting_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_frames_lying_wholly_inside_a_frame_belong_to_it() {
+        let mut g = NodeGraph::new();
+        let mut frame = |id: u64, x: f32, y: f32, w: f32, h: f32| {
+            g.levels[0].frames.push(GraphFrame {
+                id, title: String::new(), color: egui::Color32::WHITE, notes: String::new(),
+                pos: Pos2::new(x, y), size: Vec2::new(w, h),
+            });
+        };
+        frame(1, 0.0, 0.0, 400.0, 300.0);
+        frame(2, 20.0, 40.0, 100.0, 100.0);
+        frame(3, 350.0, 250.0, 100.0, 100.0);
+        frame(4, 30.0, 50.0, 40.0, 40.0);
+        frame(5, 1000.0, 0.0, 50.0, 50.0);
+        assert_eq!(g.frames_inside(1), vec![2, 4], "the overlapping and the distant one stay");
+        assert_eq!(g.frames_inside(2), vec![4], "a frame inside a frame inside a frame");
+        assert!(g.frames_inside(4).is_empty(), "the frame around it is not inside it");
+        assert!(g.frames_inside(99).is_empty());
     }
 }

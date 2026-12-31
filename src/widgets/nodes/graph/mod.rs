@@ -366,6 +366,9 @@ struct FrameDrag {
     /// nodes don't spontaneously attach/detach when the frame sweeps over
     /// them mid-drag.
     hitched_nodes: Vec<usize>,
+    /// Ids of the frames lying inside the moved one, taken at drag start for
+    /// the same reason: a frame within a frame belongs to it.
+    hitched_frames: Vec<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
