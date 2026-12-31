@@ -128,7 +128,10 @@ pub struct StepSequencerProcessNode {
     reset_in: f32,
     prev_reset_in: f32,
     trigger_out: f32,
-    /// The lanes of the `toggle` bus and whether each was high last tick.
+    /// The lanes of the `toggle` bus and whether each was high last tick. A
+    /// lane starts as "was high", so it must be seen low before a rise
+    /// counts: whatever a source shows when the project starts (a button
+    /// reported as held, a level that happens to be up) is not a press.
     toggle_in: Vec<f32>,
     toggle_was_high: Vec<bool>,
     lights: Lights,
@@ -182,7 +185,7 @@ impl StepSequencerProcessNode {
             prev_reset_in: 0.0,
             trigger_out: 0.0,
             toggle_in: vec![0.0; DEFAULT_STEPS],
-            toggle_was_high: vec![false; DEFAULT_STEPS],
+            toggle_was_high: vec![true; DEFAULT_STEPS],
             lights: DEFAULT_LIGHTS,
             inputs: Vec::new(),
             outputs: Vec::new(),
@@ -208,7 +211,7 @@ impl StepSequencerProcessNode {
     fn rebuild_ports(&mut self) {
         (self.inputs, self.outputs) = ports_for(self.mode, self.values.len());
         self.toggle_in.resize(self.values.len(), 0.0);
-        self.toggle_was_high.resize(self.values.len(), false);
+        self.toggle_was_high.resize(self.values.len(), true);
     }
 
     /// Float channels of the inputs before the `toggle` bus.
@@ -407,6 +410,11 @@ impl ProcessNode for StepSequencerProcessNode {
 
     fn load_data(&mut self, data: &serde_json::Value) {
         let cfg = StepSequencerConfig::from_value(data);
+        if cfg.values.is_some() {
+            // A loaded pattern is not to be changed by what the buttons show
+            // at that moment.
+            self.toggle_was_high.fill(true);
+        }
         if let Some(lights) = cfg.lights {
             self.lights = lights;
         }
@@ -455,6 +463,7 @@ mod config_tests {
         let mut n = StepSequencerProcessNode::new(NodeId(1));
         let toggle = port_base_index(n.inputs(), 1);
         assert_eq!((n.inputs()[1].name.as_str(), n.inputs()[1].lanes), ("toggle", 8));
+        n.process();
         n.write_input(toggle + 2, 1.0);
         n.process();
         n.process();
@@ -471,12 +480,31 @@ mod config_tests {
     }
 
     #[test]
+    fn lanes_that_are_high_when_the_project_starts_set_nothing() {
+        let mut n = StepSequencerProcessNode::new(NodeId(1));
+        let toggle = port_base_index(n.inputs(), 1);
+        n.load_data(&serde_json::json!({ "values": [0.0, 1.0, 0.0, 0.0] }));
+        for lane in 0..4 {
+            n.write_input(toggle + lane, 1.0);
+        }
+        n.process();
+        n.process();
+        assert_eq!(n.values, vec![0.0, 1.0, 0.0, 0.0], "high from the start is not a press");
+        n.write_input(toggle, 0.0);
+        n.process();
+        n.write_input(toggle, 1.0);
+        n.process();
+        assert_eq!(n.values, vec![1.0, 1.0, 0.0, 0.0], "once seen low, a rise counts");
+    }
+
+    #[test]
     fn the_buses_are_as_wide_as_the_sequence_in_both_modes() {
         let mut n = StepSequencerProcessNode::new(NodeId(1));
         n.set_param(0, ParamValue::Int(16));
         assert_eq!((n.inputs()[1].lanes, n.outputs()[3].lanes), (16, 16));
         n.set_param(1, ParamValue::Choice(StepMode::Trigger.to_index()));
         assert_eq!((n.inputs()[2].name.as_str(), n.inputs()[2].lanes), ("toggle", 16));
+        n.process();
         n.write_input(port_base_index(n.inputs(), 2) + 15, 1.0);
         n.process();
         assert_eq!(n.values[15], 1.0);
