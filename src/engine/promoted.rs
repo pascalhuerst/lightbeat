@@ -17,6 +17,9 @@ pub enum PromotedKind {
     Int,
     Bool,
     Choice,
+    /// A choice between two (Up / Down, Logic / Number): a switch, so its
+    /// input is a logic port. Low is the first option, high the second.
+    Switch,
     /// Not a setting: the input that picks a snapshot.
     SnapshotSelect,
     /// Not a setting: the phase input that fades to the picked snapshot.
@@ -29,16 +32,18 @@ impl PromotedKind {
             ParamDef::Float { .. } => PromotedKind::Float,
             ParamDef::Int { .. } => PromotedKind::Int,
             ParamDef::Bool { .. } => PromotedKind::Bool,
+            ParamDef::Choice { options, .. } if options.len() == 2 => PromotedKind::Switch,
             ParamDef::Choice { .. } => PromotedKind::Choice,
         }
     }
 
     /// Choice reads a 0..1 signal spread across its options, so a phase or a
-    /// fader can select any of them.
+    /// fader can select any of them. With two options that is the same as
+    /// switching at one half, which is what a logic signal does.
     pub fn port_type(self) -> PortType {
         match self {
             PromotedKind::Float | PromotedKind::Int => PortType::Untyped,
-            PromotedKind::Bool => PortType::Logic,
+            PromotedKind::Bool | PromotedKind::Switch => PortType::Logic,
             PromotedKind::Choice | PromotedKind::SnapshotFade => PortType::Phase,
             PromotedKind::SnapshotSelect => PortType::Untyped,
         }
@@ -294,6 +299,18 @@ impl PromotedInputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_between_two_is_a_switch_with_a_logic_input() {
+        let choice = |n: usize| ParamDef::Choice { name: "Direction".into(), value: 0, options: (0..n).map(|i| i.to_string().into()).collect() };
+        assert_eq!(PromotedKind::of(&choice(2)), PromotedKind::Switch);
+        assert_eq!(PromotedKind::Switch.port_type(), PortType::Logic);
+        assert_eq!(PromotedKind::of(&choice(3)).port_type(), PortType::Phase);
+        // Low is the first option and high the second.
+        let spec = Spec::of(&choice(2), &[]);
+        assert!(matches!(spec.convert(0.0), ParamValue::Choice(0)));
+        assert!(matches!(spec.convert(1.0), ParamValue::Choice(1)));
+    }
 
     #[test]
     fn float_is_clamped_to_its_range() {

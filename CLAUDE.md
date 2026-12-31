@@ -930,7 +930,8 @@ import; the project only when saved.
   `in` next to the control). The node knows nothing about it: the graph adds
   the ports after the node's own inputs and turns each incoming value into a
   `set_param` (`engine/promoted.rs`, run from `InnerGraph::tick_with`). Float/Int take the raw value clamped to the param's
-  range, Bool switches at 0.5, Choice spreads a 0..1 signal over its options.
+  range, Bool switches at 0.5, Choice spreads a 0..1 signal over its options (a
+  Phase port; a choice between two is `PromotedKind::Switch`, a Logic port).
 - The list lives in `NodeSharedState::promoted` (UI-owned, saved as
   `SavedNode.promoted`); changes reach the engine via `pending_promoted`.
   `NodeWidget::ui_inputs_full()` is `ui_inputs()` plus those ports; the graph
